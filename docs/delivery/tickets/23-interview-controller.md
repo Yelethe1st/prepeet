@@ -1,0 +1,302 @@
+# Epic ICT — Durable, plan-aware interview controller
+
+**Phase 3–6** · **Workstream** Go interview, Python intelligence, Web realtime, AI quality
+
+The live loop today proves the media, provider, transcript, timeline, recovery, sealing and
+evaluation path end to end. It is not yet an interview brain: the model holds conversational
+state in process memory, a single speech-to-text final segment is treated as a completed answer,
+plan and coverage are prompt text, elapsed time is not enforced, and a model returning `[END]`
+stops Python without sealing anything.
+
+This epic builds the controller that
+[structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+specifies: the model reasons, deterministic code decides, and every action is proposed at an
+accepted cursor, validated, persisted, and only then spoken. It shares its intelligence boundary
+with [ADR-0022](../../architecture/decisions/0022-band-is-a-rubric-anchored-judgement-under-deterministic-law.md) —
+semantic power inside deterministic law — and its provider boundary with
+[ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md).
+
+**ICT-01 and ICT-02 are not roadmap work.** They fix behaviour that is wrong today on the
+screening path, and every later ticket assumes they are already true.
+
+---
+
+### ICT-01 · Carry mode and tenant through the agent path, as one change
+
+**Depends on** nothing · **Blocks** ICT-03, ICT-06, ICT-15
+
+*Live defect.* The agent's timeline target defaults its mode to `practice` and never sets it,
+and the internal ingest adapter passes an empty tenant. The two cancel: a tenant's screening
+events land through the candidate-owner policy, stored with the right `tenant_id` and written
+under the wrong authority. Correcting the mode alone is refused with `a tenant is required`, so
+the obvious half of this fix breaks a working path.
+
+**Done when**
+- [ ] The agent states the session's real mode, and the ingest path resolves the session's real
+      tenant; neither is defaulted.
+- [ ] A screening session's agent-written events are authorized as the tenant, proven against a
+      real database rather than asserted.
+- [ ] Every test that exercises an agent write runs for both practice and screening, so a
+      practice-only fixture cannot pass for a screening bug again.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-02 · Pin persona and role the way the plan is already pinned
+
+**Depends on** nothing · **Blocks** ICT-05, ICT-15
+
+*Live defect.* The interviewer's brief resolves the plan by pinned digest but looks up persona
+and role in the current catalogue. Editing a role while a campaign is open briefs later
+candidates differently while every session's bundle asserts identical configuration — candidates
+on one campaign interviewed to different briefs under one pinned record.
+
+**Done when**
+- [ ] Persona and role reach the brief by digest from the session's own bundle, not by lookup.
+- [ ] Changing the catalogue after a session composes cannot change that session's brief, proven
+      by changing it.
+- [ ] A session whose bundle predates the pinning resolves honestly or refuses, never silently
+      reading current content.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-03 · Measure the current loop before replacing it
+
+**Depends on** ICT-01 · **Blocks** ICT-14
+
+Speech-to-text finals per candidate answer, model decision latency, fallback use, question count,
+interview duration, and model-driven ends that never sealed. Without these the rollout in ICT-14
+has nothing to compare against and no way to say the controller is better.
+
+**Done when**
+- [ ] Each of those is recorded per session with mode, and is queryable per boundary.
+- [ ] A model-driven end that did not reach a seal is visible as its own condition, not inferred.
+- [ ] The metrics carry no transcript content, only counts, durations and identifiers.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-04 · Assemble candidate turns from speech, not from transcript chunks
+
+**Depends on** ICT-01 · **Blocks** ICT-07, ICT-11
+
+A speech-to-text final segment is a chunk of recognition, not a finished answer. Treating one as
+a completed turn is what lets the interviewer answer a candidate mid-sentence, and it poisons
+every decision made downstream of it.
+
+**Done when**
+- [ ] Arbitrary chunking of one spoken answer yields the same candidate turn and the same
+      question count, proven with property tests over the chunk boundaries.
+- [ ] Silence thresholds, maximum answer length and accommodation pacing are versioned policy,
+      not constants.
+- [ ] Push-to-talk and an explicit "I am done" close a turn immediately, and both survive
+      reconnection.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-05 · Publish an executable plan artifact
+
+**Depends on** ICT-02 · **Blocks** ICT-06, ICT-12
+
+The pinned plan today is a shape and a list of stage names. The controller needs stages, topics,
+coverage obligations, question and follow-up limits, a closing reserve and fallback templates —
+validated at publication, so an unrunnable plan cannot be pinned to a campaign.
+
+**Done when**
+- [ ] A plan states its stages, topics, obligations, limits and closing reserve, and validation
+      refuses one whose required coverage cannot fit its own time budget.
+- [ ] Campaign opening refuses a plan whose coverage the rubric requires and the plan omits.
+- [ ] The existing plan artifacts migrate to the new schema with their pinned digests intact for
+      sessions already composed.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-06 · Hold runtime state in Go, as a fold over accepted events
+
+**Depends on** ICT-01, ICT-05 · **Blocks** ICT-07, ICT-09, ICT-10
+
+Stage, topic, coverage, obligations, timing and turn state become durable facts Go folds from
+accepted events and pinned artifacts, with snapshots as acceleration only. Go owns the fold
+because it owns the events, the cursor, the epoch and the seal; Python builds the model's context
+as a projection of the snapshot it is handed.
+
+**Done when**
+- [ ] Identical pins and events produce identical state, and a snapshot plus replay of the
+      suffix equals a full replay from zero.
+- [ ] A worker killed at any live phase resumes without losing position and without repeating an
+      action already accepted.
+- [ ] A snapshot whose digest does not match is discarded and rebuilt rather than trusted.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-07 · Make every model output a typed proposal bound to a cursor
+
+**Depends on** ICT-04, ICT-06 · **Blocks** ICT-08, ICT-13
+
+Plain question text and an `[END]` string are control signals a model can emit by accident. A
+proposal names its action, its topic, its reason and the exact state it was computed from, and is
+refused when the world has moved.
+
+**Done when**
+- [ ] No raw model text changes the interview; only an accepted typed proposal does.
+- [ ] A proposal computed at a stale cursor, epoch or state digest is refused by name, and the
+      refusal reason is durable.
+- [ ] Stale, prohibited, repeated, compound, out-of-plan, over-budget and lifecycle-invalid
+      proposals each refuse with their own stable code.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-08 · Persist an accepted directive before anything is spoken
+
+**Depends on** ICT-07 · **Blocks** ICT-11, ICT-14
+
+The single rule that removes most restart and duplicate-speech ambiguity: the record of what the
+interviewer was authorized to say commits before the words exist.
+
+**Done when**
+- [ ] A directive is durable before synthesis begins, and a redelivered directive is spoken once.
+- [ ] A worker death between acceptance and speech resumes without the candidate hearing the
+      question twice or never.
+- [ ] Speech started, completed and interrupted are durable facts, not inferences from timing.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-09 · Enforce interview time outside the model
+
+**Depends on** ICT-06 · **Blocks** ICT-10
+
+A prompt cannot enforce a deadline. Active time, the closing reserve, overrun and the hard
+deadline are computed by Go from accepted lifecycle events, and reconnection never spends the
+candidate's time.
+
+**Done when**
+- [ ] Active time excludes connecting, reconnecting and paused, proven against the timing policy
+      the session stamped at start.
+- [ ] The closing reserve is protected: no proposal can consume the time held for wrapping up.
+- [ ] Crossing a threshold is a durable event the controller acts on, not a prompt suggestion.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md) · [session-lifecycle.md](../../architecture/session-lifecycle.md)
+
+---
+
+### ICT-10 · Converge every ending on one server-owned seal
+
+**Depends on** ICT-06, ICT-09 · **Blocks** ICT-14
+
+The browser owns ordinary completion today, and a model's `[END]` seals nothing. Browser, agent,
+timer, retake and grace expiry all become requests; the server performs the one idempotent seal.
+
+**Done when**
+- [ ] Each of those five endings seals exactly once, and racing any two of them still seals once.
+- [ ] A model-requested end completes without the browser participating.
+- [ ] Pending recognition is flushed before the final cursor, so the last thing said is in the
+      record.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-11 · Let a candidate interrupt, and record only what they heard
+
+**Depends on** ICT-04, ICT-08 · **Blocks** ICT-14
+
+Speech runs to completion today, so interruption is impossible. Barge-in is an accessibility
+requirement as much as a naturalness one, and it creates a provenance question: the transcript
+must record what the interviewer actually said aloud, not what it was authorized to say.
+
+**Done when**
+- [ ] Candidate speech stops or ducks interviewer speech within a versioned threshold.
+- [ ] The stored interviewer segment reflects words actually heard, and the difference from the
+      authorized text is durable.
+- [ ] Thresholds are persona and accommodation policy, never universal constants.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-12 · Keep a coverage ledger that is opportunity, never score
+
+**Depends on** ICT-05, ICT-06 · **Blocks** ICT-13
+
+What was offered, what was reached, what was explored, and why anything was not — as process
+facts. Required opportunity is deterministic; semantic exploration is model-proposed and
+validated against candidate-authored segments.
+
+**Done when**
+- [ ] Required items are scheduled fairly, and an unreached item carries the process reason that
+      left it unreached.
+- [ ] A coverage update citing interviewer text, an unknown identifier or an invalid transition
+      is refused without pretending the dimension was explored.
+- [ ] Nothing in the ledger is readable as a band, a score or a ranking, asserted by a test that
+      reads the whole document.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-13 · Give the model authoritative plan, coverage and time context
+
+**Depends on** ICT-07, ICT-12 · **Blocks** ICT-14
+
+The model becomes a plan-aware interview brain: it sees where the interview is, what remains
+owed, and how long is left, and reasons about what is worth asking next inside constraints it
+cannot change.
+
+**Done when**
+- [ ] The model receives stage, coverage, obligations and remaining time as state, not prose.
+- [ ] Provider failure falls back to plan-aware approved templates that respect topic and closing
+      state, never a generic question.
+- [ ] Question quality, repetition and coverage are benchmarked across roles, personas, answer
+      shapes and providers before the model drives an interview.
+
+**Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-14 · Run the controller in practice, beside the loop it replaces
+
+**Depends on** ICT-03, ICT-08, ICT-10, ICT-11, ICT-13 · **Blocks** ICT-15
+
+Shadow first, then opted-in practice by plan and provider boundary, with the metrics from ICT-03
+as the comparison and rollback exercised rather than assumed.
+
+**Done when**
+- [ ] The controller runs in shadow against the current loop with no candidate-visible effect.
+- [ ] Opted-in practice sessions meet latency, coverage, interruption, fallback and completion
+      targets sustained over a stated period.
+- [ ] Controller, plan, model route and worker rollback are each exercised, not just available.
+
+**Spec** [release-criteria.md](../release-criteria.md)
+
+---
+
+### ICT-15 · Govern the controller for screening
+
+**Depends on** ICT-01, ICT-02, ICT-14 · **Blocks** nothing
+
+Practice success does not authorize screening. Equivalent opportunity within a campaign,
+disclosure, reviewer-visible coverage provenance, and fairness monitoring with an owner.
+
+**Done when**
+- [ ] Every candidate on one campaign receives equivalent required opportunity, proven across
+      sessions rather than asserted per session.
+- [ ] Coverage and interruption provenance reach authorized reviewers with the process reason
+      that produced each state, never as a bare fraction.
+- [ ] Fairness and assessability monitoring runs with a named escalation owner, and an appeal
+      against a controller-run interview has been exercised end to end.
+
+**Spec** [responsible-hiring.md](../../security/responsible-hiring.md) · [screen-mode.md](../../product/screen-mode.md)

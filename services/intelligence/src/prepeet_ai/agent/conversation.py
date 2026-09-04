@@ -21,6 +21,7 @@ from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.ports import (
     Interviewer,
     SpeechToText,
+    Spoken,
     TextToSpeech,
     Timeline,
     TranscriptSegment,
@@ -58,6 +59,27 @@ def segment_payload(segment: TranscriptSegment) -> dict[str, object]:
             for word in segment.words
         ],
     }
+
+
+def _heard(authorized: str, spoken: object) -> tuple[str, int, bool]:
+    """What reached the candidate, how long it played, and whether it was cut.
+
+    An adapter with no cancellation support answers a plain duration, which is
+    the whole utterance and no interruption. One that can be interrupted
+    answers a Spoken, and the text is estimated from how much of it played,
+    cut at a word: half a word in a transcript reads as a recognition error
+    rather than an interruption, and a reader would take it as evidence the
+    audio was bad.
+    """
+    if isinstance(spoken, Spoken):
+        if not spoken.interrupted:
+            return authorized, spoken.whole_ms, False
+        words = authorized.split()
+        if not words or spoken.whole_ms <= 0 or spoken.played_ms <= 0:
+            return "", max(spoken.played_ms, 0), True
+        heard = int(len(words) * spoken.played_ms / spoken.whole_ms)
+        return " ".join(words[: max(heard, 0)]), spoken.played_ms, True
+    return authorized, int(spoken), False
 
 
 def spoken_segment(text: str, start_ms: int, duration_ms: int) -> TranscriptSegment:
@@ -114,8 +136,12 @@ class Conversation:
 
     async def _say(self, turn: Turn) -> None:
         start_ms = self._clock.now_ms()
-        duration_ms = await self._tts.speak(turn.text)
-        segment = spoken_segment(turn.text, start_ms, duration_ms)
+        spoken = await self._tts.speak(turn.text)
+        # ICT-11: the transcript carries what the candidate heard, not what
+        # the interviewer was authorized to say. An adapter that cannot be
+        # interrupted answers a duration and everything below is unchanged.
+        heard, duration_ms, interrupted = _heard(turn.text, spoken)
+        segment = spoken_segment(heard, start_ms, duration_ms)
         await self._timeline.post(
             [
                 _event("transcript.segment.final", segment_payload(segment)),
@@ -127,6 +153,11 @@ class Conversation:
                         "speaker": "interviewer",
                         "latency_ms": turn.latency_ms,
                         "model_version": turn.model_version,
+                        # The difference between what was authorized and what
+                        # was heard, so a reviewer sees an interruption rather
+                        # than inferring one from a short question.
+                        "interrupted": interrupted,
+                        "authorized_text": turn.text if interrupted else "",
                     },
                 ),
             ]

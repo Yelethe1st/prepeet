@@ -296,10 +296,22 @@ requirement as much as a naturalness one, and it creates a provenance question: 
 must record what the interviewer actually said aloud, not what it was authorized to say.
 
 **Done when**
-- [ ] Candidate speech stops or ducks interviewer speech within a versioned threshold.
-- [ ] The stored interviewer segment reflects words actually heard, and the difference from the
-      authorized text is durable.
-- [ ] Thresholds are persona and accommodation policy, never universal constants.
+- [x] `DecideBargeIn` stops or ducks on sustained speech above a versioned threshold, refuses a
+      cough, a quiet room and the protected opening of a question, and treats push-to-talk as
+      deliberate rather than as another threshold to clear.
+- [x] The transcript carries what the candidate heard. `HeardText` cuts at a word, because half a
+      word reads as a recognition error rather than an interruption; the turn boundary carries
+      `interrupted` and the authorized text, so a reviewer sees the difference rather than
+      inferring one from a short question. `Spoken` on the TTS port reports how much played.
+- [x] `BargeInPolicy` carries the mode, thresholds and protected opening, versioned as
+      `barge-in-1` and recorded on every decision. `ResolveBargeIn` lets an accommodation beat a
+      persona and never the reverse: a style that could switch an accommodation off would make it
+      optional, which is the same as not having one. Disabling automatic interruption never
+      disables push-to-talk, or somebody would have no way to stop the interviewer at all.
+
+The agent's LiveKit TTS adapter still returns a plain duration, so nothing is interrupted in
+production yet: the decision, the policy and the provenance are in place and the adapter's
+cancellation is the remaining wiring. A speaker that cannot be interrupted runs unchanged.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

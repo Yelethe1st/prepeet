@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 
 from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.conversation import Conversation, spoken_segment
-from prepeet_ai.agent.ports import TranscriptSegment, TranscriptWord
+from prepeet_ai.agent.ports import Spoken, TranscriptSegment, TranscriptWord
 from prepeet_ai.agent.scripted import ScriptedInterviewer
 from prepeet_ai.agent.timeline import PlatformTimeline, TimelineRefusedError, TimelineTarget
 
@@ -222,6 +222,100 @@ class TestTheConversationIsTheTranscriptsSourceOfTruth:
         _, timeline = run_conversation(["one", "two", "three", "four", "five"])
 
         assert len(timeline.endings) == 1
+
+
+class InterruptedTTS:
+    """A speaker the candidate talks over partway through (ICT-11)."""
+
+    def __init__(self, clock: FakeClock, after_fraction: float) -> None:
+        """Cut every utterance off at the given fraction of its length."""
+        self.spoken: list[str] = []
+        self._clock = clock
+        self._fraction = after_fraction
+
+    async def speak(self, text: str) -> Spoken:
+        """Play part of the utterance and report how much."""
+        self.spoken.append(text)
+        whole = 100 * len(text.split())
+        played = int(whole * self._fraction)
+        self._clock.advance(played)
+        return Spoken(played_ms=played, whole_ms=whole)
+
+
+class TestAnInterruptedQuestionIsRecordedAsHeard:
+    """The provenance question barge-in creates.
+
+    Once speech can be cut short, what the interviewer was authorized to say
+    and what the candidate actually heard are different strings. A transcript
+    showing the first would show somebody answering a question nobody finished
+    asking, and every reader afterwards would take the answer as a response to
+    the whole thing.
+    """
+
+    def _run(self, fraction: float) -> FakeTimeline:
+        clock = FakeClock()
+        tts = InterruptedTTS(clock, fraction)
+        timeline = FakeTimeline()
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer(
+                "Welcome. Tell me about a piece of work you led recently.", []
+            ),
+            stt=FakeSTT(clock, []),
+            tts=tts,
+            timeline=timeline,
+            clock=clock,
+        )
+        asyncio.run(conversation.run())
+        return timeline
+
+    def test_the_transcript_carries_what_was_heard(self) -> None:
+        """Half the audio played is about half the words in the record."""
+        timeline = self._run(0.5)
+
+        segment = timeline.batches[0][0]
+        payload = segment["payload"]
+        assert isinstance(payload, dict)
+        heard = str(payload["text"])
+
+        authorized = "Welcome. Tell me about a piece of work you led recently."
+        assert heard != authorized, "an interrupted question was recorded as though it finished"
+        assert authorized.startswith(heard), f"{heard!r} is not the opening of what was authorized"
+        assert heard, "nothing at all was recorded from half an utterance"
+
+    def test_the_interruption_and_the_authorized_text_are_both_durable(self) -> None:
+        """A reviewer sees an interruption rather than inferring one."""
+        timeline = self._run(0.5)
+
+        boundary = timeline.batches[0][1]
+        payload = boundary["payload"]
+        assert isinstance(payload, dict)
+        assert payload["interrupted"] is True
+        assert payload["authorized_text"] == (
+            "Welcome. Tell me about a piece of work you led recently."
+        )
+
+    def test_an_uninterrupted_question_carries_no_difference(self) -> None:
+        """Nothing to explain, so nothing recorded to explain it."""
+        timeline = self._run(1.0)
+
+        boundary = timeline.batches[0][1]
+        payload = boundary["payload"]
+        assert isinstance(payload, dict)
+        assert payload["interrupted"] is False
+        assert payload["authorized_text"] == ""
+
+    def test_words_stay_inside_the_span_that_actually_played(self) -> None:
+        """The segment's clock describes the audio, not the plan."""
+        timeline = self._run(0.5)
+
+        payload = timeline.batches[0][0]["payload"]
+        assert isinstance(payload, dict)
+        words = payload["words"]
+        assert isinstance(words, list)
+        for word in words:
+            assert isinstance(word, dict)
+            assert int(word["start_ms"]) >= int(payload["start_ms"])
+            assert int(word["end_ms"]) <= int(payload["end_ms"])
 
 
 class TestSpokenSegments:

@@ -43,11 +43,36 @@ class SpeechToText(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class Spoken:
+    """What actually reached the candidate's ears (ICT-11).
+
+    played_ms and whole_ms differ when the candidate interrupted, and the
+    difference is what the transcript has to carry: a record showing the
+    authorized text would show somebody answering a question nobody finished
+    asking.
+    """
+
+    played_ms: int
+    whole_ms: int
+
+    @property
+    def interrupted(self) -> bool:
+        """Whether the utterance was cut short."""
+        return self.played_ms < self.whole_ms
+
+
 class TextToSpeech(Protocol):
     """Speak one utterance, answering how long it took on the room clock."""
 
     async def speak(self, text: str) -> int:
-        """Synthesize and play text; return the utterance's duration in ms."""
+        """Synthesize and play text; return the utterance's duration in ms.
+
+        An adapter that supports interruption returns a Spoken instead, which
+        carries how much of the utterance actually played. The int form stays
+        because a provider with no cancellation support is still a provider
+        that can run an interview, just not one that can be interrupted.
+        """
         ...
 
 

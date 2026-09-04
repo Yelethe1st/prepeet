@@ -493,6 +493,7 @@ func (a interviewAdapter) CompleteInterview(ctx context.Context, userID, session
 		return api.CompletionReceiptView{}, err
 	}
 
+	a.closeCoverage(ctx, session, interview.SealByCandidate)
 	return completionView(receipt), nil
 }
 
@@ -1377,6 +1378,55 @@ func (a interviewAdapter) roleCompetencies(ctx context.Context, session intervie
 	return nil, fmt.Errorf("the pinned catalogue has no role %q", config.Role)
 }
 
+// closeCoverage records why anything the plan owed was never reached.
+//
+// The obligation this shares with evaluation's NOT_DISCUSSED: an unreached
+// item is the plan's gap, or the clock's, or the network's, and never the
+// candidate's silence. Leaving it as "not started" would put a bare fraction
+// in front of a reviewer, who would read it as a statement about the person.
+//
+// The reason comes from what actually ended the interview, which is the only
+// honest source: a grace expiry took the opportunity away, a deadline ran out
+// of time, and an interviewer or candidate ending simply never got there.
+//
+// Written after the seal, deliberately. Coverage is a process fact rather than
+// conversation, so a sealed transcript still takes it, and writing it first
+// would push events past the cursor the browser asserted and turn an ordinary
+// completion into a seal conflict.
+func (a interviewAdapter) closeCoverage(ctx context.Context, session interview.Session, origin interview.SealOrigin) {
+	plan, err := a.boundPlan(ctx, session)
+	if err != nil {
+		return
+	}
+	events, err := a.events.Replay(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return
+	}
+
+	reason := interview.UnreachedNotScheduled
+	switch origin {
+	case interview.SealByGraceExpiry:
+		reason = interview.UnreachedInterruption
+	case interview.SealByDeadline:
+		reason = interview.UnreachedTimeExpired
+	}
+
+	ledger := coverageFrom(plan, events)
+	var facts []interview.CoverageEvent
+	for _, entry := range ledger.Items() {
+		if entry.Status != interview.CoverageNotStarted {
+			continue
+		}
+		facts = append(facts, interview.CoverageEvent{
+			ItemID: entry.ID, Kind: "unreached", Reason: reason,
+		})
+	}
+	if len(facts) > 0 {
+		a.recordCoverage(ctx, session, facts)
+	}
+}
+
 // recordCoverage lands the ledger's changes in the timeline.
 //
 // Not fatal. A directive has already been authorized and the candidate is
@@ -1668,6 +1718,7 @@ func (a interviewAdapter) EndAsService(ctx context.Context, sessionID, candidate
 	case err != nil:
 		return api.CompletionReceiptView{}, err
 	}
+	a.closeCoverage(ctx, session, origin)
 	return completionView(receipt), nil
 }
 

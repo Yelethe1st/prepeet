@@ -337,3 +337,61 @@ func directiveRow(t *testing.T, session interview.Session, directiveID string) i
 	})
 	return found
 }
+
+func TestADirectiveRecordsWhatTheInterviewerHadActuallyHeard(t *testing.T) {
+	// The spec's transcript-correction rule made checkable. A correction
+	// arriving after a question was spoken must not rewrite history as
+	// though the interviewer had heard the corrected text: it did not, and
+	// the candidate answered the question that was actually asked.
+	//
+	// Without the digest, a corrected transcript and the questions asked of
+	// it look consistent, and the discrepancy that would explain an
+	// odd-looking exchange is invisible.
+	eachMode(t, func(t *testing.T, session interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+
+		proposal := directiveFor(session, "What did you weigh?")
+		proposal.ExpectedStateDigest = "sha256:whattheinterviewerheard"
+
+		accepted, err := store.AcceptDirective(ctx, session, proposal)
+		if err != nil {
+			t.Fatalf("accepting: %v", err)
+		}
+		if accepted.ActedOnDigest != "sha256:whattheinterviewerheard" {
+			t.Fatalf("acted on %q; a correction could now rewrite this exchange silently",
+				accepted.ActedOnDigest)
+		}
+
+		// It survives the read a reviewer would do, which is the only place
+		// it is any use.
+		owed, found, err := store.DirectiveInFlight(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("in flight: %v found=%v", err, found)
+		}
+		if owed.ActedOnDigest != accepted.ActedOnDigest {
+			t.Fatalf("the stored digest is %q", owed.ActedOnDigest)
+		}
+
+		// And it does not change, because what the interviewer heard is a
+		// fact about a moment that has passed.
+		if _, _, err := store.ClaimForSpeech(ctx, session, accepted.ID); err != nil {
+			t.Fatalf("claiming: %v", err)
+		}
+		if err := store.FinishSpeech(ctx, session, accepted.ID,
+			interview.DirectiveSpoken, "What did you weigh?"); err != nil {
+			t.Fatalf("finishing: %v", err)
+		}
+		var stored string
+		asOwner(t, session, func(tx pgx.Tx) {
+			if err := tx.QueryRow(ctx,
+				`SELECT acted_on_digest FROM interview.directive WHERE id = $1`,
+				accepted.ID).Scan(&stored); err != nil {
+				t.Fatalf("reading: %v", err)
+			}
+		})
+		if stored != "sha256:whattheinterviewerheard" {
+			t.Fatalf("the digest moved to %q", stored)
+		}
+	})
+}

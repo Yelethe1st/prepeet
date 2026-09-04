@@ -296,3 +296,40 @@ func phaseWouldAdmit(t *testing.T, context interview.ControllerContext, action i
 		outcome.ReasonCode != interview.RefusalCloseReserve &&
 		outcome.ReasonCode != interview.RefusalStageBudgetSpent
 }
+
+func TestAnUnreachedItemNeverReachesTheModelAsABareStatus(t *testing.T) {
+	// The invariant behind the criterion. A coverage status with no reason
+	// beside it is a bare fraction, and a bare fraction in front of a
+	// reviewer reads as a statement about the candidate rather than about
+	// the interview. They travel together or not at all.
+	plan := runtimePlan(t)
+	inputs := interview.RuntimeInputs{SessionID: "ses-1", BundleDigest: "sha256:b", Plan: plan}
+	state, err := interview.Fold(inputs, aFullInterview()[:4])
+	if err != nil {
+		t.Fatalf("folding: %v", err)
+	}
+
+	for _, reason := range []interview.UnreachedReason{
+		interview.UnreachedTimeExpired, interview.UnreachedInterruption,
+		interview.UnreachedDeclined, interview.UnreachedNotScheduled,
+	} {
+		ledger := interview.NewCoverage(plan)
+		if err := ledger.Unreached("systems-design", reason); err != nil {
+			t.Fatalf("closing: %v", err)
+		}
+		context := interview.Project(interview.ProjectionInputs{
+			Runtime: inputs, State: state, Mode: "practice", Coverage: ledger,
+		})
+
+		item := context.Coverage[0]
+		if item.Status != interview.CoverageUnreached {
+			t.Fatalf("status = %s", item.Status)
+		}
+		if item.UnreachedReason != reason {
+			t.Fatalf("reason = %q, want %q", item.UnreachedReason, reason)
+		}
+		if item.Explanation == "" {
+			t.Fatalf("%s carries no explanation, so a surface could show the status alone", reason)
+		}
+	}
+}

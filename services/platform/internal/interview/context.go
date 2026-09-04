@@ -41,6 +41,13 @@ type CoverageBrief struct {
 	// dimension, so the model can tell an unexplored angle from one it has
 	// already covered.
 	Explored map[string]ExplorationStatus `json:"explored,omitempty"`
+
+	// UnreachedReason and Explanation travel with an unreached item, never
+	// apart from it. A status with no reason beside it is a bare fraction,
+	// and a bare fraction in front of a reviewer reads as a statement about
+	// the candidate rather than about the interview.
+	UnreachedReason UnreachedReason `json:"unreached_reason,omitempty"`
+	Explanation     string          `json:"explanation,omitempty"`
 }
 
 // ControllerContext is the state the model reasons from.
@@ -269,6 +276,7 @@ func coverageBriefs(plan Plan, ledger *Coverage) []CoverageBrief {
 		brief := CoverageBrief{
 			ID: entry.ID, Required: entry.Required, Priority: entry.Priority,
 			Status: entry.Status, Dimensions: dimensions[entry.ID],
+			UnreachedReason: entry.UnreachedReason, Explanation: entry.Explanation,
 		}
 		if explored := ledger.Explorations(entry.ID); len(explored) > 0 {
 			brief.Explored = explored

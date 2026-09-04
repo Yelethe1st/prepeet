@@ -371,25 +371,26 @@ WHERE session_id = sqlc.arg(session_id)::uuid;
 -- so the caller can see what it already owes.
 INSERT INTO interview.directive
     (id, session_id, candidate_id, tenant_id, connection_epoch, based_on_cursor,
-     action, stage_id, topic_id, content, reason_code,
+     acted_on_digest, action, stage_id, topic_id, content, reason_code,
      route, model, model_revision, prompt_version, policy_version)
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
         nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(connection_epoch)::int,
-        sqlc.arg(based_on_cursor)::int, sqlc.arg(action)::text, sqlc.arg(stage_id)::text,
+        sqlc.arg(based_on_cursor)::int, sqlc.arg(acted_on_digest)::text,
+        sqlc.arg(action)::text, sqlc.arg(stage_id)::text,
         sqlc.arg(topic_id)::text, sqlc.arg(content)::text, sqlc.arg(reason_code)::text,
         sqlc.arg(route)::text, sqlc.arg(model)::text, sqlc.arg(model_revision)::text,
         sqlc.arg(prompt_version)::text, sqlc.arg(policy_version)::text)
 ON CONFLICT (id) DO UPDATE SET id = interview.directive.id
 RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
-          action, stage_id, topic_id, content, reason_code, status, spoken_text,
-          accepted_at, speech_started_at, speech_ended_at;
+          acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+          spoken_text, accepted_at, speech_started_at, speech_ended_at;
 
 -- name: GetDirectiveInFlight :one
 -- What a resuming worker owes: the one directive accepted or being spoken.
 -- The partial unique index guarantees there is at most one.
 SELECT id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
-       action, stage_id, topic_id, content, reason_code, status, spoken_text,
-       accepted_at, speech_started_at, speech_ended_at
+       acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+       spoken_text, accepted_at, speech_started_at, speech_ended_at
 FROM interview.directive
 WHERE session_id = sqlc.arg(session_id)::uuid
   AND status IN ('accepted', 'speaking');
@@ -402,8 +403,8 @@ UPDATE interview.directive
 SET status = 'speaking', speech_started_at = now()
 WHERE id = sqlc.arg(id)::uuid AND status = 'accepted'
 RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
-          action, stage_id, topic_id, content, reason_code, status, spoken_text,
-          accepted_at, speech_started_at, speech_ended_at;
+          acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+          spoken_text, accepted_at, speech_started_at, speech_ended_at;
 
 -- name: FinishDirective :execrows
 -- What the candidate actually heard, and how the speech ended. Only a

@@ -38,8 +38,8 @@ UPDATE interview.directive
 SET status = 'speaking', speech_started_at = now()
 WHERE id = $1::uuid AND status = 'accepted'
 RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
-          action, stage_id, topic_id, content, reason_code, status, spoken_text,
-          accepted_at, speech_started_at, speech_ended_at
+          acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+          spoken_text, accepted_at, speech_started_at, speech_ended_at
 `
 
 type ClaimDirectiveForSpeechRow struct {
@@ -47,6 +47,7 @@ type ClaimDirectiveForSpeechRow struct {
 	SessionID       string
 	ConnectionEpoch int32
 	BasedOnCursor   int32
+	ActedOnDigest   string
 	Action          string
 	StageID         string
 	TopicID         string
@@ -70,6 +71,7 @@ func (q *Queries) ClaimDirectiveForSpeech(ctx context.Context, id string) (Claim
 		&i.SessionID,
 		&i.ConnectionEpoch,
 		&i.BasedOnCursor,
+		&i.ActedOnDigest,
 		&i.Action,
 		&i.StageID,
 		&i.TopicID,
@@ -219,8 +221,8 @@ func (q *Queries) FinishDirective(ctx context.Context, arg FinishDirectiveParams
 
 const getDirectiveInFlight = `-- name: GetDirectiveInFlight :one
 SELECT id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
-       action, stage_id, topic_id, content, reason_code, status, spoken_text,
-       accepted_at, speech_started_at, speech_ended_at
+       acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+       spoken_text, accepted_at, speech_started_at, speech_ended_at
 FROM interview.directive
 WHERE session_id = $1::uuid
   AND status IN ('accepted', 'speaking')
@@ -231,6 +233,7 @@ type GetDirectiveInFlightRow struct {
 	SessionID       string
 	ConnectionEpoch int32
 	BasedOnCursor   int32
+	ActedOnDigest   string
 	Action          string
 	StageID         string
 	TopicID         string
@@ -253,6 +256,7 @@ func (q *Queries) GetDirectiveInFlight(ctx context.Context, sessionID string) (G
 		&i.SessionID,
 		&i.ConnectionEpoch,
 		&i.BasedOnCursor,
+		&i.ActedOnDigest,
 		&i.Action,
 		&i.StageID,
 		&i.TopicID,
@@ -598,18 +602,19 @@ func (q *Queries) InsertControlEvent(ctx context.Context, arg InsertControlEvent
 const insertDirective = `-- name: InsertDirective :one
 INSERT INTO interview.directive
     (id, session_id, candidate_id, tenant_id, connection_epoch, based_on_cursor,
-     action, stage_id, topic_id, content, reason_code,
+     acted_on_digest, action, stage_id, topic_id, content, reason_code,
      route, model, model_revision, prompt_version, policy_version)
 VALUES ($1::uuid, $2::uuid, $3::uuid,
         nullif($4::text, '')::uuid, $5::int,
-        $6::int, $7::text, $8::text,
-        $9::text, $10::text, $11::text,
-        $12::text, $13::text, $14::text,
-        $15::text, $16::text)
+        $6::int, $7::text,
+        $8::text, $9::text,
+        $10::text, $11::text, $12::text,
+        $13::text, $14::text, $15::text,
+        $16::text, $17::text)
 ON CONFLICT (id) DO UPDATE SET id = interview.directive.id
 RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
-          action, stage_id, topic_id, content, reason_code, status, spoken_text,
-          accepted_at, speech_started_at, speech_ended_at
+          acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+          spoken_text, accepted_at, speech_started_at, speech_ended_at
 `
 
 type InsertDirectiveParams struct {
@@ -619,6 +624,7 @@ type InsertDirectiveParams struct {
 	TenantID        string
 	ConnectionEpoch int32
 	BasedOnCursor   int32
+	ActedOnDigest   string
 	Action          string
 	StageID         string
 	TopicID         string
@@ -636,6 +642,7 @@ type InsertDirectiveRow struct {
 	SessionID       string
 	ConnectionEpoch int32
 	BasedOnCursor   int32
+	ActedOnDigest   string
 	Action          string
 	StageID         string
 	TopicID         string
@@ -660,6 +667,7 @@ func (q *Queries) InsertDirective(ctx context.Context, arg InsertDirectiveParams
 		arg.TenantID,
 		arg.ConnectionEpoch,
 		arg.BasedOnCursor,
+		arg.ActedOnDigest,
 		arg.Action,
 		arg.StageID,
 		arg.TopicID,
@@ -677,6 +685,7 @@ func (q *Queries) InsertDirective(ctx context.Context, arg InsertDirectiveParams
 		&i.SessionID,
 		&i.ConnectionEpoch,
 		&i.BasedOnCursor,
+		&i.ActedOnDigest,
 		&i.Action,
 		&i.StageID,
 		&i.TopicID,

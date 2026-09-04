@@ -49,6 +49,15 @@ type Directive struct {
 	SessionID       string
 	ConnectionEpoch int
 	BasedOnCursor   int
+	// ActedOnDigest is the folded state this directive was validated
+	// against: what the interviewer had actually heard when it decided.
+	//
+	// A transcript correction arriving later changes the record and never
+	// this. The interviewer did not hear the corrected text, and the
+	// candidate answered the question that was actually asked, so rewriting
+	// history to match would make a defensible exchange look like a mistake
+	// and an actual mistake invisible.
+	ActedOnDigest string
 
 	Action  ActionKind
 	StageID string
@@ -97,6 +106,7 @@ func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal A
 		CandidateID: session.CandidateID, TenantID: session.TenantID,
 		ConnectionEpoch: int32(proposal.ConnectionEpoch),
 		BasedOnCursor:   int32(proposal.BasedOnCursor),
+		ActedOnDigest:   proposal.ExpectedStateDigest,
 		Action:          string(proposal.Action), StageID: proposal.StageID,
 		TopicID: proposal.TopicID, Content: proposal.Content,
 		ReasonCode: proposal.ReasonCode,
@@ -119,7 +129,7 @@ func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal A
 		return Directive{}, err
 	}
 	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
-		row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
+		row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
 		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), nil
 }
 
@@ -146,7 +156,7 @@ func (s *Store) DirectiveInFlight(ctx context.Context, session Session) (Directi
 		return Directive{}, false, fmt.Errorf("interview: reading the directive: %w", err)
 	}
 	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
-		row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
+		row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
 		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), true, nil
 }
 
@@ -177,7 +187,7 @@ func (s *Store) ClaimForSpeech(ctx context.Context, session Session, directiveID
 		return Directive{}, false, err
 	}
 	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
-		row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
+		row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
 		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), true, nil
 }
 
@@ -235,13 +245,14 @@ func (s *Store) updateDirective(ctx context.Context, session Session, run func(*
 // directiveFrom assembles the domain value from a row's columns, which the
 // three queries return in the same order and shape.
 func directiveFrom(id, sessionID string, epoch, cursor int32,
-	action, stageID, topicID, content, reasonCode, status, spokenText string,
+	actedOnDigest, action, stageID, topicID, content, reasonCode, status, spokenText string,
 	acceptedAt time.Time, startedAt, endedAt *time.Time,
 ) Directive {
 	return Directive{
 		ID: id, SessionID: sessionID,
 		ConnectionEpoch: int(epoch), BasedOnCursor: int(cursor),
-		Action: ActionKind(action), StageID: stageID, TopicID: topicID,
+		ActedOnDigest: actedOnDigest,
+		Action:        ActionKind(action), StageID: stageID, TopicID: topicID,
 		Content: content, ReasonCode: reasonCode,
 		Status: DirectiveStatus(status), SpokenText: spokenText,
 		AcceptedAt: acceptedAt, SpeechStartedAt: startedAt, SpeechEndedAt: endedAt,

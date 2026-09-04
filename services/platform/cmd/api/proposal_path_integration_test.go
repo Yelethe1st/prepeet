@@ -422,3 +422,52 @@ func TestAnExplorationClaimMustCiteTheCandidatesOwnWords(t *testing.T) {
 		t.Fatalf("an ungrounded claim was recorded as exploration: %v", item["explored"])
 	}
 }
+
+func TestAnUnreachedItemIsClosedWithWhatActuallyEndedTheInterview(t *testing.T) {
+	// The obligation this shares with evaluation's NOT_DISCUSSED. Leaving an
+	// unreached item as "not started" puts a bare fraction in front of a
+	// reviewer, who reads it as a statement about the person rather than
+	// about the interview.
+	for origin, reason := range map[string]interview.UnreachedReason{
+		"interviewer": interview.UnreachedNotScheduled,
+		"deadline":    interview.UnreachedTimeExpired,
+	} {
+		t.Run(origin, func(t *testing.T) {
+			ctx := context.Background()
+			session, _ := liveSession(t, "practice")
+			adapter := controllerAdapter()
+
+			store := interview.NewStore(usagePool)
+			running, err := store.Get(ctx, session.ID, "practice", agentCandidate, "")
+			if err != nil {
+				t.Fatalf("reading: %v", err)
+			}
+			if _, err := store.Transition(ctx, running, interview.StateInProgress,
+				interview.Effects{}, interview.Actor{ID: agentCandidate, Type: "user"}); err != nil {
+				t.Fatalf("to in_progress: %v", err)
+			}
+
+			if _, err := adapter.EndAsService(ctx, session.ID, agentCandidate, origin); err != nil {
+				t.Fatalf("ending: %v", err)
+			}
+
+			document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
+			if err != nil {
+				t.Fatalf("re-projecting: %v", err)
+			}
+			item := document["coverage"].([]any)[0].(map[string]any)
+			if item["status"] != string(interview.CoverageUnreached) {
+				t.Fatalf("status = %v; an item nobody reached says nothing about why", item["status"])
+			}
+			if item["unreached_reason"] != string(reason) {
+				t.Fatalf("reason = %v, want %v", item["unreached_reason"], reason)
+			}
+			// And the sentence a reviewer reads, stored beside it so a surface
+			// cannot show the state without the process fact.
+			explanation, _ := item["explanation"].(string)
+			if explanation == "" {
+				t.Fatal("the unreached item carries no explanation")
+			}
+		})
+	}
+}

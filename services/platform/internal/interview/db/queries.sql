@@ -362,3 +362,62 @@ SELECT session_id::text AS session_id, schema_version, bundle_digest,
        folded_cursor, state, state_digest, written_at
 FROM interview.runtime_snapshot
 WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: InsertDirective :one
+-- Committed before synthesis begins. The proposal id is the key, so a
+-- redelivered proposal lands on the row it already wrote rather than
+-- authorizing the same question a second time; the existing row comes back
+-- so the caller can see what it already owes.
+INSERT INTO interview.directive
+    (id, session_id, candidate_id, tenant_id, connection_epoch, based_on_cursor,
+     action, stage_id, topic_id, content, reason_code,
+     route, model, model_revision, prompt_version, policy_version)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
+        nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(connection_epoch)::int,
+        sqlc.arg(based_on_cursor)::int, sqlc.arg(action)::text, sqlc.arg(stage_id)::text,
+        sqlc.arg(topic_id)::text, sqlc.arg(content)::text, sqlc.arg(reason_code)::text,
+        sqlc.arg(route)::text, sqlc.arg(model)::text, sqlc.arg(model_revision)::text,
+        sqlc.arg(prompt_version)::text, sqlc.arg(policy_version)::text)
+ON CONFLICT (id) DO UPDATE SET id = interview.directive.id
+RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+          action, stage_id, topic_id, content, reason_code, status, spoken_text,
+          accepted_at, speech_started_at, speech_ended_at;
+
+-- name: GetDirectiveInFlight :one
+-- What a resuming worker owes: the one directive accepted or being spoken.
+-- The partial unique index guarantees there is at most one.
+SELECT id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+       action, stage_id, topic_id, content, reason_code, status, spoken_text,
+       accepted_at, speech_started_at, speech_ended_at
+FROM interview.directive
+WHERE session_id = sqlc.arg(session_id)::uuid
+  AND status IN ('accepted', 'speaking');
+
+-- name: ClaimDirectiveForSpeech :one
+-- The claim that makes a redelivered directive spoken once: only a directive
+-- still 'accepted' moves to 'speaking', so a second worker arriving while the
+-- first is mid-sentence changes nothing and is told so by the zero rows.
+UPDATE interview.directive
+SET status = 'speaking', speech_started_at = now()
+WHERE id = sqlc.arg(id)::uuid AND status = 'accepted'
+RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+          action, stage_id, topic_id, content, reason_code, status, spoken_text,
+          accepted_at, speech_started_at, speech_ended_at;
+
+-- name: FinishDirective :execrows
+-- What the candidate actually heard, and how the speech ended. Only a
+-- directive being spoken can finish, so a stray completion for one already
+-- finished affects nothing.
+UPDATE interview.directive
+SET status = sqlc.arg(status)::text, spoken_text = sqlc.arg(spoken_text)::text,
+    speech_ended_at = now()
+WHERE id = sqlc.arg(id)::uuid AND status = 'speaking';
+
+-- name: SupersedeDirective :execrows
+-- A directive the world moved past before it was spoken. Only one not yet
+-- being spoken can be superseded: taking back words already in the
+-- candidate's ears is not something the record may claim. No speech times
+-- are stamped, because there was no speech.
+UPDATE interview.directive
+SET status = 'superseded'
+WHERE id = sqlc.arg(id)::uuid AND status = 'accepted';

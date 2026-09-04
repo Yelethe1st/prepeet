@@ -33,6 +33,57 @@ func (q *Queries) AdvanceSessionEpoch(ctx context.Context, arg AdvanceSessionEpo
 	return result.RowsAffected(), nil
 }
 
+const claimDirectiveForSpeech = `-- name: ClaimDirectiveForSpeech :one
+UPDATE interview.directive
+SET status = 'speaking', speech_started_at = now()
+WHERE id = $1::uuid AND status = 'accepted'
+RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+          action, stage_id, topic_id, content, reason_code, status, spoken_text,
+          accepted_at, speech_started_at, speech_ended_at
+`
+
+type ClaimDirectiveForSpeechRow struct {
+	ID              string
+	SessionID       string
+	ConnectionEpoch int32
+	BasedOnCursor   int32
+	Action          string
+	StageID         string
+	TopicID         string
+	Content         string
+	ReasonCode      string
+	Status          string
+	SpokenText      string
+	AcceptedAt      time.Time
+	SpeechStartedAt *time.Time
+	SpeechEndedAt   *time.Time
+}
+
+// The claim that makes a redelivered directive spoken once: only a directive
+// still 'accepted' moves to 'speaking', so a second worker arriving while the
+// first is mid-sentence changes nothing and is told so by the zero rows.
+func (q *Queries) ClaimDirectiveForSpeech(ctx context.Context, id string) (ClaimDirectiveForSpeechRow, error) {
+	row := q.db.QueryRow(ctx, claimDirectiveForSpeech, id)
+	var i ClaimDirectiveForSpeechRow
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.ConnectionEpoch,
+		&i.BasedOnCursor,
+		&i.Action,
+		&i.StageID,
+		&i.TopicID,
+		&i.Content,
+		&i.ReasonCode,
+		&i.Status,
+		&i.SpokenText,
+		&i.AcceptedAt,
+		&i.SpeechStartedAt,
+		&i.SpeechEndedAt,
+	)
+	return i, err
+}
+
 const claimMediaTrack = `-- name: ClaimMediaTrack :execrows
 INSERT INTO interview.media_tracks
     (id, session_id, mode, candidate_id, tenant_id, track, storage_key, egress_id)
@@ -139,6 +190,80 @@ func (q *Queries) CurrentTimingPolicy(ctx context.Context) (CurrentTimingPolicyR
 	row := q.db.QueryRow(ctx, currentTimingPolicy)
 	var i CurrentTimingPolicyRow
 	err := row.Scan(&i.Version, &i.ReconnectGraceSeconds, &i.MaxOverrunSeconds)
+	return i, err
+}
+
+const finishDirective = `-- name: FinishDirective :execrows
+UPDATE interview.directive
+SET status = $1::text, spoken_text = $2::text,
+    speech_ended_at = now()
+WHERE id = $3::uuid AND status = 'speaking'
+`
+
+type FinishDirectiveParams struct {
+	Status     string
+	SpokenText string
+	ID         string
+}
+
+// What the candidate actually heard, and how the speech ended. Only a
+// directive being spoken can finish, so a stray completion for one already
+// finished affects nothing.
+func (q *Queries) FinishDirective(ctx context.Context, arg FinishDirectiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishDirective, arg.Status, arg.SpokenText, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getDirectiveInFlight = `-- name: GetDirectiveInFlight :one
+SELECT id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+       action, stage_id, topic_id, content, reason_code, status, spoken_text,
+       accepted_at, speech_started_at, speech_ended_at
+FROM interview.directive
+WHERE session_id = $1::uuid
+  AND status IN ('accepted', 'speaking')
+`
+
+type GetDirectiveInFlightRow struct {
+	ID              string
+	SessionID       string
+	ConnectionEpoch int32
+	BasedOnCursor   int32
+	Action          string
+	StageID         string
+	TopicID         string
+	Content         string
+	ReasonCode      string
+	Status          string
+	SpokenText      string
+	AcceptedAt      time.Time
+	SpeechStartedAt *time.Time
+	SpeechEndedAt   *time.Time
+}
+
+// What a resuming worker owes: the one directive accepted or being spoken.
+// The partial unique index guarantees there is at most one.
+func (q *Queries) GetDirectiveInFlight(ctx context.Context, sessionID string) (GetDirectiveInFlightRow, error) {
+	row := q.db.QueryRow(ctx, getDirectiveInFlight, sessionID)
+	var i GetDirectiveInFlightRow
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.ConnectionEpoch,
+		&i.BasedOnCursor,
+		&i.Action,
+		&i.StageID,
+		&i.TopicID,
+		&i.Content,
+		&i.ReasonCode,
+		&i.Status,
+		&i.SpokenText,
+		&i.AcceptedAt,
+		&i.SpeechStartedAt,
+		&i.SpeechEndedAt,
+	)
 	return i, err
 }
 
@@ -407,6 +532,102 @@ func (q *Queries) InsertControlEvent(ctx context.Context, arg InsertControlEvent
 		arg.OccurredAt,
 	)
 	return err
+}
+
+const insertDirective = `-- name: InsertDirective :one
+INSERT INTO interview.directive
+    (id, session_id, candidate_id, tenant_id, connection_epoch, based_on_cursor,
+     action, stage_id, topic_id, content, reason_code,
+     route, model, model_revision, prompt_version, policy_version)
+VALUES ($1::uuid, $2::uuid, $3::uuid,
+        nullif($4::text, '')::uuid, $5::int,
+        $6::int, $7::text, $8::text,
+        $9::text, $10::text, $11::text,
+        $12::text, $13::text, $14::text,
+        $15::text, $16::text)
+ON CONFLICT (id) DO UPDATE SET id = interview.directive.id
+RETURNING id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+          action, stage_id, topic_id, content, reason_code, status, spoken_text,
+          accepted_at, speech_started_at, speech_ended_at
+`
+
+type InsertDirectiveParams struct {
+	ID              string
+	SessionID       string
+	CandidateID     string
+	TenantID        string
+	ConnectionEpoch int32
+	BasedOnCursor   int32
+	Action          string
+	StageID         string
+	TopicID         string
+	Content         string
+	ReasonCode      string
+	Route           string
+	Model           string
+	ModelRevision   string
+	PromptVersion   string
+	PolicyVersion   string
+}
+
+type InsertDirectiveRow struct {
+	ID              string
+	SessionID       string
+	ConnectionEpoch int32
+	BasedOnCursor   int32
+	Action          string
+	StageID         string
+	TopicID         string
+	Content         string
+	ReasonCode      string
+	Status          string
+	SpokenText      string
+	AcceptedAt      time.Time
+	SpeechStartedAt *time.Time
+	SpeechEndedAt   *time.Time
+}
+
+// Committed before synthesis begins. The proposal id is the key, so a
+// redelivered proposal lands on the row it already wrote rather than
+// authorizing the same question a second time; the existing row comes back
+// so the caller can see what it already owes.
+func (q *Queries) InsertDirective(ctx context.Context, arg InsertDirectiveParams) (InsertDirectiveRow, error) {
+	row := q.db.QueryRow(ctx, insertDirective,
+		arg.ID,
+		arg.SessionID,
+		arg.CandidateID,
+		arg.TenantID,
+		arg.ConnectionEpoch,
+		arg.BasedOnCursor,
+		arg.Action,
+		arg.StageID,
+		arg.TopicID,
+		arg.Content,
+		arg.ReasonCode,
+		arg.Route,
+		arg.Model,
+		arg.ModelRevision,
+		arg.PromptVersion,
+		arg.PolicyVersion,
+	)
+	var i InsertDirectiveRow
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.ConnectionEpoch,
+		&i.BasedOnCursor,
+		&i.Action,
+		&i.StageID,
+		&i.TopicID,
+		&i.Content,
+		&i.ReasonCode,
+		&i.Status,
+		&i.SpokenText,
+		&i.AcceptedAt,
+		&i.SpeechStartedAt,
+		&i.SpeechEndedAt,
+	)
+	return i, err
 }
 
 const insertInterruption = `-- name: InsertInterruption :exec
@@ -1123,6 +1344,24 @@ WHERE session_id = $1::uuid AND superseded_at IS NULL
 func (q *Queries) SupersedeAttempts(ctx context.Context, sessionID string) error {
 	_, err := q.db.Exec(ctx, supersedeAttempts, sessionID)
 	return err
+}
+
+const supersedeDirective = `-- name: SupersedeDirective :execrows
+UPDATE interview.directive
+SET status = 'superseded'
+WHERE id = $1::uuid AND status = 'accepted'
+`
+
+// A directive the world moved past before it was spoken. Only one not yet
+// being spoken can be superseded: taking back words already in the
+// candidate's ears is not something the record may claim. No speech times
+// are stamped, because there was no speech.
+func (q *Queries) SupersedeDirective(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, supersedeDirective, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const timingPolicyByVersion = `-- name: TimingPolicyByVersion :one

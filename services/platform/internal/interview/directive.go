@@ -1,0 +1,249 @@
+package interview
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	db "github.com/Yelethe1st/prepeet/services/platform/internal/interview/db"
+)
+
+// The record of what the interviewer was authorized to say, written before
+// the words exist (ICT-08).
+//
+// This is one rule and it removes most of the restart ambiguity in the live
+// loop: the directive commits, and only then does synthesis begin. A worker
+// that dies between the two leaves a row saying exactly what was owed, so the
+// next worker says it once.
+//
+// Without the row there is no way to tell a death before synthesis started
+// from a death after it finished, and the only available choices are to risk
+// asking the candidate the same question twice or to risk never asking it.
+// Both are bad, and neither can be detected afterwards from the transcript
+// alone: an unasked question leaves no trace at all.
+
+// DirectiveStatus is where one authorized utterance has reached.
+type DirectiveStatus string
+
+const (
+	// DirectiveAccepted is committed and not yet spoken. What a resuming
+	// worker owes the candidate.
+	DirectiveAccepted DirectiveStatus = "accepted"
+	// DirectiveSpeaking has begun synthesis. A second worker leaves it alone.
+	DirectiveSpeaking DirectiveStatus = "speaking"
+	// DirectiveSpoken was said in full.
+	DirectiveSpoken DirectiveStatus = "spoken"
+	// DirectiveInterrupted was cut short, and SpokenText is what was heard.
+	DirectiveInterrupted DirectiveStatus = "interrupted"
+	// DirectiveSuperseded was never spoken, because the world moved first.
+	DirectiveSuperseded DirectiveStatus = "superseded"
+)
+
+// Directive is one authorized utterance and its speech record.
+type Directive struct {
+	ID              string
+	SessionID       string
+	ConnectionEpoch int
+	BasedOnCursor   int
+
+	Action  ActionKind
+	StageID string
+	TopicID string
+	// Content is what was authorized. It never changes: a different question
+	// is a different directive, because the authorization is the thing being
+	// recorded.
+	Content    string
+	ReasonCode string
+
+	Status DirectiveStatus
+	// SpokenText is what the candidate actually heard, which is not always
+	// what was authorized. ICT-11 lets a candidate interrupt, and the
+	// transcript has to carry the words that reached them rather than the
+	// words that were approved.
+	SpokenText string
+
+	AcceptedAt      time.Time
+	SpeechStartedAt *time.Time
+	SpeechEndedAt   *time.Time
+}
+
+// ErrDirectiveInFlight means a session already owes an utterance, and a
+// second would be two questions racing into one candidate's ears.
+var ErrDirectiveInFlight = errors.New("interview: DIRECTIVE_IN_FLIGHT: this session already has a directive owed or being spoken")
+
+// AcceptDirective commits an accepted proposal, before anything is spoken.
+//
+// Idempotent on the proposal's own id, so a redelivered proposal (a retried
+// activity, a duplicated message) lands on the row it already wrote and gets
+// that row back rather than authorizing the same question twice. The caller
+// reads the returned status to find out whether it is the one that has to
+// speak.
+func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal ActionProposal) (Directive, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Directive{}, fmt.Errorf("interview: beginning the directive write: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return Directive{}, err
+	}
+	row, err := db.New(tx).InsertDirective(ctx, db.InsertDirectiveParams{
+		ID: proposal.ProposalID, SessionID: session.ID,
+		CandidateID: session.CandidateID, TenantID: session.TenantID,
+		ConnectionEpoch: int32(proposal.ConnectionEpoch),
+		BasedOnCursor:   int32(proposal.BasedOnCursor),
+		Action:          string(proposal.Action), StageID: proposal.StageID,
+		TopicID: proposal.TopicID, Content: proposal.Content,
+		ReasonCode: proposal.ReasonCode,
+		Route:      proposal.Provenance.Route, Model: proposal.Provenance.Model,
+		ModelRevision: proposal.Provenance.ModelRevision,
+		PromptVersion: proposal.Provenance.PromptVersion,
+		PolicyVersion: proposal.Provenance.PolicyVersion,
+	})
+	if err != nil {
+		// The partial unique index refuses a second in-flight directive.
+		// Two would be two questions racing into one candidate's ears, and
+		// whichever arrived second would be spoken over the first.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return Directive{}, ErrDirectiveInFlight
+		}
+		return Directive{}, fmt.Errorf("interview: writing the directive: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Directive{}, err
+	}
+	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
+		row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
+		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), nil
+}
+
+// DirectiveInFlight answers what a resuming worker owes: the one directive
+// accepted or being spoken, if there is one.
+//
+// Absence is ordinary. Most of an interview is spent listening, and a worker
+// that read absence as a failure would refuse to resume a healthy session.
+func (s *Store) DirectiveInFlight(ctx context.Context, session Session) (Directive, bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Directive{}, false, fmt.Errorf("interview: beginning the directive read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return Directive{}, false, err
+	}
+	row, err := db.New(tx).GetDirectiveInFlight(ctx, session.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Directive{}, false, nil
+	}
+	if err != nil {
+		return Directive{}, false, fmt.Errorf("interview: reading the directive: %w", err)
+	}
+	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
+		row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
+		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), true, nil
+}
+
+// ClaimForSpeech takes exclusive responsibility for speaking a directive.
+//
+// This is what makes a redelivered directive spoken once. Only a directive
+// still accepted moves to speaking, so a second worker arriving while the
+// first is mid-sentence claims nothing and is told so, rather than starting a
+// second copy of the same question over the first.
+func (s *Store) ClaimForSpeech(ctx context.Context, session Session, directiveID string) (Directive, bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Directive{}, false, fmt.Errorf("interview: beginning the claim: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return Directive{}, false, err
+	}
+	row, err := db.New(tx).ClaimDirectiveForSpeech(ctx, directiveID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Directive{}, false, nil
+	}
+	if err != nil {
+		return Directive{}, false, fmt.Errorf("interview: claiming the directive: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Directive{}, false, err
+	}
+	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
+		row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
+		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), true, nil
+}
+
+// FinishSpeech records how an utterance ended and what was actually heard.
+//
+// spokenText is the words that reached the candidate, which after an
+// interruption is shorter than what was authorized. Recording it is what lets
+// the transcript carry what was said rather than what was approved, and lets
+// a reviewer see the difference rather than infer it.
+func (s *Store) FinishSpeech(ctx context.Context, session Session, directiveID string, status DirectiveStatus, spokenText string) error {
+	if status != DirectiveSpoken && status != DirectiveInterrupted {
+		return fmt.Errorf("interview: %q is not a way for speech to end", status)
+	}
+	return s.updateDirective(ctx, session, func(queries *db.Queries) (int64, error) {
+		return queries.FinishDirective(ctx, db.FinishDirectiveParams{
+			ID: directiveID, Status: string(status), SpokenText: spokenText,
+		})
+	})
+}
+
+// SupersedeDirective abandons an utterance the world moved past before it was
+// spoken.
+//
+// Only one not yet being spoken can be superseded. Words already in the
+// candidate's ears cannot be taken back, and a record that claimed otherwise
+// would be a record of an interview that did not happen.
+func (s *Store) SupersedeDirective(ctx context.Context, session Session, directiveID string) error {
+	return s.updateDirective(ctx, session, func(queries *db.Queries) (int64, error) {
+		return queries.SupersedeDirective(ctx, directiveID)
+	})
+}
+
+// updateDirective runs one scoped lifecycle update.
+//
+// A zero-row result is deliberately not an error. Every one of these
+// statements is guarded on the status it may move from, so zero rows means the
+// directive had already moved, which for a retried worker is exactly the
+// outcome it wanted.
+func (s *Store) updateDirective(ctx context.Context, session Session, run func(*db.Queries) (int64, error)) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("interview: beginning the directive update: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return err
+	}
+	if _, err := run(db.New(tx)); err != nil {
+		return fmt.Errorf("interview: updating the directive: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+// directiveFrom assembles the domain value from a row's columns, which the
+// three queries return in the same order and shape.
+func directiveFrom(id, sessionID string, epoch, cursor int32,
+	action, stageID, topicID, content, reasonCode, status, spokenText string,
+	acceptedAt time.Time, startedAt, endedAt *time.Time,
+) Directive {
+	return Directive{
+		ID: id, SessionID: sessionID,
+		ConnectionEpoch: int(epoch), BasedOnCursor: int(cursor),
+		Action: ActionKind(action), StageID: stageID, TopicID: topicID,
+		Content: content, ReasonCode: reasonCode,
+		Status: DirectiveStatus(status), SpokenText: spokenText,
+		AcceptedAt: acceptedAt, SpeechStartedAt: startedAt, SpeechEndedAt: endedAt,
+	}
+}

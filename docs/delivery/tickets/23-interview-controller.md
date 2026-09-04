@@ -199,10 +199,16 @@ The single rule that removes most restart and duplicate-speech ambiguity: the re
 interviewer was authorized to say commits before the words exist.
 
 **Done when**
-- [ ] A directive is durable before synthesis begins, and a redelivered directive is spoken once.
-- [ ] A worker death between acceptance and speech resumes without the candidate hearing the
-      question twice or never.
-- [ ] Speech started, completed and interrupted are durable facts, not inferences from timing.
+- [x] `AcceptDirective` commits to `interview.directive` before anything is spoken, keyed on the
+      proposal's own id so a redelivered proposal lands on the row it already wrote.
+      `ClaimForSpeech` moves only an `accepted` directive to `speaking`, so four workers racing
+      for one directive produce exactly one claim.
+- [x] A worker that dies mid-sentence leaves a row a second worker finds as `speaking` rather than
+      `accepted`, which is a different decision: resume or supersede, never a second
+      unconditional utterance. A partial unique index refuses a second in-flight directive.
+- [x] Start, completion and interruption are recorded as they happen, with `spoken_text` carrying
+      what the candidate actually heard. A finished directive does not change again, enforced by
+      trigger, and a superseded one carries no speech times because there was no speech.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

@@ -198,6 +198,7 @@ func RefusalCodes() []string {
 		RefusalContentTooLong, RefusalCompoundQuestion, RefusalProhibitedContent,
 		RefusalRepeatedQuestion, RefusalNoReason, RefusalUngroundedFollowUp,
 		RefusalWaitTooLong, RefusalMissingProvenance, RefusalNoProposalIdentifier,
+		RefusalCloseReserve, RefusalPastHardDeadline,
 	}
 	sort.Strings(codes)
 	return codes
@@ -226,20 +227,30 @@ type Validation struct {
 	// repeats one is caught. Supplied by the caller from the transcript,
 	// because the transcript is where questions actually live.
 	RecentQuestions []string
+	// Timing is the policy the session stamped at start, which sets the
+	// overrun ceiling the plan may tighten but never loosen.
+	Timing TimingPolicy
 }
 
 // Validate judges one proposal against the state as it now stands.
 //
 // The order is deliberate: identity and staleness first, because a proposal
-// about a different interview should not be judged on its merits at all;
-// then lifecycle, then plan, then content. A proposal wrong in several ways
-// is refused for the first, which is the one the caller has to fix before the
-// others even mean anything.
+// about a different interview should not be judged on its merits at all; then
+// lifecycle, then the clock, then the plan, then content. A proposal wrong in
+// several ways is refused for the first, which is the one the caller has to
+// fix before the others even mean anything.
+//
+// The clock comes before the plan because a stage with budget left and no time
+// left is out of time, and telling a caller to ask a shorter question would be
+// the wrong instruction.
 func (v Validation) Validate(proposal ActionProposal) ProposalOutcome {
 	if outcome, refused := v.checkIdentity(proposal); refused {
 		return outcome
 	}
 	if outcome, refused := v.checkLifecycle(proposal); refused {
+		return outcome
+	}
+	if outcome, refused := v.checkTiming(proposal); refused {
 		return outcome
 	}
 	if outcome, refused := v.checkPlan(proposal); refused {

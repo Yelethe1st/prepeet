@@ -217,10 +217,17 @@ deadline are computed by Go from accepted lifecycle events, and reconnection nev
 candidate's time.
 
 **Done when**
-- [ ] Active time excludes connecting, reconnecting and paused, proven against the timing policy
-      the session stamped at start.
-- [ ] The closing reserve is protected: no proposal can consume the time held for wrapping up.
-- [ ] Crossing a threshold is a durable event the controller acts on, not a prompt suggestion.
+- [x] The fold's active time excludes every second spent disconnected, and `StandingOf` measures
+      it against the pinned plan's budget under the stricter of the plan's and the session's
+      stamped overrun ceiling. A plan cannot loosen the policy, only tighten it.
+- [x] `CLOSE_RESERVE` refuses any proposal but wrapping up, ending, a pinned disclosure or a
+      recovery acknowledgement once the asking time is spent; `PAST_HARD_DEADLINE` refuses
+      everything but ending. Both are terminal, because recomputing does not create time.
+- [x] `Threshold` names running, close reserve, overrun and hard deadline, with `ThresholdRank`
+      so a caller can assert an interview never moves backwards through them.
+
+Persisting a crossing as a durable event lands with ICT-08's directive record, which is where the
+controller's own writes go; the standing is already computed from durable facts alone.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md) · [session-lifecycle.md](../../architecture/session-lifecycle.md)
 

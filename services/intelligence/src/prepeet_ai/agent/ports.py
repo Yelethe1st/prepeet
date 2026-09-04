@@ -96,6 +96,11 @@ class Turn:
     # The candidate's own words a follow-up is grounded in. Empty for a
     # question that opens a topic rather than probing an answer.
     source_segment_ids: tuple[str, ...] = ()
+    # What the model understood of the answer it is responding to. Go
+    # validates it and bounds this proposal by the uncertainty it reports, so
+    # a reading the model was not confident in cannot be followed up as
+    # though it were. None when no reading was asked for.
+    interpretation: dict[str, object] | None = None
 
 
 class Interviewer(Protocol):

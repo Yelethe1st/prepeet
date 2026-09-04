@@ -498,7 +498,11 @@ type ProposalIn struct {
 	SourceSegmentIDs []string
 	CoverageTargets  []CoverageTargetIn
 	CoverageUpdates  []CoverageUpdateIn
-	RequestedWaitMS  int
+	// Interpretation is the model's reading of the answer, as the raw
+	// document it sent. Decoded in cmd, because the shape belongs to the
+	// interview context and this port must not know it.
+	Interpretation  map[string]any
+	RequestedWaitMS int
 
 	Route         string
 	Model         string
@@ -1248,6 +1252,9 @@ func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetap
 	}
 	if body.ModelProvenance.PolicyVersion != nil {
 		proposal.PolicyVersion = *body.ModelProvenance.PolicyVersion
+	}
+	if body.Interpretation != nil {
+		proposal.Interpretation = *body.Interpretation
 	}
 	if body.CoverageUpdates != nil {
 		for _, update := range *body.CoverageUpdates {

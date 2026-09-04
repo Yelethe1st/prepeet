@@ -19,6 +19,7 @@ transfers nothing, so ADR-0019's admissibility terms are met trivially.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -178,7 +179,142 @@ def question_budget(plan: dict[str, object]) -> int:
     return total if stated else 0
 
 
-def system_prompt(brief: Brief, context: dict[str, object] | None = None) -> str:
+@dataclass(frozen=True)
+class _Structured:
+    """One parsed cognitive reply."""
+
+    text: str
+    action: str
+    reason_code: str
+    source_segment_ids: tuple[str, ...]
+    interpretation: dict[str, object] | None
+
+
+def _parse_structured(reply: str) -> _Structured | None:
+    """Read the reply as the object that was asked for, or answer None.
+
+    Strict on purpose. The one accommodation is a fenced code block, because
+    every provider wraps JSON in one sometimes and refusing that would be
+    refusing a correct answer for its packaging. Everything else that does not
+    parse is a model that did not do what it was told, and guessing at its
+    intent is how a proposal arrives without the reading that justified it.
+    """
+    body = reply.strip()
+    if body.startswith("```"):
+        body = body.split("\n", 1)[-1]
+        if body.rstrip().endswith("```"):
+            body = body.rstrip()[: -len("```")]
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+
+    question = parsed.get("question")
+    if question is not None and not isinstance(question, str):
+        return None
+    action = parsed.get("action")
+    reason = parsed.get("reason_code")
+    if not isinstance(action, str) or not isinstance(reason, str) or not action or not reason:
+        return None
+
+    segments = parsed.get("source_segment_ids") or []
+    if not isinstance(segments, list) or any(not isinstance(one, str) for one in segments):
+        return None
+    interpretation = parsed.get("interpretation")
+    if interpretation is not None and not isinstance(interpretation, dict):
+        return None
+
+    grounded = tuple(segments)
+    if not grounded and interpretation is not None:
+        # A follow-up is grounded in whatever the reading it came from is
+        # grounded in. Asking the model to restate the same identifiers is a
+        # chance for the two to disagree, and the disagreement would be
+        # invisible: the question would cite one thing and its justification
+        # another.
+        grounded = _cited_by(interpretation)
+
+    return _Structured(
+        text=(question or "").strip(),
+        action=action,
+        reason_code=reason,
+        source_segment_ids=grounded,
+        interpretation=interpretation,
+    )
+
+
+def _cited_by(interpretation: dict[str, object]) -> tuple[str, ...]:
+    """Every segment the reading's observations cite, in order, without repeats."""
+    observations = interpretation.get("observations")
+    if not isinstance(observations, list):
+        return ()
+    cited: list[str] = []
+    for observation in observations:
+        if not isinstance(observation, dict):
+            continue
+        ids = observation.get("source_segment_ids")
+        if not isinstance(ids, list):
+            continue
+        for one in ids:
+            if isinstance(one, str) and one not in cited:
+                cited.append(one)
+    return tuple(cited)
+
+
+INTERPRETATION_SCHEMA_VERSION = "answer-interpretation-1"
+"""The reading Go validates. Versioned, because a model prompted against one
+shape and judged against another is being tested on something it was never
+given."""
+
+
+def _cognitive_lines(
+    context: dict[str, object] | None, segments: list[str] | None
+) -> tuple[str, ...]:
+    """Ask for the reading, and say exactly what may be cited.
+
+    A model told to cite has to be told what citing means here, or it will
+    invent plausible identifiers. The prohibitions are repeated from the
+    validator on purpose: being refused after the fact costs a turn the
+    candidate sat through, and a model told the rule can comply with it.
+    """
+    if not context:
+        return ()
+    citable = ", ".join(segments or []) or "none yet"
+    return (
+        "",
+        "Answer with one JSON object and nothing else:",
+        '  {"question": "<one question, or empty to say nothing>",',
+        '   "action": "<one of the allowed actions above>",',
+        '   "reason_code": "<a short code, never prose>",',
+        '   "source_segment_ids": ["<segments this follows up on>"],',
+        f'   "interpretation": {{"schema_version": "{INTERPRETATION_SCHEMA_VERSION}",',
+        '     "intent": "answer|partial_answer|clarification_request|repeat_request|'
+        "informational_question|decline|continue_thinking|correction|stop_request|"
+        'off_topic|unsafe_or_emergency_content|unresolved",',
+        '     "language": {"primary": "en", "code_switched": false, "supported": true},',
+        '     "observations": [{"id": "obs-1", "kind": "<what kind of thing this is>",',
+        '       "normalized_text": "<concise paraphrase, never a stronger claim>",',
+        '       "source_segment_ids": ["<segments>"],',
+        '       "support": "explicit|candidate_attributed|reasonable_paraphrase|'
+        'unclear|conflicted|unsupported"}],',
+        '     "uncertainty": {"level": "well_supported|partially_supported|'
+        'material_ambiguity|conflicted|unassessable"}}}',
+        "",
+        f"You may cite only these segments: {citable}.",
+        "Citing anything else is refused, and so is citing nothing.",
+        "Never observe personality, emotion, honesty, health, accent, nervousness, "
+        "confidence or background. Those are about the person and not about the answer.",
+        "Say unsupported or unassessable when that is true. Saying so is a correct "
+        "answer and is never held against you or the candidate.",
+    )
+
+
+def system_prompt(
+    brief: Brief,
+    context: dict[str, object] | None = None,
+    segments: list[str] | None = None,
+) -> str:
     """The interviewer's standing instructions, from the brief and the state.
 
     With a controller context (ICT-13) the prompt carries what Go computed:
@@ -212,7 +348,11 @@ def system_prompt(brief: Brief, context: dict[str, object] | None = None) -> str
         f"5. When the plan is complete or time is up, reply with exactly {END_MARKER} "
         "and nothing else.",
     )
-    return "\n".join(line for line in (*lines, *_state_lines(context)) if line)
+    return "\n".join(
+        line
+        for line in (*lines, *_state_lines(context), *_cognitive_lines(context, segments))
+        if line
+    )
 
 
 def _state_lines(context: dict[str, object] | None) -> tuple[str, ...]:
@@ -318,7 +458,10 @@ class ModelInterviewer:
         started = time.monotonic()
         try:
             raw = await asyncio.wait_for(
-                self.complete(system_prompt(self.brief, self.context), list(self._history)),
+                self.complete(
+                    system_prompt(self.brief, self.context, self._citable()),
+                    list(self._history),
+                ),
                 timeout=self.timeout_seconds,
             )
         except asyncio.CancelledError:
@@ -348,6 +491,35 @@ class ModelInterviewer:
         latency_ms = int((time.monotonic() - started) * 1000)
         if reply.startswith(END_MARKER) or not reply:
             return None
+
+        if self.context:
+            # Structure was asked for, so structure is what is accepted. A
+            # model that answered with prose has not done what it was told,
+            # and reading a question out of it anyway is the permissive
+            # guessing the spec forbids by name: the reading that should have
+            # come with it would simply be absent and nothing would notice.
+            structured = _parse_structured(reply)
+            if structured is None:
+                logger.warning(
+                    "the interviewer's reply was not the shape asked for; "
+                    "asking a fallback question"
+                )
+                self._consecutive_failures += 1
+                return self._fallback()
+            if not structured.text:
+                return None
+            self._history.append({"role": "assistant", "content": structured.text})
+            self._asked += 1
+            return Turn(
+                text=structured.text,
+                latency_ms=latency_ms,
+                model_version=self.version,
+                action=structured.action,
+                reason_code=structured.reason_code,
+                source_segment_ids=structured.source_segment_ids,
+                interpretation=structured.interpretation,
+            )
+
         # A model that keeps talking past its one question gets cut to it:
         # the first paragraph is the question, the rest is not spoken.
         text = reply.split("\n\n", 1)[0].strip()
@@ -372,6 +544,23 @@ class ModelInterviewer:
         # The provenance says the model did not ask this. Every turn records
         # which model asked it, so the one case where none did has to say so.
         return Turn(text=text, latency_ms=0, model_version=f"{self.version}/fallback")
+
+    def _citable(self) -> list[str]:
+        """The segments the model may cite: the assembled turn's own.
+
+        Taken from the projection rather than tracked here, so the agent and
+        Go agree about what the candidate said. A model told it may cite
+        something Go will refuse has been set up to fail a turn.
+        """
+        if not self.context:
+            return []
+        turn = self.context.get("last_candidate_turn")
+        if not isinstance(turn, dict):
+            return []
+        ids = turn.get("segment_ids")
+        if not isinstance(ids, list):
+            return []
+        return [one for one in ids if isinstance(one, str)]
 
     def _fallback_text(self) -> str:
         """Approved words for this moment, from the plan when there are any.

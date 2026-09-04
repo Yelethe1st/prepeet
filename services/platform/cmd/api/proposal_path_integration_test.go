@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -470,4 +471,129 @@ func TestAnUnreachedItemIsClosedWithWhatActuallyEndedTheInterview(t *testing.T) 
 			}
 		})
 	}
+}
+
+func TestAReadingTheModelWasNotSureOfCannotBeFollowedUpOn(t *testing.T) {
+	// The cognitive layer's own limit, live. A model that flagged an answer
+	// unassessable and then followed up on it would be asking the candidate
+	// about something it could not read, and they would answer it.
+	ctx := context.Background()
+	session, projected := liveSession(t, "practice")
+	adapter := controllerAdapter()
+
+	proposal := proposalFrom(projected, "What alternatives did you weigh?")
+	proposal.Interpretation = map[string]any{
+		"schema_version": interview.InterpretationSchemaVersion,
+		"intent":         string(interview.IntentAnswer),
+		"language":       map[string]any{"primary": "en", "supported": true},
+		"uncertainty":    map[string]any{"level": string(interview.Unassessable)},
+	}
+
+	outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal)
+	if err != nil {
+		t.Fatalf("submitting: %v", err)
+	}
+	if outcome.ReasonCode != interview.RefusalUncertaintyForbidsAction {
+		t.Fatalf("code = %q, want the uncertainty refusal (%s)", outcome.ReasonCode, outcome.Detail)
+	}
+	if outcome.Directive != nil {
+		t.Fatal("a proposal the model could not justify became a directive")
+	}
+}
+
+func TestAReadingCitingWordsNobodySaidRefusesTheProposal(t *testing.T) {
+	// A proposal is a package. Accepting the question while discarding the
+	// reasoning that produced it would speak words justified by something
+	// the system had already rejected.
+	ctx := context.Background()
+	session, projected := liveSession(t, "practice")
+	adapter := controllerAdapter()
+
+	proposal := proposalFrom(projected, "What alternatives did you weigh?")
+	proposal.Interpretation = map[string]any{
+		"schema_version": interview.InterpretationSchemaVersion,
+		"intent":         string(interview.IntentAnswer),
+		"language":       map[string]any{"primary": "en", "supported": true},
+		"observations": []any{map[string]any{
+			"id": "obs-1", "kind": "candidate_action",
+			"normalized_text":    "something",
+			"source_segment_ids": []any{"a-segment-nobody-authored"},
+			"support":            string(interview.SupportExplicit),
+		}},
+		"uncertainty": map[string]any{"level": string(interview.WellSupported)},
+	}
+
+	outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal)
+	if err != nil {
+		t.Fatalf("submitting: %v", err)
+	}
+	if outcome.ReasonCode != interview.RefusalUngroundedInterpretation {
+		t.Fatalf("code = %q (%s)", outcome.ReasonCode, outcome.Detail)
+	}
+}
+
+func TestAnObservationAboutThePersonRefusesTheProposal(t *testing.T) {
+	// The prohibition that matters most, reaching the live path. A model
+	// reporting that somebody seemed nervous would have that observation
+	// steer the questions they were asked next.
+	ctx := context.Background()
+	session, projected := liveSession(t, "practice")
+	adapter := controllerAdapter()
+
+	turnSegments := candidateSegmentsOf(t, session)
+	proposal := proposalFrom(projected, "What alternatives did you weigh?")
+	proposal.Interpretation = map[string]any{
+		"schema_version": interview.InterpretationSchemaVersion,
+		"intent":         string(interview.IntentAnswer),
+		"language":       map[string]any{"primary": "en", "supported": true},
+		"observations": []any{map[string]any{
+			"id": "obs-1", "kind": "nervousness",
+			"normalized_text":    "sounded hesitant",
+			"source_segment_ids": []any{turnSegments[0]},
+			"support":            string(interview.SupportExplicit),
+		}},
+		"uncertainty": map[string]any{"level": string(interview.WellSupported)},
+	}
+
+	outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal)
+	if err != nil {
+		t.Fatalf("submitting: %v", err)
+	}
+	if outcome.ReasonCode != interview.RefusalUngroundedInterpretation {
+		t.Fatalf("code = %q (%s)", outcome.ReasonCode, outcome.Detail)
+	}
+	if !strings.Contains(outcome.Detail, "nervousness") {
+		t.Fatalf("the refusal does not name what was wrong: %s", outcome.Detail)
+	}
+}
+
+// candidateSegmentsOf reads the segment ids the candidate authored, which is
+// what a reading may cite.
+func candidateSegmentsOf(t *testing.T, session interview.Session) []string {
+	t.Helper()
+	events, err := interview.NewEvents(interview.NewStore(usagePool)).Replay(
+		context.Background(), session.ID, session.Mode,
+		agentCandidate, session.TenantID, 0, 0)
+	if err != nil {
+		t.Fatalf("replaying: %v", err)
+	}
+	var ids []string
+	for _, event := range events {
+		if event.Type != "transcript.segment.final" {
+			continue
+		}
+		var segment struct {
+			Speaker string `json:"speaker"`
+		}
+		if err := json.Unmarshal(event.Payload, &segment); err != nil {
+			continue
+		}
+		if segment.Speaker == "candidate" {
+			ids = append(ids, event.EventID)
+		}
+	}
+	if len(ids) == 0 {
+		t.Fatal("the fixture session has no candidate segments")
+	}
+	return ids
 }

@@ -186,6 +186,11 @@ class Conversation:
                 "content": turn.text,
                 "reason_code": turn.reason_code,
                 "source_segment_ids": list(turn.source_segment_ids),
+                # The reading that justified this question travels with it.
+                # A proposal arriving without the interpretation behind it is
+                # one Go cannot bound by its uncertainty, so a model unsure
+                # what it heard could follow up as though it were certain.
+                **({"interpretation": turn.interpretation} if turn.interpretation else {}),
                 "model_provenance": {
                     "route": "interviewer-primary",
                     "model": turn.model_version,

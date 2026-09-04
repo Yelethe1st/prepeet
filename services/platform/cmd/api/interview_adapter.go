@@ -1114,6 +1114,24 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		proposal.CoverageTargets = append(proposal.CoverageTargets,
 			interview.CoverageTarget{ItemID: target.ItemID, Dimensions: target.Dimensions})
 	}
+	if len(in.Interpretation) > 0 {
+		// Decoded through the same JSON the model sent, so a field the
+		// interpreter does not know about is dropped here rather than
+		// silently believed further in.
+		encoded, err := json.Marshal(in.Interpretation)
+		if err != nil {
+			return api.ProposalOutcomeView{}, err
+		}
+		var reading interview.AnswerInterpretation
+		if err := json.Unmarshal(encoded, &reading); err != nil {
+			return api.ProposalOutcomeView{
+				Result:     string(interview.ProposalTerminal),
+				ReasonCode: interview.RefusalUngroundedInterpretation,
+				Detail:     "the reading attached to this proposal does not decode",
+			}, nil
+		}
+		proposal.Interpretation = &reading
+	}
 	for _, update := range in.CoverageUpdates {
 		proposal.CoverageUpdates = append(proposal.CoverageUpdates, interview.CoverageUpdate{
 			ItemID: update.ItemID, Dimension: update.Dimension,

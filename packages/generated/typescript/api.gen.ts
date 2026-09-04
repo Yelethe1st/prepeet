@@ -3227,6 +3227,22 @@ export interface components {
                     status: "addressed" | "unclear" | "not_addressed";
                     evidence_segment_ids?: string[];
                 }[];
+                /**
+                 * @description What the model understood of the answer it is responding to.
+                 *     Its uncertainty bounds what this proposal may be: a model
+                 *     that is not sure what it heard must not follow up as though
+                 *     it were, because the follow-up would be about something the
+                 *     candidate may not have said and they would answer it.
+                 *
+                 *     Every observation cites segments the candidate authored.
+                 *     Shape versioned by its own schema_version rather than pinned
+                 *     here, because the cognitive contract changes with the
+                 *     interpreter and pinning it would make every change an API
+                 *     change.
+                 */
+                interpretation?: {
+                    [key: string]: unknown;
+                };
                 requested_wait_ms?: number;
                 model_provenance: {
                     route: string;

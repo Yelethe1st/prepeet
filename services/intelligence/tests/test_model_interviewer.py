@@ -10,6 +10,7 @@ turn and reaches the timeline.
 from __future__ import annotations
 
 import asyncio
+import json
 
 from prepeet_ai.agent.model import (
     END_MARKER,
@@ -153,6 +154,98 @@ class TestTheModelReasonsFromStateRatherThanProse:
 
         assert "Senior Backend Engineer" in prompt
         assert "intro" in prompt
+
+
+class TestTheModelIsAskedForAGroundedReading:
+    """The cognitive layer's output, produced rather than merely permitted.
+
+    Go validates an AnswerInterpretation and bounds the proposal by its
+    uncertainty. That is worth nothing if nothing produces one, which is the
+    shape of every gap the audit found: a contract with no producer.
+    """
+
+    def test_the_prompt_asks_for_the_reading_and_names_what_may_be_cited(self) -> None:
+        """A model told to cite must be told what citing means here."""
+        prompt = system_prompt(_v2_brief(), context=CONTEXT, segments=["seg-1", "seg-2"])
+
+        assert "seg-1" in prompt, "the model was not told which segments it may cite"
+        assert "answer-interpretation-1" in prompt
+        # And what it must never report, in the prompt as well as in the
+        # validator: being refused after the fact costs a turn the candidate
+        # sat through.
+        lowered = prompt.lower()
+        assert "nervous" in lowered or "personality" in lowered
+
+    def test_a_reading_the_model_returns_is_parsed_and_carried(self) -> None:
+        """The interpretation rides the turn to Go, or it never gets there."""
+        reply = json.dumps(
+            {
+                "question": "What did you weigh?",
+                "action": "follow_up",
+                "reason_code": "EXPLORE_TRADEOFF",
+                "interpretation": {
+                    "schema_version": "answer-interpretation-1",
+                    "intent": "answer",
+                    "language": {"primary": "en", "code_switched": False, "supported": True},
+                    "observations": [
+                        {
+                            "id": "obs-1",
+                            "kind": "candidate_action",
+                            "normalized_text": "led the migration",
+                            "source_segment_ids": ["seg-1"],
+                            "support": "explicit",
+                        }
+                    ],
+                    "uncertainty": {"level": "well_supported"},
+                },
+            }
+        )
+        interviewer = ModelInterviewer(
+            brief=_v2_brief(), complete=FakeModel([reply]), context=CONTEXT, max_questions=4
+        )
+
+        turn = asyncio.run(interviewer.next_question("I led the migration."))
+
+        assert turn is not None
+        assert turn.text == "What did you weigh?"
+        assert turn.action == "follow_up"
+        assert turn.reason_code == "EXPLORE_TRADEOFF"
+        assert turn.interpretation is not None
+        assert turn.interpretation["uncertainty"]["level"] == "well_supported"
+        assert turn.source_segment_ids == ("seg-1",)
+
+    def test_a_reply_that_is_not_the_shape_asked_for_falls_back(self) -> None:
+        """No permissive guessing.
+
+        A model that answered with prose when structure was asked for has not
+        done what it was told, and reading a question out of it anyway is the
+        permissive parsing the spec forbids by name: the reading that came
+        with it would be absent and nothing would notice.
+        """
+        interviewer = ModelInterviewer(
+            brief=_v2_brief(),
+            complete=FakeModel(["Just some prose, no JSON here."]),
+            context=CONTEXT,
+            max_questions=4,
+        )
+
+        turn = asyncio.run(interviewer.next_question("I led the migration."))
+
+        assert turn is not None
+        assert turn.model_version.endswith("/fallback")
+        assert turn.interpretation is None
+
+    def test_without_a_context_no_reading_is_asked_for(self) -> None:
+        """An uncontrolled session runs on prose, as it always did."""
+        interviewer = ModelInterviewer(
+            brief=_v2_brief(), complete=FakeModel(["What did you weigh?"]), max_questions=4
+        )
+
+        turn = asyncio.run(interviewer.next_question("I led the migration."))
+
+        assert turn is not None
+        assert turn.text == "What did you weigh?"
+        assert turn.interpretation is None
 
 
 class BrokenModel:

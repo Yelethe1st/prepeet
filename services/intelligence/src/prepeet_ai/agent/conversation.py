@@ -14,7 +14,9 @@ the contract's requirement that final segments carry words.
 
 from __future__ import annotations
 
+import logging
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from prepeet_ai.agent.clock import RoomClock
@@ -59,6 +61,14 @@ def segment_payload(segment: TranscriptSegment) -> dict[str, object]:
             for word in segment.words
         ],
     }
+
+
+logger = logging.getLogger(__name__)
+
+PROPOSAL_SCHEMA_VERSION = "action-proposal-2"
+"""The proposal shape Go validates. Versioned, because a model prompted
+against one shape and judged against another is being tested on something it
+was never given."""
 
 
 def _heard(authorized: str, spoken: object) -> tuple[str, int, bool]:
@@ -122,8 +132,14 @@ class Conversation:
         tts: TextToSpeech,
         timeline: Timeline,
         clock: RoomClock,
+        context: dict[str, object] | None = None,
     ) -> None:
         """Wire the ports for one room."""
+        # The controller's projection, when the platform served one. Without
+        # it nothing is proposed and the loop runs as it did, because the
+        # controller rolls out per boundary and the session without a
+        # projection is still an interview somebody is sitting in.
+        self._context = context or {}
         self._interviewer = interviewer
         self._stt = stt
         self._tts = tts
@@ -134,7 +150,88 @@ class Conversation:
         # it has ended the interview is one that may speak into a sealed one.
         self._ended = False
 
-    async def _say(self, turn: Turn) -> None:
+    @property
+    def _controlled(self) -> bool:
+        """Whether this session runs under the controller.
+
+        Three states have to stay distinct, and collapsing any two of them is
+        a bug with a person in it: uncontrolled (speak, as the loop always
+        did), controlled and accepted (speak the authorized words),
+        controlled and refused (say nothing). A refusal that fell back to
+        "speak anyway" would make the validator decorative.
+        """
+        return bool(self._context) and hasattr(self._timeline, "propose")
+
+    async def _authorize(self, turn: Turn) -> dict[str, object] | None:
+        """Submit the turn as a proposal and answer the directive, if any.
+
+        None means refused, and the caller must not speak. Callers check
+        _controlled first, so None is never confused with "no controller".
+
+        A model's reply is a suggestion until Go has validated it against the
+        state it was computed from and committed a record of what the
+        interviewer may say. The alternative is treating plain text as a
+        command, which is a control signal a model can emit by accident into
+        a live interview.
+        """
+        outcome = await self._timeline.propose(
+            {
+                "schema_version": PROPOSAL_SCHEMA_VERSION,
+                "proposal_id": str(uuid.uuid4()),
+                "connection_epoch": self._context.get("connection_epoch", 0),
+                "based_on_cursor": self._context.get("based_on_cursor", 0),
+                "expected_state_digest": self._context.get("expected_state_digest", ""),
+                "action": turn.action,
+                "stage_id": self._context.get("stage_id", ""),
+                "content": turn.text,
+                "reason_code": turn.reason_code,
+                "source_segment_ids": list(turn.source_segment_ids),
+                "model_provenance": {
+                    "route": "interviewer-primary",
+                    "model": turn.model_version,
+                },
+            }
+        )
+        directive = outcome.get("directive")
+        if isinstance(directive, dict):
+            return directive
+        logger.info(
+            "proposal refused; nothing spoken",
+            extra={
+                "result": outcome.get("result"),
+                "reason_code": outcome.get("reason_code"),
+            },
+        )
+        return None
+
+    async def _offer(self, turn: Turn) -> None:
+        """Say one turn, through the controller when there is one."""
+        if not self._controlled:
+            await self._say(turn)
+            return
+        directive = await self._authorize(turn)
+        if directive is None:
+            # Refused. Silence is the correct outcome: the fallback for a
+            # refusal is a different proposal, not the refused words spoken
+            # anyway.
+            return
+        await self._say(turn, directive)
+
+    async def _say(self, turn: Turn, directive: dict[str, object] | None = None) -> None:
+        # An accepted directive is the authorization, so its content is what
+        # is spoken. Speaking the model's own words instead would say
+        # something that had been validated and then edited.
+        if directive is not None:
+            authorized = str(directive.get("content") or turn.text)
+            turn = replace(turn, text=authorized)
+        directive_id = str(directive.get("directive_id")) if directive else ""
+        if directive_id:
+            claim = await self._timeline.report_speech(directive_id, "started")
+            if claim.get("claimed") is False:
+                # Another worker has it. Speaking anyway is how a candidate
+                # hears the same question twice.
+                return
+
         start_ms = self._clock.now_ms()
         spoken = await self._tts.speak(turn.text)
         # ICT-11: the transcript carries what the candidate heard, not what
@@ -162,6 +259,10 @@ class Conversation:
                 ),
             ]
         )
+        if directive_id:
+            await self._timeline.report_speech(
+                directive_id, "interrupted" if interrupted else "completed", heard
+            )
 
     async def run(self) -> None:
         """Speak the opening, then alternate: hear an answer, ask the next question.
@@ -174,7 +275,8 @@ class Conversation:
         abandoned an interview they had completed.
         """
         try:
-            await self._say(await self._interviewer.opening())
+            opening = await self._interviewer.opening()
+            await self._offer(opening)
 
             async for heard in self._stt.segments():
                 await self._timeline.post(
@@ -186,7 +288,7 @@ class Conversation:
                 turn = await self._interviewer.next_question(heard.text)
                 if turn is None:
                     return
-                await self._say(turn)
+                await self._offer(turn)
         finally:
             # In a finally block because an interview left by an exception is
             # still an interview that has ended, and one sealed by the server

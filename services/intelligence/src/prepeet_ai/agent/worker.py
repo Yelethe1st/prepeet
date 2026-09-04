@@ -77,6 +77,7 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
                 "What would you do differently next time?",
             ],
         )
+        context: dict[str, object] = {}
         model_config = ModelConfig.from_env(os.environ)
         if model_config is not None:
             try:
@@ -105,6 +106,11 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
             tts=tts,
             timeline=timeline,
             clock=clock,
+            # With a projection every utterance goes through validation and a
+            # durable directive before it is spoken. Without one the loop runs
+            # exactly as it did, which is what makes the rollout in ICT-14 a
+            # per-boundary switch rather than a flag day.
+            context=context,
         )
         await conversation.run()
 

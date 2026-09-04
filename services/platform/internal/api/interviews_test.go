@@ -22,23 +22,27 @@ import (
 // asked for at all - the contract's enum is the refusal.
 
 type fakeInterviews struct {
-	verdicts      []api.InsightFeedbackInput
-	givenFeedback []api.InsightVerdictView
-	created       api.InterviewSession
-	started       api.StartedInterview
-	resumed       api.ResumedInterview
-	ack           api.ControlAck
-	ingested      []api.ControlEventIn
-	epoch         int
-	replayed      []api.ControlEventOut
-	transcript    api.TranscriptView
-	result        api.EvaluationResultView
-	review        api.ReviewView
-	receipt       api.CompletionReceiptView
-	consent       api.PracticeConsent
-	err           error
-	selection     *api.InterviewSelection
-	users         []string
+	verdicts       []api.InsightFeedbackInput
+	givenFeedback  []api.InsightVerdictView
+	created        api.InterviewSession
+	started        api.StartedInterview
+	resumed        api.ResumedInterview
+	ack            api.ControlAck
+	ingested       []api.ControlEventIn
+	epoch          int
+	replayed       []api.ControlEventOut
+	transcript     api.TranscriptView
+	result         api.EvaluationResultView
+	review         api.ReviewView
+	receipt        api.CompletionReceiptView
+	outcome        api.ProposalOutcomeView
+	proposed       api.ProposalIn
+	directiveState api.DirectiveStateView
+	heard          string
+	consent        api.PracticeConsent
+	err            error
+	selection      *api.InterviewSelection
+	users          []string
 }
 
 func (f *fakeInterviews) CreatePractice(_ context.Context, userID string, selection api.InterviewSelection) (api.InterviewSession, error) {
@@ -121,6 +125,24 @@ func (f *fakeInterviews) ControllerContext(_ context.Context, sessionID, candida
 		return nil, f.err
 	}
 	return map[string]any{"schema_version": "controller-context-1", "stage_id": "competencies"}, nil
+}
+
+func (f *fakeInterviews) SubmitProposal(_ context.Context, sessionID, candidateID string, proposal api.ProposalIn) (api.ProposalOutcomeView, error) {
+	f.users = append(f.users, "proposal:"+candidateID+":"+sessionID+":"+proposal.Action)
+	f.proposed = proposal
+	if f.err != nil {
+		return api.ProposalOutcomeView{}, f.err
+	}
+	return f.outcome, nil
+}
+
+func (f *fakeInterviews) ReportSpeech(_ context.Context, sessionID, candidateID, directiveID, event, heardText string) (api.DirectiveStateView, error) {
+	f.users = append(f.users, "speech:"+candidateID+":"+sessionID+":"+directiveID+":"+event)
+	f.heard = heardText
+	if f.err != nil {
+		return api.DirectiveStateView{}, f.err
+	}
+	return f.directiveState, nil
 }
 
 func (f *fakeInterviews) MySessions(_ context.Context, userID string) ([]api.InterviewSession, error) {

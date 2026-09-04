@@ -1759,6 +1759,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/interviews/{sessionId}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The interviewer proposes what to do next
+         * @description Go is the receiver. Nothing the model produces reaches the candidate
+         *     until this endpoint validates it and durably accepts a directive, so
+         *     plain text and an `[END]` string stop being control signals a model
+         *     can emit by accident.
+         *
+         *     A refusal is an outcome and not an error, because the agent has to
+         *     act on which kind it was: `refused_stale_recompute` means the world
+         *     moved while the model was thinking and the agent recomputes against
+         *     current state, while `refused_terminal` means the proposal will
+         *     never be admissible and the agent falls back to an approved template
+         *     or asks for a different action. Returning either as an HTTP error
+         *     would collapse that distinction into a retry loop.
+         *
+         *     An accepted proposal answers the directive to speak. The directive
+         *     commits before this call returns, so a worker that dies between
+         *     acceptance and speech leaves a record of what was owed.
+         */
+        post: operations["submitActionProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/interviews/{sessionId}/directives/{directiveId}/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the candidate actually heard
+         * @description Speech start, completion and interruption as facts rather than
+         *     inferences from timing. "It has been eight seconds so it must have
+         *     finished" is a guess, and barge-in makes it a wrong one.
+         *
+         *     `heard_text` is what reached the candidate, which after an
+         *     interruption is shorter than the directive authorized. The
+         *     transcript carries it, because a record showing the authorized text
+         *     would show somebody answering a question nobody finished asking.
+         *
+         *     Claiming is idempotent: only a directive still owed moves to
+         *     speaking, so a redelivered directive is spoken once and a second
+         *     worker is told it lost rather than starting a second copy over the
+         *     first.
+         */
+        post: operations["reportDirectiveSpeech"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/interviews/{sessionId}/context": {
         parameters: {
             query?: never;
@@ -3100,6 +3167,107 @@ export interface components {
                 sequence: number;
                 question: string;
             };
+        };
+        ActionProposalSubmission: {
+            /**
+             * Format: uuid
+             * @description The room participant, the only identity the agent observes.
+             */
+            candidate_id: string;
+            proposal: {
+                schema_version: string;
+                /** Format: uuid */
+                proposal_id: string;
+                connection_epoch: number;
+                /**
+                 * @description The cursor the model reasoned from. With the digest below it
+                 *     makes "the world moved while you were thinking" a detectable
+                 *     condition rather than an invisible one.
+                 */
+                based_on_cursor: number;
+                expected_state_digest: string;
+                /** @enum {string} */
+                action: "ask_question" | "follow_up" | "clarify_transcript" | "transition_topic" | "give_obliged_disclosure" | "invite_candidate_question" | "wait" | "acknowledge_recovery" | "wrap_up" | "end_session";
+                stage_id: string;
+                topic_id?: string;
+                /** @description What the interviewer would say. Empty for actions that speak nothing. */
+                content?: string;
+                /**
+                 * @description A code, never prose and never private reasoning. What is
+                 *     stored is what a reviewer may read and a candidate may be
+                 *     told.
+                 */
+                reason_code: string;
+                /**
+                 * @description The candidate's own words a follow-up is grounded in. A
+                 *     follow-up citing nothing is a new question wearing the
+                 *     word "and".
+                 */
+                source_segment_ids?: string[];
+                coverage_targets?: {
+                    item_id: string;
+                    dimensions?: string[];
+                }[];
+                requested_wait_ms?: number;
+                model_provenance: {
+                    route: string;
+                    model: string;
+                    model_revision?: string;
+                    prompt_version?: string;
+                    policy_version?: string;
+                };
+            };
+        };
+        ProposalOutcome: {
+            /** @enum {string} */
+            result: "accepted" | "accepted_with_safe_normalization" | "refused_terminal" | "refused_stale_recompute";
+            /** @description Stable, and durable in the record. Absent on acceptance. */
+            reason_code?: string;
+            /**
+             * @description For a person reading the record. Never reaches the candidate and
+             *     never carries raw provider text.
+             */
+            detail?: string;
+            directive?: components["schemas"]["AcceptedDirective"];
+        };
+        AcceptedDirective: {
+            /** Format: uuid */
+            directive_id: string;
+            action: string;
+            stage_id: string;
+            topic_id?: string;
+            /**
+             * @description Exactly what the interviewer is authorized to say. The agent
+             *     speaks this and nothing else; a directive is a record of an
+             *     authorization, so editing it would speak something nobody
+             *     approved.
+             */
+            content: string;
+            status: string;
+        };
+        DirectiveSpeechReport: {
+            /** Format: uuid */
+            candidate_id: string;
+            /** @enum {string} */
+            event: "started" | "completed" | "interrupted";
+            /**
+             * @description What reached the candidate. Required on completion and on
+             *     interruption, and shorter than the directive's content when the
+             *     candidate interrupted.
+             */
+            heard_text?: string;
+        };
+        DirectiveState: {
+            /** Format: uuid */
+            directive_id: string;
+            /** @enum {string} */
+            status: "accepted" | "speaking" | "spoken" | "interrupted" | "superseded";
+            /**
+             * @description Whether this caller took responsibility for speaking. False when
+             *     another worker already had it, which is how a redelivered
+             *     directive is spoken once.
+             */
+            claimed?: boolean;
         };
         ServiceEndRequest: {
             /**
@@ -6253,6 +6421,65 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    submitActionProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionProposalSubmission"];
+            };
+        };
+        responses: {
+            /** @description What validation decided, and the directive when accepted. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOutcome"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reportDirectiveSpeech: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                directiveId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectiveSpeechReport"];
+            };
+        };
+        responses: {
+            /** @description The directive's state after the report. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectiveState"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     getControllerContext: {

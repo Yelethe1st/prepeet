@@ -77,6 +77,14 @@ type Interviews interface {
 	// involved and no cursor asserted: the server seals at what is accepted
 	// now. reason names which of ICT-10's endings this is.
 	EndAsService(ctx context.Context, sessionID, candidateID, reason string) (CompletionReceiptView, error)
+	// SubmitProposal validates one typed proposal and, when it is
+	// admissible, durably accepts a directive before anything is spoken.
+	// The outcome distinguishes a stale proposal from a terminal refusal,
+	// because the agent's next move differs: recompute, or fall back.
+	SubmitProposal(ctx context.Context, sessionID, candidateID string, proposal ProposalIn) (ProposalOutcomeView, error)
+	// ReportSpeech records what the candidate actually heard. Claiming is
+	// idempotent, so a redelivered directive is spoken once.
+	ReportSpeech(ctx context.Context, sessionID, candidateID, directiveID, event, heardText string) (DirectiveStateView, error)
 	// ControllerContext answers the state the model reasons from (ICT-13),
 	// as an already-encoded document: its shape is versioned by the
 	// controller rather than by this port, because the projection changes
@@ -469,6 +477,72 @@ type RoomGrantView struct {
 
 // ErrSessionMissing covers absence and somebody else's session alike.
 var ErrSessionMissing = errors.New("api: no such session")
+
+// ProposalIn is one typed proposal as it arrives from the agent.
+//
+// Every field the model chose, plus the three that bind it to the state it
+// reasoned from. Without those three a proposal computed before the candidate
+// finished answering cannot be told from one computed after.
+type ProposalIn struct {
+	SchemaVersion       string
+	ProposalID          string
+	ConnectionEpoch     int
+	BasedOnCursor       int
+	ExpectedStateDigest string
+
+	Action           string
+	StageID          string
+	TopicID          string
+	Content          string
+	ReasonCode       string
+	SourceSegmentIDs []string
+	CoverageTargets  []CoverageTargetIn
+	RequestedWaitMS  int
+
+	Route         string
+	Model         string
+	ModelRevision string
+	PromptVersion string
+	PolicyVersion string
+}
+
+// CoverageTargetIn is what a proposal intends to give the candidate a chance
+// to speak to. An intention, never a claim that anything was covered.
+type CoverageTargetIn struct {
+	ItemID     string
+	Dimensions []string
+}
+
+// ProposalOutcomeView is what validation decided, and the directive when it
+// accepted. Empty of content on any refusal, so a caller cannot mistake
+// refused words for approved ones.
+type ProposalOutcomeView struct {
+	Result     string
+	ReasonCode string
+	Detail     string
+	Directive  *AcceptedDirectiveView
+}
+
+// AcceptedDirectiveView is exactly what the interviewer may say.
+type AcceptedDirectiveView struct {
+	DirectiveID string
+	Action      string
+	StageID     string
+	TopicID     string
+	Content     string
+	Status      string
+}
+
+// DirectiveStateView is a directive after a speech report.
+//
+// Claimed says whether this caller took responsibility for speaking, which is
+// how a redelivered directive is spoken once: the worker that did not claim
+// is told so rather than starting a second copy over the first.
+type DirectiveStateView struct {
+	DirectiveID string
+	Status      string
+	Claimed     bool
+}
 
 // ErrBriefUnpinned says the session's bundle names no catalogue, so the
 // persona and role it was composed against cannot be recovered.
@@ -1117,6 +1191,132 @@ func receiptBody(receipt CompletionReceiptView) (prepeetapi.CompletionReceipt, e
 	return body, nil
 }
 
+// SubmitActionProposal is the only route from a model to a candidate's ears.
+//
+// A refusal answers 200 with a typed outcome rather than an error status,
+// because the agent has to act on which kind it was. Collapsing
+// "recompute against current state" and "this will never be admissible"
+// into one HTTP error would turn the second into a retry loop with a person
+// waiting through it.
+func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetapi.SubmitActionProposalRequestObject) (prepeetapi.SubmitActionProposalResponseObject, error) {
+	presented := bearerFromContext(ctx)
+	if i.agentToken == "" || presented == "" ||
+		subtle.ConstantTimeCompare([]byte(presented), []byte(i.agentToken)) != 1 {
+		return i.authentication.rejectedSession(ctx), nil
+	}
+
+	body := request.Body.Proposal
+	proposal := ProposalIn{
+		SchemaVersion: body.SchemaVersion, ProposalID: body.ProposalID.String(),
+		ConnectionEpoch: body.ConnectionEpoch, BasedOnCursor: body.BasedOnCursor,
+		ExpectedStateDigest: body.ExpectedStateDigest,
+		Action:              string(body.Action), StageID: body.StageID,
+		ReasonCode: body.ReasonCode,
+		Route:      body.ModelProvenance.Route, Model: body.ModelProvenance.Model,
+	}
+	if body.TopicID != nil {
+		proposal.TopicID = *body.TopicID
+	}
+	if body.Content != nil {
+		proposal.Content = *body.Content
+	}
+	if body.RequestedWaitMs != nil {
+		proposal.RequestedWaitMS = *body.RequestedWaitMs
+	}
+	if body.SourceSegmentIds != nil {
+		proposal.SourceSegmentIDs = *body.SourceSegmentIds
+	}
+	if body.ModelProvenance.ModelRevision != nil {
+		proposal.ModelRevision = *body.ModelProvenance.ModelRevision
+	}
+	if body.ModelProvenance.PromptVersion != nil {
+		proposal.PromptVersion = *body.ModelProvenance.PromptVersion
+	}
+	if body.ModelProvenance.PolicyVersion != nil {
+		proposal.PolicyVersion = *body.ModelProvenance.PolicyVersion
+	}
+	if body.CoverageTargets != nil {
+		for _, target := range *body.CoverageTargets {
+			into := CoverageTargetIn{ItemID: target.ItemID}
+			if target.Dimensions != nil {
+				into.Dimensions = *target.Dimensions
+			}
+			proposal.CoverageTargets = append(proposal.CoverageTargets, into)
+		}
+	}
+
+	outcome, err := i.flows.SubmitProposal(ctx, request.SessionID.String(),
+		request.Body.CandidateID.String(), proposal)
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+
+	answer := prepeetapi.ProposalOutcome{
+		Result: prepeetapi.ProposalOutcomeResult(outcome.Result),
+	}
+	if outcome.ReasonCode != "" {
+		code := outcome.ReasonCode
+		answer.ReasonCode = &code
+	}
+	if outcome.Detail != "" {
+		detail := outcome.Detail
+		answer.Detail = &detail
+	}
+	if outcome.Directive != nil {
+		directiveID, err := uuid.Parse(outcome.Directive.DirectiveID)
+		if err != nil {
+			return i.authentication.failed(ctx, err), nil
+		}
+		directive := prepeetapi.AcceptedDirective{
+			DirectiveID: directiveID, Action: outcome.Directive.Action,
+			StageID: outcome.Directive.StageID, Content: outcome.Directive.Content,
+			Status: outcome.Directive.Status,
+		}
+		if outcome.Directive.TopicID != "" {
+			topic := outcome.Directive.TopicID
+			directive.TopicID = &topic
+		}
+		answer.Directive = &directive
+	}
+	return prepeetapi.SubmitActionProposal200JSONResponse{
+		Body:    answer,
+		Headers: prepeetapi.SubmitActionProposal200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
+// ReportDirectiveSpeech records what the candidate actually heard.
+func (i *interviews) ReportDirectiveSpeech(ctx context.Context, request prepeetapi.ReportDirectiveSpeechRequestObject) (prepeetapi.ReportDirectiveSpeechResponseObject, error) {
+	presented := bearerFromContext(ctx)
+	if i.agentToken == "" || presented == "" ||
+		subtle.ConstantTimeCompare([]byte(presented), []byte(i.agentToken)) != 1 {
+		return i.authentication.rejectedSession(ctx), nil
+	}
+
+	heard := ""
+	if request.Body.HeardText != nil {
+		heard = *request.Body.HeardText
+	}
+	state, err := i.flows.ReportSpeech(ctx, request.SessionID.String(),
+		request.Body.CandidateID.String(), request.DirectiveID.String(),
+		string(request.Body.Event), heard)
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	directiveID, err := uuid.Parse(state.DirectiveID)
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	claimed := state.Claimed
+	return prepeetapi.ReportDirectiveSpeech200JSONResponse{
+		Body: prepeetapi.DirectiveState{
+			DirectiveID: directiveID,
+			Status:      prepeetapi.DirectiveStateStatus(state.Status),
+			Claimed:     &claimed,
+		},
+		Headers: prepeetapi.ReportDirectiveSpeech200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
 // GetControllerContext answers what the interviewer needs to decide (ICT-13).
 func (i *interviews) GetControllerContext(ctx context.Context, request prepeetapi.GetControllerContextRequestObject) (prepeetapi.GetControllerContextResponseObject, error) {
 	presented := bearerFromContext(ctx)
@@ -1666,6 +1866,8 @@ var (
 	_ prepeetapi.IngestServiceEventsResponseObject   = failure{}
 	_ prepeetapi.EndInterviewAsServiceResponseObject = failure{}
 	_ prepeetapi.GetControllerContextResponseObject  = failure{}
+	_ prepeetapi.SubmitActionProposalResponseObject  = failure{}
+	_ prepeetapi.ReportDirectiveSpeechResponseObject = failure{}
 	_ prepeetapi.GetInterviewBriefResponseObject     = failure{}
 	_ prepeetapi.CompleteInterviewResponseObject     = failure{}
 )
@@ -1693,5 +1895,7 @@ func (f failure) VisitListMySessionsResponse(w http.ResponseWriter) error       
 func (f failure) VisitIngestServiceEventsResponse(w http.ResponseWriter) error   { return f.write(w) }
 func (f failure) VisitEndInterviewAsServiceResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitGetControllerContextResponse(w http.ResponseWriter) error  { return f.write(w) }
+func (f failure) VisitSubmitActionProposalResponse(w http.ResponseWriter) error  { return f.write(w) }
+func (f failure) VisitReportDirectiveSpeechResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitGetInterviewBriefResponse(w http.ResponseWriter) error     { return f.write(w) }
 func (f failure) VisitCompleteInterviewResponse(w http.ResponseWriter) error     { return f.write(w) }

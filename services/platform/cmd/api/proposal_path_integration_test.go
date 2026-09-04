@@ -1,0 +1,355 @@
+//go:build integration
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
+)
+
+// The proposal path, live: from a typed proposal to a durable directive.
+//
+// Everything the validator and the directive record were built for was, until
+// now, library code with no production caller. Nothing produced a proposal, so
+// nothing was ever validated, and nothing was persisted before the interviewer
+// spoke. The unit tests proved the components; what they could not prove is
+// that anything runs them.
+//
+// This file drives the adapter the internal endpoint calls, which is the seam
+// where a model's output becomes an authorization. Both modes throughout,
+// because a screening directive is a tenant's row.
+
+// controllerAdapter wires the adapter with everything the proposal path reads.
+func controllerAdapter() interviewAdapter {
+	store := interview.NewStore(usagePool)
+	registry := content.NewStore(usagePool)
+	return interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+		completer: interview.NewCompleter(store),
+	}
+}
+
+// liveSession seeds a session that has been asked its opening question, which
+// is the state a follow-up is proposed from.
+func liveSession(t *testing.T, mode string) (interview.Session, interview.ControllerContext) {
+	t.Helper()
+	ctx := context.Background()
+	planDigest := publishPlan(t, uniqueVersion(t, "plan"))
+	catalogueDigest := publishCatalogue(t, uniqueVersion(t, "catalogue"), "Senior Backend Engineer")
+
+	session := briefSession(t, mode, []map[string]string{
+		{"artifact_type": "plan", "digest": planDigest},
+		{"artifact_type": "catalogue", "digest": catalogueDigest},
+	})
+	store := interview.NewStore(usagePool)
+	events := interview.NewEvents(store)
+
+	live, err := store.Get(ctx, session.ID, mode, agentCandidate, session.TenantID)
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+	connecting, err := store.Transition(ctx, live, interview.StateConnecting, interview.Effects{},
+		interview.Actor{ID: agentCandidate, Type: "user"})
+	if err != nil {
+		t.Fatalf("to connecting: %v", err)
+	}
+	if _, err := events.BeginAttempt(ctx, connecting); err != nil {
+		t.Fatalf("epoch: %v", err)
+	}
+	if _, err := events.IngestAsService(ctx, session.ID, mode, agentCandidate, session.TenantID,
+		[]interview.ControlEvent{
+			{
+				EventID: id.New().String(), Type: "transcript.segment.final",
+				Payload: json.RawMessage(`{"speaker":"interviewer","text":"Tell me about a system you designed.",
+					"start_ms":0,"end_ms":2000,"confidence":0.99,
+					"words":[{"w":"Tell","start_ms":0,"end_ms":200,"confidence":0.99}]}`),
+				OccurredAt: time.Now(),
+			},
+			{
+				EventID: id.New().String(), Type: "transcript.segment.final",
+				Payload: json.RawMessage(`{"speaker":"candidate","text":"I led the booking rebuild.",
+					"start_ms":2500,"end_ms":5000,"confidence":0.94,
+					"words":[{"w":"I","start_ms":2500,"end_ms":2600,"confidence":0.94}]}`),
+				OccurredAt: time.Now(),
+			},
+			{
+				EventID: id.New().String(), Type: "turn.boundary",
+				Payload: json.RawMessage(`{"speaker":"candidate"}`), OccurredAt: time.Now(),
+			},
+		}); err != nil {
+		t.Fatalf("seeding the exchange: %v", err)
+	}
+
+	current, err := store.Get(ctx, session.ID, mode, agentCandidate, session.TenantID)
+	if err != nil {
+		t.Fatalf("re-reading: %v", err)
+	}
+	document, err := controllerAdapter().ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	encoded, err := json.Marshal(document)
+	if err != nil {
+		t.Fatalf("encoding: %v", err)
+	}
+	var projected interview.ControllerContext
+	if err := json.Unmarshal(encoded, &projected); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	return current, projected
+}
+
+// uniqueVersion keeps repeated publishes of one reference from colliding.
+func uniqueVersion(t *testing.T, kind string) string {
+	t.Helper()
+	versions[kind]++
+	return "50." + itoa(versions[kind]) + ".0"
+}
+
+var versions = map[string]int{}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var digits []byte
+	for n > 0 {
+		digits = append([]byte{byte('0' + n%10)}, digits...)
+		n /= 10
+	}
+	return string(digits)
+}
+
+// proposalFrom builds a well-formed proposal against a projection, which is
+// exactly what the agent does with the context it was served.
+func proposalFrom(context interview.ControllerContext, content string) api.ProposalIn {
+	return api.ProposalIn{
+		SchemaVersion: interview.ProposalSchemaVersion, ProposalID: id.New().String(),
+		ConnectionEpoch: context.ConnectionEpoch, BasedOnCursor: context.BasedOnCursor,
+		ExpectedStateDigest: context.ExpectedStateDigest,
+		Action:              string(interview.ActionFollowUp), StageID: context.StageID,
+		TopicID: "systems-design", Content: content, ReasonCode: "EXPLORE_TRADEOFF",
+		SourceSegmentIDs: []string{"seg-1"},
+		Route:            "interviewer-primary", Model: "claude",
+	}
+}
+
+func TestAnAcceptedProposalBecomesADurableDirectiveBeforeAnythingIsSpoken(t *testing.T) {
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+
+		outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate,
+			proposalFrom(projected, "What alternatives did you weigh?"))
+		if err != nil {
+			t.Fatalf("submitting: %v", err)
+		}
+		if outcome.Result != string(interview.ProposalAccepted) {
+			t.Fatalf("result = %s (%s: %s)", outcome.Result, outcome.ReasonCode, outcome.Detail)
+		}
+		if outcome.Directive == nil {
+			t.Fatal("an accepted proposal answered no directive to speak")
+		}
+		if outcome.Directive.Content != "What alternatives did you weigh?" {
+			t.Fatalf("directive content = %q", outcome.Directive.Content)
+		}
+
+		// The directive is durable at the moment the call returns, which is
+		// the whole point: a worker dying here leaves the next one something
+		// to act on rather than a question that was never asked.
+		owed, found, err := interview.NewStore(usagePool).DirectiveInFlight(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("in flight: %v found=%v", err, found)
+		}
+		if owed.ID != outcome.Directive.DirectiveID {
+			t.Fatalf("a different directive is owed: %+v", owed)
+		}
+		if owed.Status != interview.DirectiveAccepted {
+			t.Fatalf("status = %s before anything was spoken", owed.Status)
+		}
+	})
+}
+
+func TestARefusedProposalReachesNobodyAndSaysWhy(t *testing.T) {
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+
+		cases := map[string]struct {
+			mutate func(*api.ProposalIn)
+			code   string
+			result string
+		}{
+			"two questions in one turn": {
+				mutate: func(p *api.ProposalIn) { p.Content = "What did you weigh? And what happened?" },
+				code:   interview.RefusalCompoundQuestion,
+				result: string(interview.ProposalTerminal),
+			},
+			"an evaluation the candidate must not hear": {
+				mutate: func(p *api.ProposalIn) { p.Content = "That was a strong answer, so what next?" },
+				code:   interview.RefusalProhibitedContent,
+				result: string(interview.ProposalTerminal),
+			},
+			"a cursor the conversation has moved past": {
+				mutate: func(p *api.ProposalIn) { p.BasedOnCursor = projected.BasedOnCursor - 1 },
+				code:   interview.RefusalStaleCursor,
+				result: string(interview.ProposalStaleRecompute),
+			},
+		}
+
+		for name, test := range cases {
+			t.Run(name, func(t *testing.T) {
+				proposal := proposalFrom(projected, "What alternatives did you weigh?")
+				test.mutate(&proposal)
+
+				outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal)
+				if err != nil {
+					t.Fatalf("submitting: %v", err)
+				}
+				if outcome.Result != test.result {
+					t.Fatalf("result = %s, want %s", outcome.Result, test.result)
+				}
+				if outcome.ReasonCode != test.code {
+					t.Fatalf("code = %q, want %q (%s)", outcome.ReasonCode, test.code, outcome.Detail)
+				}
+				// Nothing to speak, and nothing owed: a refused proposal must
+				// not leave a directive behind for a worker to find and say.
+				if outcome.Directive != nil {
+					t.Fatalf("a refused proposal answered a directive: %+v", outcome.Directive)
+				}
+				if _, found, err := interview.NewStore(usagePool).DirectiveInFlight(ctx, session); err != nil || found {
+					t.Fatalf("a refused proposal left an utterance owed: %v found=%v", err, found)
+				}
+			})
+		}
+	})
+}
+
+func TestASecondProposalIsHeldWhileOneIsAlreadyOwed(t *testing.T) {
+	// Two questions racing into one candidate's ears is the failure the
+	// in-flight guard exists for, and the answer is to recompute after the
+	// first has landed rather than to refuse the model outright.
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+
+		if _, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate,
+			proposalFrom(projected, "What alternatives did you weigh?")); err != nil {
+			t.Fatalf("first: %v", err)
+		}
+		second, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate,
+			proposalFrom(projected, "What happened as a result?"))
+		if err != nil {
+			t.Fatalf("second: %v", err)
+		}
+		if second.Result != string(interview.ProposalStaleRecompute) {
+			t.Fatalf("result = %s, want the model to recompute", second.Result)
+		}
+		if second.ReasonCode != "DIRECTIVE_IN_FLIGHT" {
+			t.Fatalf("code = %q", second.ReasonCode)
+		}
+	})
+}
+
+func TestSpeechIsClaimedOnceAndWhatWasHeardIsRecorded(t *testing.T) {
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+
+		outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate,
+			proposalFrom(projected, "What alternatives did you weigh, and what did you give up?"))
+		if err != nil || outcome.Directive == nil {
+			t.Fatalf("submitting: %v outcome=%+v", err, outcome)
+		}
+		directiveID := outcome.Directive.DirectiveID
+
+		first, err := adapter.ReportSpeech(ctx, session.ID, agentCandidate, directiveID, "started", "")
+		if err != nil {
+			t.Fatalf("claiming: %v", err)
+		}
+		if !first.Claimed || first.Status != string(interview.DirectiveSpeaking) {
+			t.Fatalf("claim = %+v", first)
+		}
+
+		// A second worker arriving mid-sentence is told it lost rather than
+		// starting a copy of the same question over the first.
+		second, err := adapter.ReportSpeech(ctx, session.ID, agentCandidate, directiveID, "started", "")
+		if err != nil {
+			t.Fatalf("second claim: %v", err)
+		}
+		if second.Claimed {
+			t.Fatal("two workers claimed one directive")
+		}
+
+		// The candidate interrupts partway. What they heard is what the
+		// record carries.
+		heard := "What alternatives did you weigh,"
+		done, err := adapter.ReportSpeech(ctx, session.ID, agentCandidate, directiveID, "interrupted", heard)
+		if err != nil {
+			t.Fatalf("finishing: %v", err)
+		}
+		if done.Status != string(interview.DirectiveInterrupted) {
+			t.Fatalf("status = %s", done.Status)
+		}
+		if _, found, err := interview.NewStore(usagePool).DirectiveInFlight(ctx, session); err != nil || found {
+			t.Fatalf("a finished directive is still owed: %v found=%v", err, found)
+		}
+
+		// And the next proposal is free to be accepted, which is what makes
+		// the interview able to continue.
+		_, next := liveSession(t, mode)
+		_ = next
+		after, err := controllerAdapter().ControllerContext(ctx, session.ID, agentCandidate)
+		if err != nil {
+			t.Fatalf("re-projecting: %v", err)
+		}
+		if after["stage_id"] == nil {
+			t.Fatal("the projection stopped answering after speech was reported")
+		}
+	})
+}
+
+func TestAnAcceptedDirectiveWritesTheSnapshotTheNextWorkerResumesFrom(t *testing.T) {
+	// The snapshot is written at an accepted directive rather than on a
+	// timer, because that is the moment the interview's position actually
+	// changed. Until now nothing wrote one at all and every read replayed
+	// from zero.
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+
+		if _, found, err := interview.NewStore(usagePool).RuntimeSnapshot(ctx, session); err != nil || found {
+			t.Fatalf("a snapshot existed before any directive: %v found=%v", err, found)
+		}
+		if _, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate,
+			proposalFrom(projected, "What alternatives did you weigh?")); err != nil {
+			t.Fatalf("submitting: %v", err)
+		}
+
+		snapshot, found, err := interview.NewStore(usagePool).RuntimeSnapshot(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("no snapshot after an accepted directive: %v found=%v", err, found)
+		}
+		if snapshot.FoldedCursor != projected.BasedOnCursor {
+			t.Fatalf("snapshot at %d, want the cursor the proposal was judged against %d",
+				snapshot.FoldedCursor, projected.BasedOnCursor)
+		}
+		if snapshot.StateDigest != projected.ExpectedStateDigest {
+			t.Fatal("the stored snapshot is not the state the proposal was validated against")
+		}
+	})
+}

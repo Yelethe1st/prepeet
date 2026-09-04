@@ -1054,6 +1054,169 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 	return brief, nil
 }
 
+// SubmitProposal is the only route from a model to a candidate's ears.
+//
+// It folds the session's current state, validates the proposal against it, and
+// on acceptance commits a directive before returning. The order is the whole
+// point: the record of what the interviewer was authorized to say exists
+// before the words do, so a worker that dies between this call returning and
+// the audio starting leaves something the next worker can act on.
+//
+// A refusal is an outcome rather than an error, because the two kinds call for
+// different moves. Stale means the world advanced while the model was
+// thinking, which is ordinary in a live conversation and is answered by
+// recomputing. Terminal means the proposal will never be admissible, and is
+// answered by a plan-aware fallback or a different action.
+func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candidateID string, in api.ProposalIn) (api.ProposalOutcomeView, error) {
+	session, err := a.sessions.SessionForAgent(ctx, sessionID, candidateID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.ProposalOutcomeView{}, api.ErrSessionMissing
+	}
+	if err != nil {
+		return api.ProposalOutcomeView{}, err
+	}
+
+	plan, err := a.boundPlan(ctx, session)
+	if err != nil {
+		return api.ProposalOutcomeView{}, err
+	}
+	runtime := interview.RuntimeInputs{
+		SessionID: session.ID, BundleDigest: session.BundleDigest, Plan: plan,
+	}
+	events, err := a.events.Replay(ctx, session.ID, session.Mode, candidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return api.ProposalOutcomeView{}, err
+	}
+	state, err := interview.Fold(runtime, events)
+	if err != nil {
+		return api.ProposalOutcomeView{}, err
+	}
+	timing, err := a.sessions.TimingPolicyByVersion(ctx, session.TimingPolicyVersion)
+	if err != nil {
+		timing = interview.TimingPolicy{}
+	}
+
+	proposal := interview.ActionProposal{
+		SchemaVersion: in.SchemaVersion, ProposalID: in.ProposalID,
+		SessionID:       session.ID,
+		ConnectionEpoch: in.ConnectionEpoch, BasedOnCursor: in.BasedOnCursor,
+		ExpectedStateDigest: in.ExpectedStateDigest,
+		Action:              interview.ActionKind(in.Action), StageID: in.StageID,
+		TopicID: in.TopicID, Content: in.Content, ReasonCode: in.ReasonCode,
+		SourceSegmentIDs: in.SourceSegmentIDs, RequestedWaitMS: in.RequestedWaitMS,
+		Provenance: interview.ModelProvenance{
+			Route: in.Route, Model: in.Model, ModelRevision: in.ModelRevision,
+			PromptVersion: in.PromptVersion, PolicyVersion: in.PolicyVersion,
+		},
+	}
+	for _, target := range in.CoverageTargets {
+		proposal.CoverageTargets = append(proposal.CoverageTargets,
+			interview.CoverageTarget{ItemID: target.ItemID, Dimensions: target.Dimensions})
+	}
+
+	outcome := interview.Validation{
+		Inputs: runtime, State: state, Mode: session.Mode, Timing: timing,
+		RecentQuestions: questionsAsked(events),
+	}.Validate(proposal)
+
+	view := api.ProposalOutcomeView{
+		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode, Detail: outcome.Detail,
+	}
+	if outcome.Result != interview.ProposalAccepted && outcome.Result != interview.ProposalNormalized {
+		return view, nil
+	}
+
+	// Persist before speak. Everything above this line is a computation that
+	// could be repeated; from here the interviewer owes the candidate words.
+	directive, err := a.sessions.AcceptDirective(ctx, session, outcome.Normalized)
+	if errors.Is(err, interview.ErrDirectiveInFlight) {
+		// Another utterance is already owed or being spoken. Accepting a
+		// second would be two questions racing into one candidate's ears,
+		// and the model's next proposal should be computed after the first
+		// has landed.
+		return api.ProposalOutcomeView{
+			Result:     string(interview.ProposalStaleRecompute),
+			ReasonCode: "DIRECTIVE_IN_FLIGHT",
+			Detail:     "an utterance is already owed or being spoken for this session",
+		}, nil
+	}
+	if err != nil {
+		return api.ProposalOutcomeView{}, err
+	}
+
+	// The snapshot is written here rather than on a timer, because an
+	// accepted directive is the boundary the spec names: it is the moment the
+	// interview's position actually changed.
+	if err := a.sessions.SaveRuntimeSnapshot(ctx, session, state); err != nil {
+		// A snapshot is an acceleration. Losing one costs a replay on the
+		// next read and costs the candidate nothing, so it never fails an
+		// utterance the interviewer has already been authorized to say.
+		_ = err
+	}
+
+	view.Directive = &api.AcceptedDirectiveView{
+		DirectiveID: directive.ID, Action: string(directive.Action),
+		StageID: directive.StageID, TopicID: directive.TopicID,
+		Content: directive.Content, Status: string(directive.Status),
+	}
+	return view, nil
+}
+
+// ReportSpeech records what the candidate actually heard.
+//
+// "started" claims the directive, and the claim is what makes a redelivered
+// one spoken once: only a directive still owed moves to speaking, so a second
+// worker is told it lost rather than starting a copy over the first.
+func (a interviewAdapter) ReportSpeech(ctx context.Context, sessionID, candidateID, directiveID, event, heardText string) (api.DirectiveStateView, error) {
+	session, err := a.sessions.SessionForAgent(ctx, sessionID, candidateID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.DirectiveStateView{}, api.ErrSessionMissing
+	}
+	if err != nil {
+		return api.DirectiveStateView{}, err
+	}
+
+	switch event {
+	case "started":
+		directive, claimed, err := a.sessions.ClaimForSpeech(ctx, session, directiveID)
+		if err != nil {
+			return api.DirectiveStateView{}, err
+		}
+		if !claimed {
+			// Somebody else has it. Reporting the current state rather than
+			// an error is what lets the loser carry on without speaking.
+			current, found, err := a.sessions.DirectiveInFlight(ctx, session)
+			if err != nil {
+				return api.DirectiveStateView{}, err
+			}
+			state := api.DirectiveStateView{DirectiveID: directiveID, Claimed: false}
+			if found && current.ID == directiveID {
+				state.Status = string(current.Status)
+			} else {
+				state.Status = string(interview.DirectiveSpoken)
+			}
+			return state, nil
+		}
+		return api.DirectiveStateView{
+			DirectiveID: directive.ID, Status: string(directive.Status), Claimed: true,
+		}, nil
+
+	case "completed", "interrupted":
+		status := interview.DirectiveSpoken
+		if event == "interrupted" {
+			status = interview.DirectiveInterrupted
+		}
+		if err := a.sessions.FinishSpeech(ctx, session, directiveID, status, heardText); err != nil {
+			return api.DirectiveStateView{}, err
+		}
+		return api.DirectiveStateView{
+			DirectiveID: directiveID, Status: string(status), Claimed: true,
+		}, nil
+	}
+	return api.DirectiveStateView{}, &api.StartRefusedError{Code: "UNKNOWN_SPEECH_EVENT",
+		Message: "That is not a way speech can be reported."}
+}
+
 // ControllerContext builds the state the model reasons from (ICT-13).
 //
 // Everything here is folded from the session's own accepted events against

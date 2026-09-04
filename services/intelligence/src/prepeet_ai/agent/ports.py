@@ -88,6 +88,14 @@ class Turn:
     latency_ms: int
     # Which provider and model decided this turn, or "scripted".
     model_version: str = "scripted"
+    # What the interviewer is proposing to do, and why. A turn used to be
+    # text alone, which made it a control signal a model could emit by
+    # accident; these are what let Go judge it as a proposal.
+    action: str = "ask_question"
+    reason_code: str = "NEXT_PLANNED_QUESTION"
+    # The candidate's own words a follow-up is grounded in. Empty for a
+    # question that opens a topic rather than probing an answer.
+    source_segment_ids: tuple[str, ...] = ()
 
 
 class Interviewer(Protocol):

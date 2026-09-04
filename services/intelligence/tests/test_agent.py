@@ -90,16 +90,34 @@ class FakeSTT:
 
 
 class FakeTimeline:
-    """Records every batch posted and every ending requested."""
+    """Records every batch posted, proposal submitted and ending requested."""
 
-    def __init__(self) -> None:
-        """Start empty."""
+    def __init__(self, outcome: dict[str, object] | None = None) -> None:
+        """Start empty, answering the given outcome to every proposal."""
         self.batches: list[list[dict[str, object]]] = []
         self.endings: list[str] = []
+        self.proposals: list[dict[str, object]] = []
+        self.speech: list[tuple[str, str, str]] = []
+        self._outcome = outcome or {}
+        self.claims_refused = False
 
     async def post(self, events: list[dict[str, object]]) -> None:
         """Keep the batch."""
         self.batches.append(events)
+
+    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        """Keep the proposal and answer what the platform decided."""
+        self.proposals.append(proposal)
+        return self._outcome
+
+    async def report_speech(
+        self, directive_id: str, event: str, heard_text: str = ""
+    ) -> dict[str, object]:
+        """Keep the report; refuse the claim when the test asked for that."""
+        self.speech.append((directive_id, event, heard_text))
+        if event == "started" and self.claims_refused:
+            return {"claimed": False, "status": "speaking"}
+        return {"claimed": True, "status": "speaking"}
 
     async def end(self, reason: str) -> None:
         """Keep the ending."""
@@ -222,6 +240,123 @@ class TestTheConversationIsTheTranscriptsSourceOfTruth:
         _, timeline = run_conversation(["one", "two", "three", "four", "five"])
 
         assert len(timeline.endings) == 1
+
+
+# What the platform answers when a proposal is accepted.
+ACCEPTED = {
+    "result": "accepted",
+    "directive": {
+        "directive_id": "11111111-1111-7000-8000-000000000001",
+        "action": "ask_question",
+        "content": "The words Go actually authorized.",
+        "stage_id": "intro",
+        "status": "accepted",
+    },
+}
+
+# The projection that turns the loop into a controller. Without it the agent
+# runs as it did, which is what makes the rollout per boundary possible.
+LIVE_CONTEXT: dict[str, object] = {
+    "schema_version": "controller-context-1",
+    "connection_epoch": 1,
+    "based_on_cursor": 4,
+    "expected_state_digest": "sha256:abc",
+    "stage_id": "intro",
+}
+
+
+def _controlled(outcome: dict[str, object], answers: list[str]) -> tuple[FakeTTS, FakeTimeline]:
+    """Run a conversation with a controller context and a scripted platform."""
+    clock = FakeClock()
+    tts = FakeTTS(clock)
+    timeline = FakeTimeline(outcome)
+    conversation = Conversation(
+        interviewer=ScriptedInterviewer("Welcome. Tell me about yourself.", []),
+        stt=FakeSTT(clock, answers),
+        tts=tts,
+        timeline=timeline,
+        clock=clock,
+        context=LIVE_CONTEXT,
+    )
+    asyncio.run(conversation.run())
+    return tts, timeline
+
+
+class TestNothingIsSpokenWithoutAnAcceptedDirective:
+    """The rule the whole controller rests on.
+
+    A model's reply is a suggestion until Go has validated it against the
+    state it was computed from and committed a record of what the interviewer
+    may say. Treating plain text as a command means a control signal a model
+    can emit by accident reaches a person sitting in a live interview.
+    """
+
+    def test_an_accepted_directive_is_what_gets_spoken(self) -> None:
+        """The authorized words, not the model's own.
+
+        They are usually the same. When they are not, speaking the model's
+        version would say something that had been validated and then edited.
+        """
+        tts, timeline = _controlled(ACCEPTED, [])
+
+        assert timeline.proposals, "nothing was proposed"
+        assert tts.spoken == ["The words Go actually authorized."]
+
+    def test_a_refused_proposal_is_never_spoken(self) -> None:
+        """A refusal reaches the candidate as silence, not as the question."""
+        refused = {"result": "refused_terminal", "reason_code": "PROHIBITED_CONTENT"}
+        tts, timeline = _controlled(refused, [])
+
+        assert timeline.proposals, "nothing was proposed"
+        assert tts.spoken == [], f"a refused proposal was spoken: {tts.spoken}"
+
+    def test_the_proposal_carries_what_binds_it_to_the_state(self) -> None:
+        """Without these three, a stale proposal cannot be detected at all."""
+        _, timeline = _controlled(ACCEPTED, [])
+
+        proposal = timeline.proposals[0]
+        assert proposal["based_on_cursor"] == 4
+        assert proposal["expected_state_digest"] == "sha256:abc"
+        assert proposal["connection_epoch"] == 1
+        assert proposal["schema_version"] == "action-proposal-2"
+        assert proposal["reason_code"], "a proposal with no reason cannot be explained later"
+
+    def test_speech_is_claimed_before_it_starts_and_reported_when_it_ends(self) -> None:
+        """Start and completion are facts, not inferences from timing."""
+        _, timeline = _controlled(ACCEPTED, [])
+
+        events = [event for _, event, _ in timeline.speech]
+        assert events == ["started", "completed"]
+        assert timeline.speech[1][2], "nothing was recorded as heard"
+
+    def test_a_worker_that_did_not_claim_stays_silent(self) -> None:
+        """Otherwise a redelivered directive reaches the candidate twice."""
+        clock = FakeClock()
+        tts = FakeTTS(clock)
+        timeline = FakeTimeline(ACCEPTED)
+        timeline.claims_refused = True
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("Welcome.", []),
+            stt=FakeSTT(clock, []),
+            tts=tts,
+            timeline=timeline,
+            clock=clock,
+            context=LIVE_CONTEXT,
+        )
+        asyncio.run(conversation.run())
+
+        assert tts.spoken == [], "a worker spoke a directive it had not claimed"
+
+    def test_without_a_context_the_loop_runs_unchanged(self) -> None:
+        """The controller rolls out per boundary.
+
+        A session with no projection is still an interview somebody is
+        sitting in, and it must not be one that fails to start.
+        """
+        tts, timeline = run_conversation(["one"])
+
+        assert timeline.proposals == []
+        assert tts.spoken[0] == "Welcome. Tell me about yourself."
 
 
 class InterruptedTTS:

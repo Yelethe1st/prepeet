@@ -66,6 +66,34 @@ class PlatformTimeline:
         """Land one batch. Raises TimelineRefusedError on any non-200 answer."""
         await asyncio.to_thread(self._post_blocking, events)
 
+    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        """Submit one typed proposal and answer what Go decided.
+
+        The only route from a model to a candidate's ears. Nothing here is
+        spoken; the answer carries a directive when the proposal was
+        admissible, and a reason code when it was not.
+
+        A refusal is an answer rather than an error, because the two kinds
+        need different moves: `refused_stale_recompute` means the world moved
+        while the model was thinking and the agent recomputes, while
+        `refused_terminal` means it will never be admissible and the agent
+        falls back to an approved template.
+        """
+        return await asyncio.to_thread(self._propose_blocking, proposal)
+
+    async def report_speech(
+        self, directive_id: str, event: str, heard_text: str = ""
+    ) -> dict[str, object]:
+        """Report speech started, completed or interrupted.
+
+        `started` claims the directive, and the answer says whether this
+        caller got it. A worker that did not claim must not speak: that is
+        what stops a redelivered directive reaching the candidate twice.
+        """
+        return await asyncio.to_thread(
+            self._report_speech_blocking, directive_id, event, heard_text
+        )
+
     async def end(self, reason: str) -> None:
         """Ask the platform to seal (ICT-10).
 
@@ -93,7 +121,30 @@ class PlatformTimeline:
             {"candidate_id": self._target.candidate_id, "reason": reason},
         )
 
-    def _send(self, url: str, body: dict[str, object]) -> None:
+    def _propose_blocking(self, proposal: dict[str, object]) -> dict[str, object]:
+        base = self._target.api_url.rstrip("/")
+        return self._send(
+            f"{base}/api/v1/internal/interviews/{self._target.session_id}/proposals",
+            {"candidate_id": self._target.candidate_id, "proposal": proposal},
+        )
+
+    def _report_speech_blocking(
+        self, directive_id: str, event: str, heard_text: str
+    ) -> dict[str, object]:
+        base = self._target.api_url.rstrip("/")
+        body: dict[str, object] = {
+            "candidate_id": self._target.candidate_id,
+            "event": event,
+        }
+        if heard_text:
+            body["heard_text"] = heard_text
+        return self._send(
+            f"{base}/api/v1/internal/interviews/"
+            f"{self._target.session_id}/directives/{directive_id}/speech",
+            body,
+        )
+
+    def _send(self, url: str, body: dict[str, object]) -> dict[str, object]:
         """POST one document to the internal surface, raising on any refusal."""
         request = urllib.request.Request(
             url,
@@ -106,13 +157,20 @@ class PlatformTimeline:
         )
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
-                response.read()
+                raw = response.read()
         except urllib.error.HTTPError as error:
             try:
                 detail = error.read().decode(errors="replace")
             except OSError:
                 detail = ""
             raise TimelineRefusedError(error.code, detail) from error
+        if not raw:
+            return {}
+        try:
+            answered = json.loads(raw)
+        except ValueError:
+            return {}
+        return answered if isinstance(answered, dict) else {}
 
 
 @dataclass(frozen=True)

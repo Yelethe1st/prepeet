@@ -303,7 +303,7 @@ func (q *Queries) GetRuntimeSnapshot(ctx context.Context, sessionID string) (Get
 const getSeal = `-- name: GetSeal :one
 SELECT session_id::text AS session_id, sealed_epoch, sealed_sequence,
        gaps, transcript_digest, bundle_digest, media_status, warnings,
-       evaluation_input_digest, created_at
+       evaluation_input_digest, sealed_by, created_at
 FROM interview.seals
 WHERE session_id = $1::uuid
 `
@@ -318,6 +318,7 @@ type GetSealRow struct {
 	MediaStatus           string
 	Warnings              []byte
 	EvaluationInputDigest string
+	SealedBy              string
 	CreatedAt             time.Time
 }
 
@@ -334,6 +335,7 @@ func (q *Queries) GetSeal(ctx context.Context, sessionID string) (GetSealRow, er
 		&i.MediaStatus,
 		&i.Warnings,
 		&i.EvaluationInputDigest,
+		&i.SealedBy,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -729,13 +731,14 @@ const insertSeal = `-- name: InsertSeal :exec
 INSERT INTO interview.seals
     (session_id, mode, candidate_id, tenant_id, sealed_epoch, sealed_sequence,
      gaps, transcript_digest, bundle_digest, media_status, warnings,
-     evaluation_input_digest)
+     evaluation_input_digest, sealed_by)
 VALUES ($1::uuid, $2::text, $3::uuid,
         nullif($4::text, '')::uuid,
         $5::integer, $6::integer,
         $7::jsonb, $8::text,
         $9::text, $10::text,
-        $11::jsonb, $12::text)
+        $11::jsonb, $12::text,
+        $13::text)
 `
 
 type InsertSealParams struct {
@@ -751,6 +754,7 @@ type InsertSealParams struct {
 	MediaStatus           string
 	Warnings              []byte
 	EvaluationInputDigest string
+	SealedBy              string
 }
 
 // ── SES-04: the seal.
@@ -768,6 +772,7 @@ func (q *Queries) InsertSeal(ctx context.Context, arg InsertSealParams) error {
 		arg.MediaStatus,
 		arg.Warnings,
 		arg.EvaluationInputDigest,
+		arg.SealedBy,
 	)
 	return err
 }

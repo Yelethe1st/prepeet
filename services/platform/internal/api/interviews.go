@@ -73,6 +73,10 @@ type Interviews interface {
 	// candidate the agent heard, epoch and sequences assigned server-side,
 	// and the session's own mode and tenant deciding the write's authority.
 	IngestServiceEvents(ctx context.Context, sessionID, candidateID string, events []ControlEventIn) (ControlAck, error)
+	// EndAsService seals on the interviewer's own request, with no browser
+	// involved and no cursor asserted: the server seals at what is accepted
+	// now. reason names which of ICT-10's endings this is.
+	EndAsService(ctx context.Context, sessionID, candidateID, reason string) (CompletionReceiptView, error)
 	// MySessions answers every session the caller owns, newest first,
 	// every lifecycle state included.
 	MySessions(ctx context.Context, userID string) ([]InterviewSession, error)
@@ -1060,9 +1064,24 @@ func (i *interviews) CompleteInterview(ctx context.Context, request prepeetapi.C
 		return i.authentication.failed(ctx, err), nil
 	}
 
-	sessionID, err := uuid.Parse(receipt.SessionID)
+	body, err := receiptBody(receipt)
 	if err != nil {
 		return i.authentication.failed(ctx, err), nil
+	}
+	return prepeetapi.CompleteInterview200JSONResponse{
+		Body:    body,
+		Headers: prepeetapi.CompleteInterview200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
+// receiptBody encodes a seal for the wire, shared by the browser's completion
+// and the agent's, so the five endings ICT-10 converges answer identically.
+// An ending that produced a differently shaped receipt would be a second
+// record of one interview by the back door.
+func receiptBody(receipt CompletionReceiptView) (prepeetapi.CompletionReceipt, error) {
+	sessionID, err := uuid.Parse(receipt.SessionID)
+	if err != nil {
+		return prepeetapi.CompletionReceipt{}, err
 	}
 	body := prepeetapi.CompletionReceipt{
 		SessionID: sessionID, State: receipt.State,
@@ -1089,9 +1108,35 @@ func (i *interviews) CompleteInterview(ctx context.Context, request prepeetapi.C
 			To   int `json:"to"`
 		}{From: gap[0], To: gap[1]})
 	}
-	return prepeetapi.CompleteInterview200JSONResponse{
+	return body, nil
+}
+
+// EndInterviewAsService is the interviewer's own ending (ICT-10).
+//
+// The browser does not participate, which is the point: an interview that
+// could only be ended by the browser could not be ended once the browser had
+// gone, and that is exactly the session that most needs ending. No cursor
+// arrives with the request because the agent does not know one; the server
+// seals at what is accepted now.
+func (i *interviews) EndInterviewAsService(ctx context.Context, request prepeetapi.EndInterviewAsServiceRequestObject) (prepeetapi.EndInterviewAsServiceResponseObject, error) {
+	presented := bearerFromContext(ctx)
+	if i.agentToken == "" || presented == "" ||
+		subtle.ConstantTimeCompare([]byte(presented), []byte(i.agentToken)) != 1 {
+		return i.authentication.rejectedSession(ctx), nil
+	}
+
+	receipt, err := i.flows.EndAsService(ctx, request.SessionID.String(),
+		request.Body.CandidateID.String(), string(request.Body.Reason))
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	body, err := receiptBody(receipt)
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	return prepeetapi.EndInterviewAsService200JSONResponse{
 		Body:    body,
-		Headers: prepeetapi.CompleteInterview200ResponseHeaders{CacheControl: NoStore},
+		Headers: prepeetapi.EndInterviewAsService200ResponseHeaders{CacheControl: NoStore},
 	}, nil
 }
 
@@ -1580,22 +1625,23 @@ func consentChoiceBody(choice ConsentChoiceView) prepeetapi.ConsentChoice {
 
 // The failure type must speak these operations' responses.
 var (
-	_ prepeetapi.CreateInterviewResponseObject     = failure{}
-	_ prepeetapi.GetPracticeConsentResponseObject  = failure{}
-	_ prepeetapi.GetInterviewResponseObject        = failure{}
-	_ prepeetapi.StartInterviewResponseObject      = failure{}
-	_ prepeetapi.IngestControlEventsResponseObject = failure{}
-	_ prepeetapi.ReplayControlEventsResponseObject = failure{}
-	_ prepeetapi.GetTranscriptResponseObject       = failure{}
-	_ prepeetapi.GetResultsResponseObject          = failure{}
-	_ prepeetapi.GetReviewResponseObject           = failure{}
-	_ prepeetapi.GetDeliveryResponseObject         = failure{}
-	_ prepeetapi.GetDeliveryBaselineResponseObject = failure{}
-	_ prepeetapi.CreateRedoResponseObject          = failure{}
-	_ prepeetapi.ListMySessionsResponseObject      = failure{}
-	_ prepeetapi.IngestServiceEventsResponseObject = failure{}
-	_ prepeetapi.GetInterviewBriefResponseObject   = failure{}
-	_ prepeetapi.CompleteInterviewResponseObject   = failure{}
+	_ prepeetapi.CreateInterviewResponseObject       = failure{}
+	_ prepeetapi.GetPracticeConsentResponseObject    = failure{}
+	_ prepeetapi.GetInterviewResponseObject          = failure{}
+	_ prepeetapi.StartInterviewResponseObject        = failure{}
+	_ prepeetapi.IngestControlEventsResponseObject   = failure{}
+	_ prepeetapi.ReplayControlEventsResponseObject   = failure{}
+	_ prepeetapi.GetTranscriptResponseObject         = failure{}
+	_ prepeetapi.GetResultsResponseObject            = failure{}
+	_ prepeetapi.GetReviewResponseObject             = failure{}
+	_ prepeetapi.GetDeliveryResponseObject           = failure{}
+	_ prepeetapi.GetDeliveryBaselineResponseObject   = failure{}
+	_ prepeetapi.CreateRedoResponseObject            = failure{}
+	_ prepeetapi.ListMySessionsResponseObject        = failure{}
+	_ prepeetapi.IngestServiceEventsResponseObject   = failure{}
+	_ prepeetapi.EndInterviewAsServiceResponseObject = failure{}
+	_ prepeetapi.GetInterviewBriefResponseObject     = failure{}
+	_ prepeetapi.CompleteInterviewResponseObject     = failure{}
 )
 
 func (f failure) VisitCreateInterviewResponse(w http.ResponseWriter) error     { return f.write(w) }
@@ -1615,9 +1661,10 @@ func (f failure) VisitListOAuthProvidersResponse(w http.ResponseWriter) error  {
 func (f failure) VisitRecordInsightFeedbackResponse(w http.ResponseWriter) error {
 	return f.write(w)
 }
-func (f failure) VisitGetDeliveryBaselineResponse(w http.ResponseWriter) error { return f.write(w) }
-func (f failure) VisitCreateRedoResponse(w http.ResponseWriter) error          { return f.write(w) }
-func (f failure) VisitListMySessionsResponse(w http.ResponseWriter) error      { return f.write(w) }
-func (f failure) VisitIngestServiceEventsResponse(w http.ResponseWriter) error { return f.write(w) }
-func (f failure) VisitGetInterviewBriefResponse(w http.ResponseWriter) error   { return f.write(w) }
-func (f failure) VisitCompleteInterviewResponse(w http.ResponseWriter) error   { return f.write(w) }
+func (f failure) VisitGetDeliveryBaselineResponse(w http.ResponseWriter) error   { return f.write(w) }
+func (f failure) VisitCreateRedoResponse(w http.ResponseWriter) error            { return f.write(w) }
+func (f failure) VisitListMySessionsResponse(w http.ResponseWriter) error        { return f.write(w) }
+func (f failure) VisitIngestServiceEventsResponse(w http.ResponseWriter) error   { return f.write(w) }
+func (f failure) VisitEndInterviewAsServiceResponse(w http.ResponseWriter) error { return f.write(w) }
+func (f failure) VisitGetInterviewBriefResponse(w http.ResponseWriter) error     { return f.write(w) }
+func (f failure) VisitCompleteInterviewResponse(w http.ResponseWriter) error     { return f.write(w) }

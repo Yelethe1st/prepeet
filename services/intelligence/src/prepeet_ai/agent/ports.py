@@ -83,3 +83,13 @@ class Timeline(Protocol):
     async def post(self, events: list[dict[str, object]]) -> None:
         """Land a batch of control events; the server assigns sequences."""
         ...
+
+    async def end(self, reason: str) -> None:
+        """Ask the platform to seal, naming which ending this is (ICT-10).
+
+        The server performs the one seal, at the cursor it holds. The agent
+        does not supply one because it does not have one, and asking for a
+        seal at a cursor the agent guessed would leave the last thing the
+        candidate said outside the record.
+        """
+        ...

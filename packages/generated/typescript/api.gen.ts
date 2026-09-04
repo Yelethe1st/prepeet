@@ -1759,6 +1759,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/interviews/{sessionId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The interviewer asks for the interview to end
+         * @description A model that decided the plan is finished, or a controller that
+         *     reached the hard deadline, asking the server to seal (ICT-10).
+         *
+         *     The browser does not participate. An interview that could only be
+         *     ended by the browser could not be ended once the browser had gone,
+         *     which is exactly the session that most needs ending.
+         *
+         *     No cursor is supplied, because the agent does not know one: the
+         *     server seals at what is accepted now, so a final segment landing
+         *     while the ending is in flight is under the seal rather than after
+         *     it. Idempotent to the receipt, and a session another ending already
+         *     sealed answers that seal rather than refusing.
+         */
+        post: operations["endInterviewAsService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/interviews/{sessionId}/brief": {
         parameters: {
             query?: never;
@@ -3036,6 +3067,22 @@ export interface components {
                 sequence: number;
                 question: string;
             };
+        };
+        ServiceEndRequest: {
+            /**
+             * Format: uuid
+             * @description The room participant, and the only identity the agent can
+             *     observe. Mode and tenant are the session's own and are resolved
+             *     server-side.
+             */
+            candidate_id: string;
+            /**
+             * @description Which ending this is. The candidate's own completion and a
+             *     grace expiry are the other two, and neither arrives here: one
+             *     comes from the browser and one from the server's own timer.
+             * @enum {string}
+             */
+            reason: "interviewer" | "deadline" | "retake";
         };
         ServiceEventBatch: {
             /**
@@ -6164,6 +6211,45 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description NO_ATTEMPT while no connection epoch is open. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    endInterviewAsService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceEndRequest"];
+            };
+        };
+        responses: {
+            /** @description The seal, as the candidate's own completion would answer it. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletionReceipt"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /** @description SESSION_NOT_RUNNING when there is no interview to end. */
             409: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControl"];

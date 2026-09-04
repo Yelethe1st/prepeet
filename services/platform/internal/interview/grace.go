@@ -122,10 +122,15 @@ func (a *GraceActivities) ExpireGrace(ctx context.Context, input GraceInput) err
 		}
 	}
 
-	// The same sealing path a candidate's own complete runs, at the cursor
-	// the record actually holds, announced as expired rather than completed.
-	_, err = a.completer.complete(ctx, input.SessionID, input.Mode, input.CandidateID, input.TenantID,
-		session.ConnectionEpoch, session.AcceptedSequence, actor, "expired")
+	// The one sealing path every ending converges on (ICT-10), at the cursor
+	// the record holds now rather than one this activity asserts: a final
+	// segment that landed while the window was closing belongs under the
+	// seal, not after it.
+	_, err = a.completer.Seal(ctx, SealRequest{
+		SessionID: input.SessionID, Mode: input.Mode,
+		CandidateID: input.CandidateID, TenantID: input.TenantID,
+		Origin: SealByGraceExpiry,
+	})
 	return err
 }
 

@@ -107,6 +107,10 @@ class Conversation:
         self._tts = tts
         self._timeline = timeline
         self._clock = clock
+        # Whether this conversation has asked the platform to seal. One
+        # interview has one ending, and an agent that does not know whether
+        # it has ended the interview is one that may speak into a sealed one.
+        self._ended = False
 
     async def _say(self, turn: Turn) -> None:
         start_ms = self._clock.now_ms()
@@ -129,17 +133,45 @@ class Conversation:
         )
 
     async def run(self) -> None:
-        """Speak the opening, then alternate: hear an answer, ask the next question."""
-        await self._say(await self._interviewer.opening())
+        """Speak the opening, then alternate: hear an answer, ask the next question.
 
-        async for heard in self._stt.segments():
-            await self._timeline.post(
-                [
-                    _event("transcript.segment.final", segment_payload(heard)),
-                    _event("turn.boundary", {"speaker": "candidate"}),
-                ]
-            )
-            turn = await self._interviewer.next_question(heard.text)
-            if turn is None:
-                return
-            await self._say(turn)
+        However the loop leaves - the interviewer deciding it is finished, the
+        candidate's audio ending - the platform is asked to seal exactly once
+        (ICT-10). This used to return and stop, so an interview the
+        interviewer had finished with sat in progress until a grace window or
+        a timeout closed it, and the record then said the candidate had
+        abandoned an interview they had completed.
+        """
+        try:
+            await self._say(await self._interviewer.opening())
+
+            async for heard in self._stt.segments():
+                await self._timeline.post(
+                    [
+                        _event("transcript.segment.final", segment_payload(heard)),
+                        _event("turn.boundary", {"speaker": "candidate"}),
+                    ]
+                )
+                turn = await self._interviewer.next_question(heard.text)
+                if turn is None:
+                    return
+                await self._say(turn)
+        finally:
+            # In a finally block because an interview left by an exception is
+            # still an interview that has ended, and one sealed by the server
+            # says what happened where one abandoned mid-flight does not. The
+            # server is idempotent, so a seal another ending already performed
+            # converges rather than conflicting.
+            await self._end_once()
+
+    async def _end_once(self) -> None:
+        """Ask the platform to seal, at most once for this conversation.
+
+        A second request would converge server-side, but sending one means the
+        agent does not know whether it has ended the interview, and not
+        knowing is the state where it starts speaking into a sealed session.
+        """
+        if self._ended:
+            return
+        self._ended = True
+        await self._timeline.end("interviewer")

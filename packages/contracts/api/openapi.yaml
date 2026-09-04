@@ -2985,6 +2985,57 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /internal/interviews/{sessionId}/end:
+    post:
+      tags: [internal]
+      operationId: endInterviewAsService
+      x-prepeet-capability: service
+      summary: The interviewer asks for the interview to end
+      description: |
+        A model that decided the plan is finished, or a controller that
+        reached the hard deadline, asking the server to seal (ICT-10).
+
+        The browser does not participate. An interview that could only be
+        ended by the browser could not be ended once the browser had gone,
+        which is exactly the session that most needs ending.
+
+        No cursor is supplied, because the agent does not know one: the
+        server seals at what is accepted now, so a final segment landing
+        while the ending is in flight is under the seal rather than after
+        it. Idempotent to the receipt, and a session another ending already
+        sealed answers that seal rather than refusing.
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceEndRequest"
+      responses:
+        "200":
+          description: The seal, as the candidate's own completion would answer it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompletionReceipt"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: SESSION_NOT_RUNNING when there is no interview to end.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /internal/interviews/{sessionId}/brief:
     get:
       tags: [internal]
@@ -4937,6 +4988,25 @@ components:
             session_id: { type: string, format: uuid }
             sequence: { type: integer }
             question: { type: string }
+
+    ServiceEndRequest:
+      type: object
+      required: [candidate_id, reason]
+      properties:
+        candidate_id:
+          type: string
+          format: uuid
+          description: |
+            The room participant, and the only identity the agent can
+            observe. Mode and tenant are the session's own and are resolved
+            server-side.
+        reason:
+          type: string
+          enum: [interviewer, deadline, retake]
+          description: |
+            Which ending this is. The candidate's own completion and a
+            grace expiry are the other two, and neither arrives here: one
+            comes from the browser and one from the server's own timer.
 
     ServiceEventBatch:
       type: object

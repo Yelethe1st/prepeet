@@ -60,6 +60,11 @@ type Receipt struct {
 	Warnings              []string
 	EvaluationInputDigest string
 	SealedAt              time.Time
+	// SealedBy is which of the five endings sealed this session. Two
+	// interviews that ended differently look identical in the transcript,
+	// so the receipt carries the difference rather than leaving a reader to
+	// infer it from what is missing.
+	SealedBy SealOrigin
 }
 
 // Competency names one thing evaluation may look for.
@@ -131,22 +136,130 @@ func (c *Completer) WithMedia(recorder Recorder, prober Prober) *Completer {
 	return c
 }
 
-// Complete seals a running session at the given final cursor and moves it
-// through finalizing into evaluating, as the candidate's own act.
-func (c *Completer) Complete(ctx context.Context, sessionID, mode, candidateID, tenantID string, finalEpoch, finalSequence int) (Receipt, error) {
-	return c.complete(ctx, sessionID, mode, candidateID, tenantID, finalEpoch, finalSequence,
-		Actor{ID: candidateID, Type: "user"}, "completed")
+// SealOrigin is which of the five endings asked for the seal (ICT-10).
+//
+// The record has to say which, because converging every ending on one seal
+// makes them indistinguishable otherwise, and the difference matters to a
+// person reading the interview afterwards. An interview the candidate ended
+// and one the clock ended are identical in the transcript, and only one of
+// them is somebody who chose to stop.
+type SealOrigin string
+
+const (
+	// SealByCandidate is the browser: the candidate closed the interview.
+	SealByCandidate SealOrigin = "candidate"
+	// SealByInterviewer is the model deciding the plan is finished. It
+	// completes without the browser participating, which is the point: a
+	// model that could only end the interview by asking the browser to do
+	// it could not end one whose browser had gone.
+	SealByInterviewer SealOrigin = "interviewer"
+	// SealByDeadline is the hard deadline, where ending stops being anyone's
+	// choice.
+	SealByDeadline SealOrigin = "deadline"
+	// SealByRetake is a retake's single answer landing.
+	SealByRetake SealOrigin = "retake"
+	// SealByGraceExpiry is a reconnection window lapsing (SES-06).
+	SealByGraceExpiry SealOrigin = "grace_expiry"
+)
+
+// completionKind maps an origin onto the outbox event's published vocabulary.
+//
+// Coarser than the origin on purpose. Evaluation needs to know a finished
+// interview from an abandoned one, because conflating them attributes silence
+// to the candidate; who asked for the ending is a different question and does
+// not belong in an enum evaluation reads.
+func (o SealOrigin) completionKind() string {
+	if o == SealByGraceExpiry {
+		return "expired"
+	}
+	return "completed"
 }
 
-// complete is the sealing path every completion shares. The actor and the
-// completion kind are the callers' only real difference: the candidate
-// completes as themselves, and SES-06's grace expiry completes as the
-// service acting for them, announced as expired rather than completed.
-func (c *Completer) complete(ctx context.Context, sessionID, mode, candidateID, tenantID string, finalEpoch, finalSequence int, actor Actor, completion string) (Receipt, error) {
-	session, err := c.store.Get(ctx, sessionID, mode, candidateID, tenantID)
+// actorFor is who the seal is performed as.
+//
+// Only the candidate's own ending is their act. Every other origin is the
+// service acting for them, and recording it as the candidate's would put a
+// decision in the audit trail that they did not make.
+func (o SealOrigin) actorFor(candidateID string) Actor {
+	if o == SealByCandidate {
+		return Actor{ID: candidateID, Type: "user"}
+	}
+	return Actor{ID: candidateID, Type: "service"}
+}
+
+// SealRequest is one ending asking the server to seal.
+//
+// Every ending is a request and the server performs the one seal, which is
+// what stops two of them racing into two records of one interview.
+type SealRequest struct {
+	SessionID   string
+	Mode        string
+	CandidateID string
+	TenantID    string
+	Origin      SealOrigin
+
+	// AtCursor is the final cursor the browser observed, and is set only by
+	// the browser, because only the browser knows what it sent. Every
+	// server-side ending leaves it nil and seals at whatever is accepted
+	// now, which is also what flushes pending recognition into the record:
+	// a final segment that lands while the ending is in flight is under the
+	// cursor rather than after it.
+	AtCursor *Cursor
+}
+
+// Cursor is one point in a session's accepted timeline.
+type Cursor struct {
+	Epoch    int
+	Sequence int
+}
+
+// Complete seals a running session at the cursor the browser observed, as the
+// candidate's own act.
+func (c *Completer) Complete(ctx context.Context, sessionID, mode, candidateID, tenantID string, finalEpoch, finalSequence int) (Receipt, error) {
+	return c.Seal(ctx, SealRequest{
+		SessionID: sessionID, Mode: mode, CandidateID: candidateID, TenantID: tenantID,
+		Origin:   SealByCandidate,
+		AtCursor: &Cursor{Epoch: finalEpoch, Sequence: finalSequence},
+	})
+}
+
+// Seal is the one sealing path every ending converges on (ICT-10).
+//
+// Idempotent to the receipt: a session already sealed answers the same
+// receipt, and two endings racing produce one seal because the second finds
+// the first's row. A browser-supplied cursor that disagrees with an existing
+// seal is SEAL_CONFLICT; a server-side ending never conflicts, because it
+// asks for the cursor as it stands rather than asserting one.
+func (c *Completer) Seal(ctx context.Context, request SealRequest) (Receipt, error) {
+	session, err := c.store.Get(ctx, request.SessionID, request.Mode, request.CandidateID, request.TenantID)
 	if err != nil {
 		return Receipt{}, err
 	}
+
+	cursor := request.AtCursor
+	if cursor == nil {
+		// The server's own endings seal at what is accepted now. Reading it
+		// here rather than taking it from the caller is what puts a final
+		// segment that landed while the ending was in flight under the
+		// cursor instead of after it, so the last thing the candidate said
+		// is in the record.
+		accepted, _, err := c.events.CursorOf(ctx, session, session.ConnectionEpoch)
+		if err != nil {
+			return Receipt{}, err
+		}
+		cursor = &Cursor{Epoch: session.ConnectionEpoch, Sequence: accepted}
+	}
+
+	return c.complete(ctx, session, cursor.Epoch, cursor.Sequence,
+		request.Origin.actorFor(session.CandidateID), request.Origin)
+}
+
+// complete is the sealing path every ending shares, once the session has been
+// read and the final cursor decided.
+func (c *Completer) complete(ctx context.Context, session Session, finalEpoch, finalSequence int, actor Actor, origin SealOrigin) (Receipt, error) {
+	sessionID, mode := session.ID, session.Mode
+	candidateID, tenantID := session.CandidateID, session.TenantID
+	completion := origin.completionKind()
 
 	// Idempotency first: a session already sealed answers its receipt,
 	// whatever state the pipeline has moved it to since.
@@ -227,7 +340,7 @@ func (c *Completer) complete(ctx context.Context, sessionID, mode, candidateID, 
 		inputDigest = "sha256:" + hex.EncodeToString(sum[:])
 	}
 
-	if err := c.seal(ctx, session, finalEpoch, finalSequence, gaps, digest, mediaStatus, warnings, inputDigest); err != nil {
+	if err := c.seal(ctx, session, finalEpoch, finalSequence, gaps, digest, mediaStatus, warnings, inputDigest, origin); err != nil {
 		return Receipt{}, err
 	}
 
@@ -305,7 +418,7 @@ func (c *Completer) gapsUnder(ctx context.Context, session Session, epoch, final
 }
 
 // seal writes the immutable row, converging on an identical existing one.
-func (c *Completer) seal(ctx context.Context, session Session, epoch, sequence int, gaps []SequenceRange, digest, mediaStatus string, warnings []string, inputDigest string) error {
+func (c *Completer) seal(ctx context.Context, session Session, epoch, sequence int, gaps []SequenceRange, digest, mediaStatus string, warnings []string, inputDigest string, origin SealOrigin) error {
 	tx, err := c.store.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("interview: beginning seal: %w", err)
@@ -329,7 +442,7 @@ func (c *Completer) seal(ctx context.Context, session Session, epoch, sequence i
 		TenantID: session.TenantID, SealedEpoch: int32(epoch), SealedSequence: int32(sequence),
 		Gaps: encodedGaps, TranscriptDigest: digest, BundleDigest: session.BundleDigest,
 		MediaStatus: mediaStatus, Warnings: encodedWarnings,
-		EvaluationInputDigest: inputDigest,
+		EvaluationInputDigest: inputDigest, SealedBy: string(origin),
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -375,6 +488,7 @@ func (c *Completer) receipt(ctx context.Context, session Session) (Receipt, erro
 		Gaps: gaps, TranscriptDigest: row.TranscriptDigest, BundleDigest: row.BundleDigest,
 		MediaStatus: row.MediaStatus, Warnings: warnings,
 		EvaluationInputDigest: row.EvaluationInputDigest, SealedAt: row.CreatedAt,
+		SealedBy: SealOrigin(row.SealedBy),
 	}, nil
 }
 

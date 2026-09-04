@@ -257,10 +257,22 @@ The browser owns ordinary completion today, and a model's `[END]` seals nothing.
 timer, retake and grace expiry all become requests; the server performs the one idempotent seal.
 
 **Done when**
-- [ ] Each of those five endings seals exactly once, and racing any two of them still seals once.
-- [ ] A model-requested end completes without the browser participating.
-- [ ] Pending recognition is flushed before the final cursor, so the last thing said is in the
-      record.
+- [x] `Completer.Seal` is the one path, and `SealOrigin` names which of the five endings asked.
+      All five seal exactly once, and four racing pairs still produce one seal with both callers
+      answered — an ending that lost the race was still a legitimate request to end an interview
+      that has now ended.
+- [x] `POST /internal/interviews/{id}/end` takes the interviewer's own ending under the service
+      token, and the agent's loop asks for it in a `finally` block rather than returning into
+      silence. An interview that could only be ended by the browser could not be ended once the
+      browser had gone, which is the session that most needs ending.
+- [x] Every server-side ending seals at what is accepted now rather than at a cursor it asserted,
+      so a final segment landing while the ending is in flight is under the seal. Proven by
+      ingesting a late segment after the ending was decided and checking it is inside the record.
+
+Only the candidate's own ending is recorded as their act; every other origin is the service
+acting for them, because an audit trail that attributes decisions to the wrong person is worse
+than none. A browser cursor that disagrees with an existing seal is still `SEAL_CONFLICT`: that
+is a claim about a different interview, not a race to converge.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

@@ -107,6 +107,14 @@ func (f *fakeInterviews) IngestServiceEvents(_ context.Context, sessionID, candi
 	return f.ack, f.err
 }
 
+func (f *fakeInterviews) EndAsService(_ context.Context, sessionID, candidateID, reason string) (api.CompletionReceiptView, error) {
+	f.users = append(f.users, "end:"+candidateID+":"+sessionID+":"+reason)
+	if f.err != nil {
+		return api.CompletionReceiptView{}, f.err
+	}
+	return f.receipt, nil
+}
+
 func (f *fakeInterviews) MySessions(_ context.Context, userID string) ([]api.InterviewSession, error) {
 	f.users = append(f.users, "list:"+userID)
 	if f.err != nil {
@@ -1181,6 +1189,88 @@ func TestTheInternalIngestLandsUnderTheCandidateTheAgentHeard(t *testing.T) {
 	// No sequence travels from the agent: the server's to assign.
 	if len(interviews.ingested) != 1 || interviews.ingested[0].Sequence != 0 {
 		t.Fatalf("ingested = %+v", interviews.ingested)
+	}
+}
+
+// ICT-10: the interviewer's own ending, with no browser involved.
+const serviceEnd = `{"candidate_id":"00000000-0000-7000-8000-0000000000f9","reason":"interviewer"}`
+
+func endRequest(t *testing.T, handler http.Handler, token, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost,
+		"/api/v1/internal/interviews/00000000-0000-7000-8000-0000000000e1/end",
+		strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+
+func TestTheInterviewerCanEndAnInterviewWithoutTheBrowser(t *testing.T) {
+	// The point of the endpoint. An interview that could only be ended by
+	// the browser could not be ended once the browser had gone, which is
+	// exactly the session that most needs ending.
+	interviews := &fakeInterviews{receipt: api.CompletionReceiptView{
+		SessionID: "00000000-0000-7000-8000-0000000000e1", State: "evaluating",
+		SealedEpoch: 1, SealedSequence: 7, TranscriptDigest: "sha256:abc",
+		MediaStatus: "none_by_choice",
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := endRequest(t, handler, "agent-secret-agent-secret", serviceEnd)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	var body struct {
+		SealedSequence   int    `json:"sealed_sequence"`
+		TranscriptDigest string `json:"transcript_digest"`
+	}
+	decodeInto(t, response, &body)
+	if body.SealedSequence != 7 || body.TranscriptDigest != "sha256:abc" {
+		t.Fatalf("receipt = %+v", body)
+	}
+	// The reason travels, because which ending it was is what the record
+	// cannot reconstruct afterwards.
+	if interviews.users[0] != "end:00000000-0000-7000-8000-0000000000f9:00000000-0000-7000-8000-0000000000e1:interviewer" {
+		t.Fatalf("the port saw %v", interviews.users)
+	}
+}
+
+func TestTheEndingSurfaceIsClosedWithoutTheServiceToken(t *testing.T) {
+	// A surface that can end anybody's interview, so a wrong token and a
+	// missing one answer the same 401 and reveal nothing about which.
+	interviews := &fakeInterviews{}
+	handler := serveInterviews(t, interviews)
+
+	for name, token := range map[string]string{
+		"no token":    "",
+		"wrong token": "not-the-agent-token-at-all",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if response := endRequest(t, handler, token, serviceEnd); response.Code != http.StatusUnauthorized {
+				t.Fatalf("status %d", response.Code)
+			}
+			if len(interviews.users) != 0 {
+				t.Fatalf("the port was reached anyway: %v", interviews.users)
+			}
+		})
+	}
+}
+
+func TestAnEndingWithNoReasonIsRefusedBeforeTheHandler(t *testing.T) {
+	// The reason is required by the contract, so the generated validation
+	// refuses it: an ending nobody can attribute is one the record cannot
+	// explain later.
+	interviews := &fakeInterviews{}
+	handler := serveInterviews(t, interviews)
+
+	response := endRequest(t, handler, "agent-secret-agent-secret",
+		`{"candidate_id":"00000000-0000-7000-8000-0000000000f9"}`)
+	if response.Code == http.StatusOK {
+		t.Fatalf("an ending with no reason was accepted: %s", response.Body)
 	}
 }
 

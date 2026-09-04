@@ -457,10 +457,26 @@ func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string)
 	return view, nil
 }
 
-// CompleteInterview seals the owner's practice session, translating each
-// refusal onto the wire's stable codes.
+// CompleteInterview seals the owner's session at the cursor their browser
+// observed, translating each refusal onto the wire's stable codes.
+//
+// The mode and tenant come from the session rather than from a literal here,
+// for the reason ICT-01 gave: a hardcoded "practice" happens to work through
+// the candidate-owner policy, and a coincidence that holds is still a
+// coincidence to build on.
 func (a interviewAdapter) CompleteInterview(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (api.CompletionReceiptView, error) {
-	receipt, err := a.completer.Complete(ctx, sessionID, "practice", userID, "", epoch, finalSequence)
+	session, err := a.sessions.SessionForAgent(ctx, sessionID, userID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.CompletionReceiptView{}, api.ErrSessionMissing
+	}
+	if err != nil {
+		return api.CompletionReceiptView{}, err
+	}
+	receipt, err := a.completer.Seal(ctx, interview.SealRequest{
+		SessionID: sessionID, Mode: session.Mode, CandidateID: userID, TenantID: session.TenantID,
+		Origin:   interview.SealByCandidate,
+		AtCursor: &interview.Cursor{Epoch: epoch, Sequence: finalSequence},
+	})
 	switch {
 	case errors.Is(err, interview.ErrNotFound):
 		return api.CompletionReceiptView{}, api.ErrSessionMissing
@@ -477,6 +493,12 @@ func (a interviewAdapter) CompleteInterview(ctx context.Context, userID, session
 		return api.CompletionReceiptView{}, err
 	}
 
+	return completionView(receipt), nil
+}
+
+// completionView renders a seal, shared by every ending ICT-10 converges so
+// none of them can answer a differently shaped receipt for one interview.
+func completionView(receipt interview.Receipt) api.CompletionReceiptView {
 	view := api.CompletionReceiptView{
 		SessionID: receipt.SessionID, State: string(receipt.State),
 		SealedEpoch: receipt.SealedEpoch, SealedSequence: receipt.SealedSequence,
@@ -487,7 +509,7 @@ func (a interviewAdapter) CompleteInterview(ctx context.Context, userID, session
 	for _, gap := range receipt.Gaps {
 		view.Gaps = append(view.Gaps, [2]int{gap.From, gap.To})
 	}
-	return view, nil
+	return view
 }
 
 // IngestEvents accepts one control batch under the owner's practice scope.
@@ -1030,6 +1052,56 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 		}
 	}
 	return brief, nil
+}
+
+// EndAsService seals on the interviewer's own request (ICT-10).
+//
+// No cursor arrives with the request, because the agent does not know one.
+// The server seals at what is accepted now, which is what puts a final
+// segment that landed while the ending was in flight under the seal rather
+// than after it.
+//
+// A session another ending already sealed answers that seal rather than
+// refusing: the endings race by design, and the one that lost was still a
+// legitimate request to end an interview that has now ended.
+func (a interviewAdapter) EndAsService(ctx context.Context, sessionID, candidateID, reason string) (api.CompletionReceiptView, error) {
+	origin, known := serviceEndings[reason]
+	if !known {
+		return api.CompletionReceiptView{}, &api.StartRefusedError{Code: "UNKNOWN_END_REASON",
+			Message: "That is not a way the interviewer can end an interview."}
+	}
+	session, err := a.sessions.SessionForAgent(ctx, sessionID, candidateID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.CompletionReceiptView{}, api.ErrSessionMissing
+	}
+	if err != nil {
+		return api.CompletionReceiptView{}, err
+	}
+
+	receipt, err := a.completer.Seal(ctx, interview.SealRequest{
+		SessionID: sessionID, Mode: session.Mode,
+		CandidateID: candidateID, TenantID: session.TenantID,
+		Origin: origin,
+	})
+	switch {
+	case errors.Is(err, interview.ErrNotFound):
+		return api.CompletionReceiptView{}, api.ErrSessionMissing
+	case errors.Is(err, interview.ErrCompleteNotRunning):
+		return api.CompletionReceiptView{}, &api.StartRefusedError{Code: "SESSION_NOT_RUNNING",
+			Message: "There is no interview in progress to end."}
+	case err != nil:
+		return api.CompletionReceiptView{}, err
+	}
+	return completionView(receipt), nil
+}
+
+// serviceEndings are the endings that reach the server through the agent.
+// The candidate's own completion arrives from the browser and grace expiry
+// from the server's own timer, so neither is here.
+var serviceEndings = map[string]interview.SealOrigin{
+	"interviewer": interview.SealByInterviewer,
+	"deadline":    interview.SealByDeadline,
+	"retake":      interview.SealByRetake,
 }
 
 // IngestServiceEvents lands the agent's events under the candidate it

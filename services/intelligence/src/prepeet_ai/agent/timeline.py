@@ -56,20 +56,48 @@ class PlatformTimeline:
         base = self._target.api_url.rstrip("/")
         return f"{base}/api/v1/internal/interviews/{self._target.session_id}/events"
 
+    @property
+    def end_url(self) -> str:
+        """The internal ending URL for this session."""
+        base = self._target.api_url.rstrip("/")
+        return f"{base}/api/v1/internal/interviews/{self._target.session_id}/end"
+
     async def post(self, events: list[dict[str, object]]) -> None:
         """Land one batch. Raises TimelineRefusedError on any non-200 answer."""
         await asyncio.to_thread(self._post_blocking, events)
 
+    async def end(self, reason: str) -> None:
+        """Ask the platform to seal (ICT-10).
+
+        The interviewer deciding the plan is finished used to stop the loop
+        and nothing else, so the interview sat in progress until a grace
+        window or a timeout closed it. The transcript was then sealed by
+        something that only knew the candidate had gone quiet, and the record
+        said the wrong thing about how the interview ended.
+
+        No cursor is sent, because the agent does not have one: the server
+        seals at what is accepted now, which is what puts a final segment
+        landing during the request under the seal rather than after it.
+        """
+        await asyncio.to_thread(self._end_blocking, reason)
+
     def _post_blocking(self, events: list[dict[str, object]]) -> None:
-        body = json.dumps(
-            {
-                "candidate_id": self._target.candidate_id,
-                "events": events,
-            }
-        ).encode()
-        request = urllib.request.Request(
+        self._send(
             self.url,
-            data=body,
+            {"candidate_id": self._target.candidate_id, "events": events},
+        )
+
+    def _end_blocking(self, reason: str) -> None:
+        self._send(
+            self.end_url,
+            {"candidate_id": self._target.candidate_id, "reason": reason},
+        )
+
+    def _send(self, url: str, body: dict[str, object]) -> None:
+        """POST one document to the internal surface, raising on any refusal."""
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode(),
             method="POST",
             headers={
                 "Content-Type": "application/json",

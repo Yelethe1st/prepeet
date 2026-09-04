@@ -90,15 +90,20 @@ class FakeSTT:
 
 
 class FakeTimeline:
-    """Records every batch posted."""
+    """Records every batch posted and every ending requested."""
 
     def __init__(self) -> None:
         """Start empty."""
         self.batches: list[list[dict[str, object]]] = []
+        self.endings: list[str] = []
 
     async def post(self, events: list[dict[str, object]]) -> None:
         """Keep the batch."""
         self.batches.append(events)
+
+    async def end(self, reason: str) -> None:
+        """Keep the ending."""
+        self.endings.append(reason)
 
 
 def run_conversation(answers: list[str]) -> tuple[FakeTTS, FakeTimeline]:
@@ -191,6 +196,33 @@ class TestTheConversationIsTheTranscriptsSourceOfTruth:
             "What would you change?",
         ]
 
+    def test_the_interviewer_asks_the_platform_to_seal_when_it_is_finished(self) -> None:
+        """ICT-10: the interviewer's own ending reaches the server.
+
+        This used to return out of the loop and stop. The interview then sat
+        in progress until a grace window or a timeout closed it, so a
+        transcript the interviewer had finished with was sealed later by
+        something that only knew the candidate had gone quiet, and the record
+        said the wrong thing about how it ended.
+        """
+        _, timeline = run_conversation(["one", "two", "three"])
+
+        assert timeline.endings == ["interviewer"], (
+            "the interviewer stopped without asking the platform to seal"
+        )
+
+    def test_the_interview_is_ended_once_however_the_loop_leaves(self) -> None:
+        """A second request would be a second ending for one interview.
+
+        The server is idempotent, so a duplicate would converge rather than
+        corrupt anything, but sending one means the agent does not know
+        whether it has ended the interview, and that is the state where it
+        starts speaking into a sealed session.
+        """
+        _, timeline = run_conversation(["one", "two", "three", "four", "five"])
+
+        assert len(timeline.endings) == 1
+
 
 class TestSpokenSegments:
     """The interviewer's own words become an honest, approximate segment."""
@@ -251,6 +283,84 @@ class TestTheTimelineClient:
         # let a screening session be written as practice.
         assert "mode" not in body
         assert "sequence" not in body["events"][0]
+
+    def test_the_ending_reaches_the_internal_end_surface(self) -> None:
+        """ICT-10 on the wire: the reason, the candidate, and no cursor.
+
+        No cursor because the agent does not have one. Sending a guessed one
+        would leave a final segment that landed during the request outside
+        the seal, which is the last thing the candidate said.
+        """
+        received: dict[str, object] = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                received["path"] = self.path
+                received["authorization"] = self.headers.get("Authorization")
+                received["body"] = json.loads(self.rfile.read(length))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args: object) -> None:
+                """Quiet."""
+
+        httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            timeline = PlatformTimeline(
+                TimelineTarget(
+                    api_url=f"http://127.0.0.1:{httpd.server_port}",
+                    service_token="agent-secret",
+                    session_id="ses-1",
+                    candidate_id="cand-1",
+                )
+            )
+            asyncio.run(timeline.end("interviewer"))
+        finally:
+            httpd.shutdown()
+
+        assert received["path"] == "/api/v1/internal/interviews/ses-1/end"
+        assert received["authorization"] == "Bearer agent-secret"
+        body = received["body"]
+        assert isinstance(body, dict)
+        assert body == {"candidate_id": "cand-1", "reason": "interviewer"}
+
+    def test_a_refused_ending_is_raised_rather_than_swallowed(self) -> None:
+        """An agent that thinks it ended an interview it did not is worse than one that failed."""
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = b'{"error":{}}'
+                self.send_response(409)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: object) -> None:
+                """Quiet."""
+
+        httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            timeline = PlatformTimeline(
+                TimelineTarget(
+                    api_url=f"http://127.0.0.1:{httpd.server_port}",
+                    service_token="agent-secret",
+                    session_id="ses-1",
+                    candidate_id="cand-1",
+                )
+            )
+            try:
+                asyncio.run(timeline.end("interviewer"))
+            except TimelineRefusedError as refused:
+                assert refused.status == 409
+            else:
+                raise AssertionError("a refused ending was swallowed")
+        finally:
+            httpd.shutdown()
 
     def test_a_refusal_is_raised_with_the_platforms_answer(self) -> None:
         """A 401 is not swallowed: the agent must know it is not writing."""

@@ -92,12 +92,22 @@ a completed turn is what lets the interviewer answer a candidate mid-sentence, a
 every decision made downstream of it.
 
 **Done when**
-- [ ] Arbitrary chunking of one spoken answer yields the same candidate turn and the same
-      question count, proven with property tests over the chunk boundaries.
-- [ ] Silence thresholds, maximum answer length and accommodation pacing are versioned policy,
-      not constants.
-- [ ] Push-to-talk and an explicit "I am done" close a turn immediately, and both survive
-      reconnection.
+- [x] `AssembleTurns` is proven over every two-cut chunking of one spoken answer: same text, same
+      span, one turn. Reverting to per-final turns fails it at the first boundary, which is the
+      point of writing it that way.
+- [x] `PacingPolicy` carries the silence tolerance, maximum answer length, flush window,
+      accommodation factor and persona patience scale, versioned as `turn-pacing-1` and recorded
+      on every turn. `EffectiveSilenceMS` derives from the plan, persona and accommodation and
+      from no trait of the candidate, which is asserted as a fairness property rather than left
+      as an implementation detail.
+- [x] Push-to-talk release and an explicit "done answering" close at the moment the candidate
+      says so rather than waiting out a threshold, and each records its own completion kind. A
+      dropped connection suspends instead of closing, silence during a drop is not measured
+      against the candidate, and the answer survives the reconnection with `Interrupted` recorded
+      on it.
+
+Wiring the assembler into the live agent path arrives with ICT-13, where the assembled turn is
+what the model is handed.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

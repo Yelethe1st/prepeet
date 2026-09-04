@@ -32,12 +32,13 @@ under the wrong authority. Correcting the mode alone is refused with `a tenant i
 the obvious half of this fix breaks a working path.
 
 **Done when**
-- [ ] The agent states the session's real mode, and the ingest path resolves the session's real
-      tenant; neither is defaulted.
-- [ ] A screening session's agent-written events are authorized as the tenant, proven against a
-      real database rather than asserted.
-- [ ] Every test that exercises an agent write runs for both practice and screening, so a
-      practice-only fixture cannot pass for a screening bug again.
+- [x] The agent states neither. Mode and tenant are the session's own facts, resolved server-side
+      by `SessionForAgent`, and both internal endpoints have dropped the mode the agent asserted.
+- [x] A screening session's agent-written events are authorized as the tenant, proven against a
+      real database: the write lands, and the tenant scope sees it.
+- [x] Every test that exercises an agent write runs for both practice and screening, through
+      `eachMode` and `eachAgentMode`, so a practice-only fixture cannot pass for a screening bug
+      again.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

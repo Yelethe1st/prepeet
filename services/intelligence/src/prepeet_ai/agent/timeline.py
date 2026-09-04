@@ -28,13 +28,19 @@ class TimelineRefusedError(Exception):
 
 @dataclass(frozen=True)
 class TimelineTarget:
-    """Where and as whom the agent writes."""
+    """Where and as whom the agent writes.
+
+    Deliberately without a mode. The agent observes a room and the
+    participant in it, and nothing else; the session's mode and the tenant
+    that owns it are the server's to resolve. When this carried a mode it
+    defaulted to practice and was never set, so a tenant's screening
+    conversation was written under the candidate's own authority.
+    """
 
     api_url: str
     service_token: str
     session_id: str
     candidate_id: str
-    mode: str = "practice"
 
 
 class PlatformTimeline:
@@ -58,7 +64,6 @@ class PlatformTimeline:
         body = json.dumps(
             {
                 "candidate_id": self._target.candidate_id,
-                "mode": self._target.mode,
                 "events": events,
             }
         ).encode()
@@ -106,7 +111,7 @@ def _fetch_brief_blocking(target: TimelineTarget) -> Brief:
     base = target.api_url.rstrip("/")
     url = (
         f"{base}/api/v1/internal/interviews/{target.session_id}/brief"
-        f"?candidate_id={target.candidate_id}&mode={target.mode}"
+        f"?candidate_id={target.candidate_id}"
     )
     request = urllib.request.Request(
         url, headers={"Authorization": f"Bearer {target.service_token}"}

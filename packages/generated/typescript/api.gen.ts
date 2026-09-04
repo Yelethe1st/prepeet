@@ -1747,6 +1747,10 @@ export interface paths {
          *     share a numbering. Same validation and seal rules as the browser
          *     path: a segment that cannot serve as evidence is refused by name,
          *     and a sealed transcript takes no more conversation.
+         *
+         *     Mode and tenant are resolved from the session, never asserted by
+         *     the agent, so a screening conversation is written under the
+         *     tenant's authority rather than the candidate's.
          */
         post: operations["ingestServiceEvents"];
         delete?: never;
@@ -1767,8 +1771,13 @@ export interface paths {
          * @description The agent's brief, assembled from the session's own pins: the
          *     persona and role by name, the configured length, and the plan body
          *     resolved by the digest the bundle pinned - never the catalogue's
-         *     current head. The candidate and mode come from the room, and scope
-         *     the read exactly as the owner's own would.
+         *     current head.
+         *
+         *     The agent names the room's participant, because that is what it can
+         *     observe. It does not state the mode, and it never knew the tenant:
+         *     both are facts of the session, so the server reads them from the
+         *     session and scopes the read as the owner's own would. A candidate
+         *     who does not own this session is not found.
          */
         get: operations["getInterviewBrief"];
         put?: never;
@@ -3031,11 +3040,12 @@ export interface components {
         ServiceEventBatch: {
             /**
              * Format: uuid
-             * @description The room participant the agent is speaking with.
+             * @description The room participant the agent is speaking with, and the only
+             *     identity the agent can observe. Mode and tenant are not stated
+             *     here: the server reads both from the session, so the agent
+             *     cannot assert an authority it has no way of knowing.
              */
             candidate_id: string;
-            /** @enum {string} */
-            mode: "practice" | "screening";
             events: {
                 /** Format: uuid */
                 event_id: string;
@@ -6169,7 +6179,6 @@ export interface operations {
         parameters: {
             query: {
                 candidate_id: string;
-                mode: "practice" | "screening";
             };
             header?: never;
             path: {

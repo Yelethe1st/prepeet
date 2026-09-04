@@ -88,8 +88,8 @@ func (f *fakeInterviews) Results(_ context.Context, userID, sessionID string) (a
 	return f.result, f.err
 }
 
-func (f *fakeInterviews) Brief(_ context.Context, sessionID, candidateID, mode string) (api.BriefView, error) {
-	f.users = append(f.users, "brief:"+candidateID+":"+sessionID+":"+mode)
+func (f *fakeInterviews) Brief(_ context.Context, sessionID, candidateID string) (api.BriefView, error) {
+	f.users = append(f.users, "brief:"+candidateID+":"+sessionID)
 	if f.err != nil {
 		return api.BriefView{}, f.err
 	}
@@ -101,8 +101,8 @@ func (f *fakeInterviews) Brief(_ context.Context, sessionID, candidateID, mode s
 	}, nil
 }
 
-func (f *fakeInterviews) IngestServiceEvents(_ context.Context, sessionID, candidateID, mode string, events []api.ControlEventIn) (api.ControlAck, error) {
-	f.users = append(f.users, "service:"+candidateID+":"+sessionID+":"+mode)
+func (f *fakeInterviews) IngestServiceEvents(_ context.Context, sessionID, candidateID string, events []api.ControlEventIn) (api.ControlAck, error) {
+	f.users = append(f.users, "service:"+candidateID+":"+sessionID)
 	f.ingested = events
 	return f.ack, f.err
 }
@@ -1105,7 +1105,7 @@ func TestTheSessionListAnswersUnderTheCallersOwnUser(t *testing.T) {
 // The agent's internal ingest (ADR-0019): a service credential, never a
 // person's session; sequences are the server's to assign.
 
-const serviceBatch = `{"candidate_id":"00000000-0000-7000-8000-0000000000f9","mode":"practice",` +
+const serviceBatch = `{"candidate_id":"00000000-0000-7000-8000-0000000000f9",` +
 	`"events":[{"event_id":"00000000-0000-7000-8000-0000000000a1","type":"turn.boundary",` +
 	`"occurred_at":"2026-08-27T12:00:00Z"}]}`
 
@@ -1175,7 +1175,7 @@ func TestTheInternalIngestLandsUnderTheCandidateTheAgentHeard(t *testing.T) {
 	if body.ConnectionEpoch != 2 || body.AcceptedSequence != 4 {
 		t.Fatalf("ack = %+v", body)
 	}
-	if interviews.users[0] != "service:00000000-0000-7000-8000-0000000000f9:00000000-0000-7000-8000-0000000000e1:practice" {
+	if interviews.users[0] != "service:00000000-0000-7000-8000-0000000000f9:00000000-0000-7000-8000-0000000000e1" {
 		t.Fatalf("the port saw %v", interviews.users)
 	}
 	// No sequence travels from the agent: the server's to assign.
@@ -1188,7 +1188,7 @@ func TestTheBriefIsServedOnlyToTheServiceToken(t *testing.T) {
 	interviews := &fakeInterviews{}
 	handler := serveInterviews(t, interviews)
 	path := "/api/v1/internal/interviews/00000000-0000-7000-8000-0000000000e1/brief" +
-		"?candidate_id=00000000-0000-7000-8000-0000000000f9&mode=practice"
+		"?candidate_id=00000000-0000-7000-8000-0000000000f9"
 
 	unauthenticated := get(t, handler, path)
 	if unauthenticated.Code != http.StatusUnauthorized {
@@ -1216,7 +1216,7 @@ func TestTheBriefIsServedOnlyToTheServiceToken(t *testing.T) {
 	if body.Minutes != 25 || body.Persona.Name != "Ama" || len(body.Role.Competencies) != 1 || body.Plan["stages"] == nil {
 		t.Fatalf("brief = %+v", body)
 	}
-	if interviews.users[len(interviews.users)-1] != "brief:00000000-0000-7000-8000-0000000000f9:00000000-0000-7000-8000-0000000000e1:practice" {
+	if interviews.users[len(interviews.users)-1] != "brief:00000000-0000-7000-8000-0000000000f9:00000000-0000-7000-8000-0000000000e1" {
 		t.Fatalf("the port saw %v", interviews.users)
 	}
 }

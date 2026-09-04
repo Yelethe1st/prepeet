@@ -950,8 +950,13 @@ func redoOfView(config json.RawMessage) *api.RedoOfView {
 // persona and role from the catalogue by the ids the config recorded, and
 // the plan body by the digest the bundle pinned, so the agent runs exactly
 // what was composed even after the registry moves on.
-func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID, mode string) (api.BriefView, error) {
-	session, err := a.sessions.Get(ctx, sessionID, mode, candidateID, "")
+//
+// The session is resolved from the candidate alone, and everything scoped
+// afterwards uses the mode and tenant it carries. The agent observes a room
+// and a participant; it is in no position to state which tenant owns the
+// conversation, so it is not asked to.
+func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID string) (api.BriefView, error) {
+	session, err := a.sessions.SessionForAgent(ctx, sessionID, candidateID)
 	if errors.Is(err, interview.ErrNotFound) {
 		return api.BriefView{}, api.ErrSessionMissing
 	}
@@ -983,7 +988,7 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID, mod
 		}
 	}
 
-	bundle, err := a.sessions.Bundle(ctx, session.ID, mode, candidateID, "")
+	bundle, err := a.sessions.Bundle(ctx, session.ID, session.Mode, candidateID, session.TenantID)
 	if err != nil {
 		return api.BriefView{}, err
 	}
@@ -1012,7 +1017,21 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID, mod
 // IngestServiceEvents lands the agent's events under the candidate it
 // heard, the server assigning epoch and sequences. NO_ATTEMPT when no
 // connection epoch is open yet: the agent spoke before anyone joined.
-func (a interviewAdapter) IngestServiceEvents(ctx context.Context, sessionID, candidateID, mode string, events []api.ControlEventIn) (api.ControlAck, error) {
+//
+// The session decides the write's authority. Resolving it first is what
+// makes a screening conversation land as the tenant's: the agent asserted
+// a mode that defaulted to practice while this path supplied no tenant at
+// all, and the two errors concealed each other until a screening session
+// was written under its candidate's own scope.
+func (a interviewAdapter) IngestServiceEvents(ctx context.Context, sessionID, candidateID string, events []api.ControlEventIn) (api.ControlAck, error) {
+	session, err := a.sessions.SessionForAgent(ctx, sessionID, candidateID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.ControlAck{}, api.ErrSessionMissing
+	}
+	if err != nil {
+		return api.ControlAck{}, err
+	}
+
 	batch := make([]interview.ControlEvent, 0, len(events))
 	for _, event := range events {
 		batch = append(batch, interview.ControlEvent{
@@ -1020,7 +1039,7 @@ func (a interviewAdapter) IngestServiceEvents(ctx context.Context, sessionID, ca
 			Payload: event.Payload, OccurredAt: event.OccurredAt,
 		})
 	}
-	ack, err := a.events.IngestAsService(ctx, sessionID, mode, candidateID, "", batch)
+	ack, err := a.events.IngestAsService(ctx, sessionID, session.Mode, candidateID, session.TenantID, batch)
 	switch {
 	case errors.Is(err, interview.ErrNotFound):
 		return api.ControlAck{}, api.ErrSessionMissing

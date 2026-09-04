@@ -247,7 +247,9 @@ class TestTheTimelineClient:
         body = received["body"]
         assert isinstance(body, dict)
         assert body["candidate_id"] == "cand-1"
-        assert body["mode"] == "practice"
+        # The agent states only what it observed. Asserting a mode is what
+        # let a screening session be written as practice.
+        assert "mode" not in body
         assert "sequence" not in body["events"][0]
 
     def test_a_refusal_is_raised_with_the_platforms_answer(self) -> None:

@@ -65,10 +65,14 @@ type Interviews interface {
 	CreateRedo(ctx context.Context, userID, sessionID string, sequence int) (InterviewSession, error)
 	// Brief assembles what the interviewer needs, scoped as the candidate
 	// the agent heard. ErrSessionMissing for anything it may not see.
-	Brief(ctx context.Context, sessionID, candidateID, mode string) (BriefView, error)
+	//
+	// The agent names only the participant it observed; mode and tenant are
+	// the session's own and are resolved here rather than asserted.
+	Brief(ctx context.Context, sessionID, candidateID string) (BriefView, error)
 	// IngestServiceEvents lands the agent's events for a session under the
-	// candidate the agent heard, epoch and sequences assigned server-side.
-	IngestServiceEvents(ctx context.Context, sessionID, candidateID, mode string, events []ControlEventIn) (ControlAck, error)
+	// candidate the agent heard, epoch and sequences assigned server-side,
+	// and the session's own mode and tenant deciding the write's authority.
+	IngestServiceEvents(ctx context.Context, sessionID, candidateID string, events []ControlEventIn) (ControlAck, error)
 	// MySessions answers every session the caller owns, newest first,
 	// every lifecycle state included.
 	MySessions(ctx context.Context, userID string) ([]InterviewSession, error)
@@ -804,7 +808,7 @@ func (i *interviews) GetInterviewBrief(ctx context.Context, request prepeetapi.G
 	}
 
 	brief, err := i.flows.Brief(ctx, request.SessionID.String(),
-		request.Params.CandidateID.String(), string(request.Params.Mode))
+		request.Params.CandidateID.String())
 	if err != nil {
 		return i.authentication.failed(ctx, err), nil
 	}
@@ -912,7 +916,7 @@ func (i *interviews) IngestServiceEvents(ctx context.Context, request prepeetapi
 	}
 
 	ack, err := i.flows.IngestServiceEvents(ctx, request.SessionID.String(),
-		request.Body.CandidateID.String(), string(request.Body.Mode), events)
+		request.Body.CandidateID.String(), events)
 	if err != nil {
 		return i.authentication.failed(ctx, err), nil
 	}

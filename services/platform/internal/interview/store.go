@@ -260,6 +260,44 @@ func (s *Store) GetScreeningForCandidate(ctx context.Context, sessionID, candida
 	return session, nil
 }
 
+// SessionForAgent reads a session on behalf of the voice agent, which knows
+// the room and the participant and nothing else.
+//
+// Mode and tenant are not arguments here on purpose. The agent used to
+// assert a mode, and the ingest path used to supply an empty tenant, so a
+// tenant's screening conversation was written under the candidate's own
+// authority: right rows, wrong authority, and correcting only the mode
+// refused the write outright. Both are facts of the session, so the server
+// reads them rather than believing a caller who cannot know them.
+//
+// The scope is the candidate's own, which the owner policies admit for
+// practice and for screening alike (migration 0059). That is also the
+// authorization: a service token authenticates the deployment, not a
+// person, so naming a candidate who does not own this session yields
+// ErrNotFound rather than somebody else's row.
+func (s *Store) SessionForAgent(ctx context.Context, sessionID, candidateID string) (Session, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Session{}, fmt.Errorf("interview: beginning agent read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := database.SetUser(ctx, tx, candidateID); err != nil {
+		return Session{}, err
+	}
+	session, err := s.get(ctx, tx, sessionID)
+	if err != nil {
+		return Session{}, err
+	}
+	// Belt to the policy's braces. The row reached us through an owner
+	// policy that already restricts by candidate, and this says so in code
+	// that survives a future policy edit.
+	if session.CandidateID != candidateID {
+		return Session{}, ErrNotFound
+	}
+	return session, nil
+}
+
 func (s *Store) get(ctx context.Context, tx pgx.Tx, sessionID string) (Session, error) {
 	row, err := db.New(tx).GetSession(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {

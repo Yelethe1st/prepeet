@@ -422,3 +422,34 @@ WHERE id = sqlc.arg(id)::uuid AND status = 'speaking';
 UPDATE interview.directive
 SET status = 'superseded'
 WHERE id = sqlc.arg(id)::uuid AND status = 'accepted';
+
+-- name: InsertLoopMetrics :exec
+-- Written once at seal, from events the session already holds. A conflict
+-- means the session was measured already, which for a retried completion is
+-- the outcome it wanted.
+INSERT INTO interview.loop_metrics
+    (session_id, candidate_id, tenant_id, mode, shape, plan_reference, plan_digest,
+     model_version, sealed_by, questions_asked, candidate_turns,
+     candidate_final_segments, fallback_questions, interruptions, active_seconds,
+     decisions_measured, median_decision_ms, slowest_decision_ms, model_end_did_not_seal)
+VALUES (sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
+        nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(mode)::text,
+        sqlc.arg(shape)::text, sqlc.arg(plan_reference)::text, sqlc.arg(plan_digest)::text,
+        sqlc.arg(model_version)::text, sqlc.arg(sealed_by)::text,
+        sqlc.arg(questions_asked)::int, sqlc.arg(candidate_turns)::int,
+        sqlc.arg(candidate_final_segments)::int, sqlc.arg(fallback_questions)::int,
+        sqlc.arg(interruptions)::int, sqlc.arg(active_seconds)::int,
+        sqlc.arg(decisions_measured)::int, sqlc.arg(median_decision_ms)::bigint,
+        sqlc.arg(slowest_decision_ms)::bigint, sqlc.arg(model_end_did_not_seal)::boolean)
+ON CONFLICT (session_id) DO NOTHING;
+
+-- name: GetLoopMetrics :one
+-- One session's measurement, for the rollout comparison and for a person
+-- asking why an interview went the way it did.
+SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
+       model_version, sealed_by, questions_asked, candidate_turns,
+       candidate_final_segments, fallback_questions, interruptions, active_seconds,
+       decisions_measured, median_decision_ms, slowest_decision_ms,
+       model_end_did_not_seal, measured_at
+FROM interview.loop_metrics
+WHERE session_id = sqlc.arg(session_id)::uuid;

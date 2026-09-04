@@ -344,6 +344,13 @@ func (c *Completer) complete(ctx context.Context, session Session, finalEpoch, f
 		return Receipt{}, err
 	}
 
+	// ICT-03, measured from the events the session already holds. Deliberately
+	// after the seal and deliberately not fatal: an interview that sealed
+	// correctly and could not be measured is a lost number, and one refused
+	// because its measurement failed is a lost interview. The rollout would
+	// rather have the first.
+	c.measure(ctx, session, origin)
+
 	// The transitions carry the machine's own idempotency: a crash between
 	// seal and transition retries into the receipt path above, and a stale
 	// version means a concurrent completion won.
@@ -599,4 +606,92 @@ func gapPairs(gaps []SequenceRange) [][2]int {
 		pairs = append(pairs, [2]int{gap.From, gap.To})
 	}
 	return pairs
+}
+
+// measure derives and stores this session's loop metrics (ICT-03).
+//
+// Replays the accepted events, which costs one read per completed interview
+// rather than anything on the live path, so the measurement can never be the
+// thing that slows a turn or fails a session. Errors are swallowed for the
+// same reason: a number is worth less than the interview it describes, and a
+// completion refused because its measurement failed would trade one for the
+// other.
+func (c *Completer) measure(ctx context.Context, session Session, origin SealOrigin) {
+	events, err := c.events.Replay(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return
+	}
+
+	var config struct {
+		Shape string `json:"shape"`
+	}
+	_ = json.Unmarshal(session.Config, &config)
+
+	metrics := MeasureLoop(LoopInputs{
+		SessionID: session.ID, Mode: session.Mode, Shape: config.Shape,
+		PlanReference: session.BlueprintID, PlanDigest: session.BundleDigest,
+		SealedBy: origin,
+	}, events)
+
+	tx, err := c.store.pool.Begin(ctx)
+	if err != nil {
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return
+	}
+	if err := db.New(tx).InsertLoopMetrics(ctx, db.InsertLoopMetricsParams{
+		SessionID: session.ID, CandidateID: session.CandidateID, TenantID: session.TenantID,
+		Mode: metrics.Mode, Shape: metrics.Shape,
+		PlanReference: metrics.PlanReference, PlanDigest: metrics.PlanDigest,
+		ModelVersion: metrics.ModelVersion, SealedBy: string(metrics.SealedBy),
+		QuestionsAsked:         int32(metrics.QuestionsAsked),
+		CandidateTurns:         int32(metrics.CandidateTurns),
+		CandidateFinalSegments: int32(metrics.CandidateFinalSegments),
+		FallbackQuestions:      int32(metrics.FallbackQuestions),
+		Interruptions:          int32(metrics.Interruptions),
+		ActiveSeconds:          int32(metrics.ActiveSeconds),
+		DecisionsMeasured:      int32(metrics.DecisionsMeasured),
+		MedianDecisionMs:       metrics.MedianDecisionMS,
+		SlowestDecisionMs:      metrics.SlowestDecisionMS,
+		ModelEndDidNotSeal:     metrics.ModelEndDidNotSeal,
+	}); err != nil {
+		return
+	}
+	_ = tx.Commit(ctx)
+}
+
+// LoopMetricsOf reads a session's stored measurement.
+func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMetrics, bool, error) {
+	tx, err := c.store.pool.Begin(ctx)
+	if err != nil {
+		return LoopMetrics{}, false, fmt.Errorf("interview: beginning the metrics read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return LoopMetrics{}, false, err
+	}
+	row, err := db.New(tx).GetLoopMetrics(ctx, session.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LoopMetrics{}, false, nil
+	}
+	if err != nil {
+		return LoopMetrics{}, false, fmt.Errorf("interview: reading the metrics: %w", err)
+	}
+	return LoopMetrics{
+		SessionID: row.SessionID, Mode: row.Mode, Shape: row.Shape,
+		PlanReference: row.PlanReference, PlanDigest: row.PlanDigest,
+		ModelVersion: row.ModelVersion, SealedBy: SealOrigin(row.SealedBy),
+		QuestionsAsked: int(row.QuestionsAsked), CandidateTurns: int(row.CandidateTurns),
+		CandidateFinalSegments: int(row.CandidateFinalSegments),
+		FallbackQuestions:      int(row.FallbackQuestions),
+		Interruptions:          int(row.Interruptions),
+		ActiveSeconds:          int(row.ActiveSeconds),
+		DecisionsMeasured:      int(row.DecisionsMeasured),
+		MedianDecisionMS:       row.MedianDecisionMs,
+		SlowestDecisionMS:      row.SlowestDecisionMs,
+		ModelEndDidNotSeal:     row.ModelEndDidNotSeal,
+	}, true, nil
 }

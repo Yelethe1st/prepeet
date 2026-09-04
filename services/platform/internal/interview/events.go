@@ -44,6 +44,12 @@ var durableEventTypes = map[string]bool{
 	"preference.captions":          true,
 	"preference.push_to_talk":      true,
 	"session.leave":                true,
+	// The interviewer asking to end (ICT-10), recorded before the seal is
+	// attempted so ICT-03 can see a request that never became one. A model
+	// returning [END] used to stop the agent without sealing, and the
+	// session expired later as though the candidate had walked away; that
+	// condition is only visible if the ask is durable on its own.
+	"interviewer.end_requested": true,
 }
 
 // Ephemeral types: acknowledged, never stored, sequence-less.

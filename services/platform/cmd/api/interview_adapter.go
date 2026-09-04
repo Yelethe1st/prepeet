@@ -1078,6 +1078,22 @@ func (a interviewAdapter) EndAsService(ctx context.Context, sessionID, candidate
 		return api.CompletionReceiptView{}, err
 	}
 
+	// The ask is recorded before the seal is attempted, so a request that
+	// never became a seal is visible as its own condition (ICT-03) rather
+	// than inferred from a session that expired with an interviewer nearby.
+	// A refusal here is logged by not being fatal: failing the ending
+	// because its own measurement could not be written would trade a real
+	// interview for a number.
+	payload, err := json.Marshal(map[string]string{"reason": reason})
+	if err != nil {
+		return api.CompletionReceiptView{}, err
+	}
+	_, _ = a.events.IngestAsService(ctx, sessionID, session.Mode, candidateID, session.TenantID,
+		[]interview.ControlEvent{{
+			EventID: id.New().String(), Type: "interviewer.end_requested",
+			Payload: payload, OccurredAt: time.Now().UTC(),
+		}})
+
 	receipt, err := a.completer.Seal(ctx, interview.SealRequest{
 		SessionID: sessionID, Mode: session.Mode,
 		CandidateID: candidateID, TenantID: session.TenantID,

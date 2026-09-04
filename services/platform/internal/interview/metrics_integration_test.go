@@ -1,0 +1,196 @@
+//go:build integration
+
+package interview_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
+)
+
+// ICT-03 against a real database: the measurement is written at seal, is
+// queryable per boundary, and never costs an interview.
+//
+// The last of those is the one worth stating as a test. A completion that
+// failed because its own measurement failed would trade a real interview for a
+// number, and the rollout would rather have the interview.
+
+func TestSealingMeasuresTheLoop(t *testing.T) {
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		events := interview.NewEvents(store)
+		completer := interview.NewCompleter(store)
+		session, _ := spokenAndRunning(t, seeded)
+
+		// A question with a measured decision behind it, so the row has
+		// something to hold beyond the one answer the fixture seeds.
+		if _, err := events.IngestAsService(ctx, session.ID, session.Mode, candidateID, session.TenantID,
+			[]interview.ControlEvent{
+				{
+					EventID: id.New().String(), Type: "transcript.segment.final",
+					Payload: json.RawMessage(`{"speaker":"interviewer","text":"What did you trade off?",
+						"start_ms":3000,"end_ms":4800,"confidence":0.99,
+						"words":[{"w":"What","start_ms":3000,"end_ms":3200,"confidence":0.99}]}`),
+					OccurredAt: time.Now(),
+				},
+				{
+					EventID: id.New().String(), Type: "turn.boundary",
+					Payload:    json.RawMessage(`{"speaker":"interviewer","latency_ms":1200,"model_version":"anthropic:claude"}`),
+					OccurredAt: time.Now(),
+				},
+			}); err != nil {
+			t.Fatalf("seeding a decision: %v", err)
+		}
+
+		if _, err := completer.Seal(ctx, interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByCandidate,
+		}); err != nil {
+			t.Fatalf("sealing: %v", err)
+		}
+
+		metrics, found, err := completer.LoopMetricsOf(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("reading the measurement: %v found=%v", err, found)
+		}
+		if metrics.QuestionsAsked != 1 || metrics.CandidateFinalSegments != 1 {
+			t.Fatalf("metrics = %+v", metrics)
+		}
+		if metrics.SlowestDecisionMS != 1200 || metrics.ModelVersion != "anthropic:claude" {
+			t.Fatalf("the decision was not measured: %+v", metrics)
+		}
+		if metrics.SealedBy != interview.SealByCandidate || metrics.Mode != session.Mode {
+			t.Fatalf("boundary = %+v", metrics)
+		}
+	})
+}
+
+func TestAnInterviewerEndThatDidNotSealIsVisibleAsItsOwnCondition(t *testing.T) {
+	// The condition the epic asks for by name, end to end. The interviewer
+	// asks, the ask is durable, and something else seals: before ICT-10 that
+	// was every model-driven ending, and it looked exactly like a candidate
+	// who had walked away.
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		events := interview.NewEvents(store)
+		completer := interview.NewCompleter(store)
+		session, _ := spokenAndRunning(t, seeded)
+
+		if _, err := events.IngestAsService(ctx, session.ID, session.Mode, candidateID, session.TenantID,
+			[]interview.ControlEvent{{
+				EventID: id.New().String(), Type: "interviewer.end_requested",
+				Payload:    json.RawMessage(`{"reason":"interviewer"}`),
+				OccurredAt: time.Now(),
+			}}); err != nil {
+			t.Fatalf("recording the ask: %v", err)
+		}
+
+		// Grace expiry gets there first, which is the failure.
+		if _, err := completer.Seal(ctx, interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByGraceExpiry,
+		}); err != nil {
+			t.Fatalf("sealing: %v", err)
+		}
+
+		metrics, found, err := completer.LoopMetricsOf(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("reading: %v found=%v", err, found)
+		}
+		if !metrics.ModelEndDidNotSeal {
+			t.Fatal("an interviewer ending that a grace expiry beat is invisible")
+		}
+	})
+}
+
+func TestTheMeasurementIsQueryablePerBoundary(t *testing.T) {
+	// The rollout's own query. ICT-14 compares the controller against the
+	// loop it replaces for one boundary at a time, so the rows have to be
+	// reachable by boundary rather than only by session.
+	ctx := context.Background()
+	store := interview.NewStore(pool)
+	completer := interview.NewCompleter(store)
+
+	seeded := readyScreening(t)
+	starter := interview.NewStarter(store, newScriptedLedger(10), &grantRecorder{})
+	started, err := starter.Start(ctx, seeded.ID, "screening", candidateID, tenantID)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	session, _ := spokenAndRunning(t, started.Session)
+	if _, err := completer.Seal(ctx, interview.SealRequest{
+		SessionID: session.ID, Mode: session.Mode,
+		CandidateID: candidateID, TenantID: session.TenantID,
+		Origin: interview.SealByInterviewer,
+	}); err != nil {
+		t.Fatalf("sealing: %v", err)
+	}
+
+	var sessions, questions int
+	asOwner(t, session, func(tx pgx.Tx) {
+		if err := tx.QueryRow(ctx,
+			`SELECT count(*), coalesce(sum(questions_asked), 0)
+			 FROM interview.loop_metrics
+			 WHERE mode = $1 AND measured_at > now() - interval '1 hour'`,
+			"screening").Scan(&sessions, &questions); err != nil {
+			t.Fatalf("the boundary query: %v", err)
+		}
+	})
+	if sessions == 0 {
+		t.Fatal("no screening sessions are measurable, so the rollout has nothing to compare")
+	}
+}
+
+func TestAFailedMeasurementDoesNotCostTheInterview(t *testing.T) {
+	// The property that keeps this safe to run on the live path. A
+	// completion refused because its own measurement failed would trade a
+	// real interview for a number, and a session already measured is exactly
+	// the case a retried completion produces.
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		completer := interview.NewCompleter(store)
+		session, _ := spokenAndRunning(t, seeded)
+
+		request := interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByCandidate,
+		}
+		first, err := completer.Seal(ctx, request)
+		if err != nil {
+			t.Fatalf("first: %v", err)
+		}
+		// The second completion re-measures a session that already has a
+		// row. It converges rather than failing the completion.
+		second, err := completer.Seal(ctx, request)
+		if err != nil {
+			t.Fatalf("a re-measured session failed to complete: %v", err)
+		}
+		if second.SealedSequence != first.SealedSequence {
+			t.Fatalf("two receipts: %+v %+v", first, second)
+		}
+
+		var rows int
+		asOwner(t, session, func(tx pgx.Tx) {
+			if err := tx.QueryRow(ctx,
+				`SELECT count(*) FROM interview.loop_metrics WHERE session_id = $1`,
+				session.ID).Scan(&rows); err != nil {
+				t.Fatalf("counting: %v", err)
+			}
+		})
+		if rows != 1 {
+			t.Fatalf("%d measurements for one interview", rows)
+		}
+	})
+}

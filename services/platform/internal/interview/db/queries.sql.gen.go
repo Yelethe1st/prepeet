@@ -267,6 +267,65 @@ func (q *Queries) GetDirectiveInFlight(ctx context.Context, sessionID string) (G
 	return i, err
 }
 
+const getLoopMetrics = `-- name: GetLoopMetrics :one
+SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
+       model_version, sealed_by, questions_asked, candidate_turns,
+       candidate_final_segments, fallback_questions, interruptions, active_seconds,
+       decisions_measured, median_decision_ms, slowest_decision_ms,
+       model_end_did_not_seal, measured_at
+FROM interview.loop_metrics
+WHERE session_id = $1::uuid
+`
+
+type GetLoopMetricsRow struct {
+	SessionID              string
+	Mode                   string
+	Shape                  string
+	PlanReference          string
+	PlanDigest             string
+	ModelVersion           string
+	SealedBy               string
+	QuestionsAsked         int32
+	CandidateTurns         int32
+	CandidateFinalSegments int32
+	FallbackQuestions      int32
+	Interruptions          int32
+	ActiveSeconds          int32
+	DecisionsMeasured      int32
+	MedianDecisionMs       int64
+	SlowestDecisionMs      int64
+	ModelEndDidNotSeal     bool
+	MeasuredAt             time.Time
+}
+
+// One session's measurement, for the rollout comparison and for a person
+// asking why an interview went the way it did.
+func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoopMetricsRow, error) {
+	row := q.db.QueryRow(ctx, getLoopMetrics, sessionID)
+	var i GetLoopMetricsRow
+	err := row.Scan(
+		&i.SessionID,
+		&i.Mode,
+		&i.Shape,
+		&i.PlanReference,
+		&i.PlanDigest,
+		&i.ModelVersion,
+		&i.SealedBy,
+		&i.QuestionsAsked,
+		&i.CandidateTurns,
+		&i.CandidateFinalSegments,
+		&i.FallbackQuestions,
+		&i.Interruptions,
+		&i.ActiveSeconds,
+		&i.DecisionsMeasured,
+		&i.MedianDecisionMs,
+		&i.SlowestDecisionMs,
+		&i.ModelEndDidNotSeal,
+		&i.MeasuredAt,
+	)
+	return i, err
+}
+
 const getRuntimeSnapshot = `-- name: GetRuntimeSnapshot :one
 SELECT session_id::text AS session_id, schema_version, bundle_digest,
        folded_cursor, state, state_digest, written_at
@@ -660,6 +719,74 @@ func (q *Queries) InsertInterruption(ctx context.Context, arg InsertInterruption
 		arg.Cause,
 		arg.DurationSeconds,
 		arg.ConnectionEpoch,
+	)
+	return err
+}
+
+const insertLoopMetrics = `-- name: InsertLoopMetrics :exec
+INSERT INTO interview.loop_metrics
+    (session_id, candidate_id, tenant_id, mode, shape, plan_reference, plan_digest,
+     model_version, sealed_by, questions_asked, candidate_turns,
+     candidate_final_segments, fallback_questions, interruptions, active_seconds,
+     decisions_measured, median_decision_ms, slowest_decision_ms, model_end_did_not_seal)
+VALUES ($1::uuid, $2::uuid,
+        nullif($3::text, '')::uuid, $4::text,
+        $5::text, $6::text, $7::text,
+        $8::text, $9::text,
+        $10::int, $11::int,
+        $12::int, $13::int,
+        $14::int, $15::int,
+        $16::int, $17::bigint,
+        $18::bigint, $19::boolean)
+ON CONFLICT (session_id) DO NOTHING
+`
+
+type InsertLoopMetricsParams struct {
+	SessionID              string
+	CandidateID            string
+	TenantID               string
+	Mode                   string
+	Shape                  string
+	PlanReference          string
+	PlanDigest             string
+	ModelVersion           string
+	SealedBy               string
+	QuestionsAsked         int32
+	CandidateTurns         int32
+	CandidateFinalSegments int32
+	FallbackQuestions      int32
+	Interruptions          int32
+	ActiveSeconds          int32
+	DecisionsMeasured      int32
+	MedianDecisionMs       int64
+	SlowestDecisionMs      int64
+	ModelEndDidNotSeal     bool
+}
+
+// Written once at seal, from events the session already holds. A conflict
+// means the session was measured already, which for a retried completion is
+// the outcome it wanted.
+func (q *Queries) InsertLoopMetrics(ctx context.Context, arg InsertLoopMetricsParams) error {
+	_, err := q.db.Exec(ctx, insertLoopMetrics,
+		arg.SessionID,
+		arg.CandidateID,
+		arg.TenantID,
+		arg.Mode,
+		arg.Shape,
+		arg.PlanReference,
+		arg.PlanDigest,
+		arg.ModelVersion,
+		arg.SealedBy,
+		arg.QuestionsAsked,
+		arg.CandidateTurns,
+		arg.CandidateFinalSegments,
+		arg.FallbackQuestions,
+		arg.Interruptions,
+		arg.ActiveSeconds,
+		arg.DecisionsMeasured,
+		arg.MedianDecisionMs,
+		arg.SlowestDecisionMs,
+		arg.ModelEndDidNotSeal,
 	)
 	return err
 }

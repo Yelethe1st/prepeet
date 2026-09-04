@@ -75,9 +75,18 @@ interview duration, and model-driven ends that never sealed. Without these the r
 has nothing to compare against and no way to say the controller is better.
 
 **Done when**
-- [ ] Each of those is recorded per session with mode, and is queryable per boundary.
-- [ ] A model-driven end that did not reach a seal is visible as its own condition, not inferred.
-- [ ] The metrics carry no transcript content, only counts, durations and identifiers.
+- [x] `MeasureLoop` derives finals per answer, decision latency (median and slowest, not a mean),
+      fallback use, question and turn counts, interruptions and active seconds from events the
+      session already holds. Written to `interview.loop_metrics` at seal with its boundary — mode,
+      shape, plan digest, model version, sealing origin — and indexed for the rollout's query.
+- [x] `interviewer.end_requested` is a durable event written before the seal is attempted, so an
+      interviewer ending that something else beat is `model_end_did_not_seal` rather than a guess
+      from "expired with an interviewer nearby".
+- [x] Counts, durations, identifiers and boundaries only. A test encodes the whole derived
+      document and searches it for what the candidate said.
+
+Measuring is deliberately not fatal and deliberately after the seal: an interview refused because
+its own measurement failed would trade a real interview for a number.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

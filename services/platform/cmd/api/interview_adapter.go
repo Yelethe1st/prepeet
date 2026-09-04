@@ -1261,10 +1261,13 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 		timing = interview.TimingPolicy{}
 	}
 
+	pacing := pacingFor(session)
 	context := interview.Project(interview.ProjectionInputs{
 		Runtime: runtime, State: state, Mode: session.Mode,
 		Coverage: interview.NewCoverage(plan), Timing: timing,
 		RecentQuestions: questionsAsked(events),
+		Turns:           interview.AssembleTurns(speechSignals(events, pacing), pacing),
+		Pacing:          pacing,
 	})
 	encoded, err := json.Marshal(context)
 	if err != nil {
@@ -1356,6 +1359,107 @@ func (a interviewAdapter) roleCompetencies(ctx context.Context, session intervie
 		return ids, nil
 	}
 	return nil, fmt.Errorf("the pinned catalogue has no role %q", config.Role)
+}
+
+// speechSignals turns durable events into the assembler's inputs.
+//
+// Assembly runs here, over the events, rather than in the agent's own memory.
+// One algorithm over the durable record means a resumed session assembles the
+// same answer a replay does, and it means an answer cannot change shape
+// because a different worker picked the session up.
+//
+// A recognition final is a chunk of recognition and not a finished answer, so
+// what closes a turn is silence past the candidate's own tolerance, an
+// explicit ending, or the length bound. The events carry the first two; the
+// gaps between segments carry the silence.
+func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolicy) []interview.SpeechSignal {
+	var signals []interview.SpeechSignal
+	var lastSpeechMS int64
+	var haveSpeech bool
+
+	for _, event := range events {
+		switch event.Type {
+		case "transcript.segment.final", "transcript.segment.corrected":
+			var segment struct {
+				Speaker    string  `json:"speaker"`
+				Text       string  `json:"text"`
+				StartMs    int64   `json:"start_ms"`
+				EndMs      int64   `json:"end_ms"`
+				Confidence float64 `json:"confidence"`
+			}
+			if err := json.Unmarshal(event.Payload, &segment); err != nil {
+				continue
+			}
+			if segment.Speaker != "candidate" {
+				// The interviewer speaking is the end of the candidate's
+				// turn by construction: a question could not have been asked
+				// while they were still answering.
+				if haveSpeech {
+					signals = append(signals, interview.SpeechSignal{
+						Kind: interview.SignalSilence,
+						AtMS: lastSpeechMS + pacing.EffectiveSilenceMS(),
+					})
+					haveSpeech = false
+				}
+				continue
+			}
+			// Silence since the last thing they said, so a pause long enough
+			// to end an answer does, and a pause inside one does not.
+			if haveSpeech && segment.StartMs > lastSpeechMS {
+				signals = append(signals, interview.SpeechSignal{
+					Kind: interview.SignalSilence, AtMS: segment.StartMs,
+				})
+			}
+			signals = append(signals, interview.SpeechSignal{
+				Kind: interview.SignalFinalSegment, SegmentID: event.EventID,
+				Text: segment.Text, StartMS: segment.StartMs, EndMS: segment.EndMs,
+				Confidence: segment.Confidence,
+			})
+			lastSpeechMS, haveSpeech = segment.EndMs, true
+
+		case "turn.boundary":
+			// The agent said the candidate had finished, which is better
+			// information than any threshold over their audio.
+			var boundary struct {
+				Speaker string `json:"speaker"`
+			}
+			if err := json.Unmarshal(event.Payload, &boundary); err != nil || boundary.Speaker != "candidate" {
+				continue
+			}
+			signals = append(signals, interview.SpeechSignal{
+				Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS,
+			})
+			haveSpeech = false
+
+		case "connection.lost":
+			signals = append(signals, interview.SpeechSignal{
+				Kind: interview.SignalConnectionLost, AtMS: lastSpeechMS,
+			})
+		case "connection.resumed":
+			signals = append(signals, interview.SpeechSignal{
+				Kind: interview.SignalConnectionResumed, AtMS: lastSpeechMS,
+			})
+		}
+	}
+	return signals
+}
+
+// pacingFor is the session's own pacing policy.
+//
+// The accommodation factor is the session's, because extended thinking time is
+// something a person needs rather than a setting the agent chose. Until the
+// accommodation record reaches here it is one, which is the unaccommodated
+// default and never a shorter one: erring towards more room costs a slightly
+// slower interview, and erring the other way cuts somebody off.
+func pacingFor(session interview.Session) interview.PacingPolicy {
+	return interview.PacingPolicy{
+		Version:              interview.PacingPolicyVersion,
+		SilenceToleranceMS:   2_000,
+		MaximumAnswerMS:      180_000,
+		FlushAfterDoneMS:     1_500,
+		AccommodationFactor:  1,
+		PersonaPatienceScale: 1,
+	}
 }
 
 // questionsAsked lists the interviewer's own words from the event stream, so

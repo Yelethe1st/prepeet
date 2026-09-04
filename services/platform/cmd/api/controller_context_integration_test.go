@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -211,5 +212,92 @@ func TestASessionWhosePlanIsNotPinnedIsRefusedRatherThanImprovised(t *testing.T)
 
 	if _, err := adapter.ControllerContext(context.Background(), session.ID, agentCandidate); err == nil {
 		t.Fatal("a session with no pinned plan was projected anyway")
+	}
+}
+
+func TestSeveralRecognitionFinalsBecomeOneAnswerInTheProjection(t *testing.T) {
+	// The failure this closes, end to end. A provider finalizing a pausing
+	// candidate three times used to produce three answers, so the interviewer
+	// replied to a third of a sentence and the model followed up on it.
+	//
+	// Assembly runs over the durable events rather than in the agent's
+	// memory, so a worker that picked this session up mid-answer sees the
+	// same turn.
+	planDigest := publishPlan(t, "2.3.0")
+	catalogueDigest := publishCatalogue(t, "9.3.0", "Senior Backend Engineer")
+
+	ctx := context.Background()
+	session := briefSession(t, "practice", []map[string]string{
+		{"artifact_type": "plan", "digest": planDigest},
+		{"artifact_type": "catalogue", "digest": catalogueDigest},
+	})
+	store := interview.NewStore(usagePool)
+	events := interview.NewEvents(store)
+
+	live, err := store.Get(ctx, session.ID, "practice", agentCandidate, "")
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+	connecting, err := store.Transition(ctx, live, interview.StateConnecting, interview.Effects{},
+		interview.Actor{ID: agentCandidate, Type: "user"})
+	if err != nil {
+		t.Fatalf("to connecting: %v", err)
+	}
+	if _, err := events.BeginAttempt(ctx, connecting); err != nil {
+		t.Fatalf("epoch: %v", err)
+	}
+
+	// One answer, recognized in three pieces with a thinking pause inside
+	// it: 800ms, which is under the two-second tolerance.
+	pieces := []struct {
+		text       string
+		start, end int
+	}{
+		{"I led the booking rebuild", 3000, 5000},
+		{"and we split the read path", 5800, 7600},
+		{"from the write path", 8200, 9600},
+	}
+	for _, piece := range pieces {
+		payload := fmt.Sprintf(
+			`{"speaker":"candidate","text":%q,"start_ms":%d,"end_ms":%d,"confidence":0.94,
+			  "words":[{"w":"x","start_ms":%d,"end_ms":%d,"confidence":0.94}]}`,
+			piece.text, piece.start, piece.end, piece.start, piece.start+100)
+		if _, err := events.IngestAsService(ctx, session.ID, "practice", agentCandidate, "",
+			[]interview.ControlEvent{{
+				EventID: id.New().String(), Type: "transcript.segment.final",
+				Payload: json.RawMessage(payload), OccurredAt: time.Now(),
+			}}); err != nil {
+			t.Fatalf("seeding %q: %v", piece.text, err)
+		}
+	}
+
+	registry := content.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: events, registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+	}
+	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+
+	turn, ok := document["last_candidate_turn"].(map[string]any)
+	if !ok {
+		t.Fatalf("no assembled turn in the projection: %v", document["last_candidate_turn"])
+	}
+	want := "I led the booking rebuild and we split the read path from the write path"
+	if turn["text"] != want {
+		t.Fatalf("assembled %q, want the whole answer", turn["text"])
+	}
+	ids, ok := turn["segment_ids"].([]any)
+	if !ok || len(ids) != 3 {
+		t.Fatalf("segment ids = %v; the turn must point at every final it was built from", turn["segment_ids"])
+	}
+
+	// And the pacing the agent waits by is the platform's number rather than
+	// one compiled into the agent.
+	pacing, ok := document["pacing"].(map[string]any)
+	if !ok || pacing["version"] != interview.PacingPolicyVersion {
+		t.Fatalf("pacing = %v", document["pacing"])
 	}
 }

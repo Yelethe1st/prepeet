@@ -101,6 +101,40 @@ type ControllerContext struct {
 	// Warnings are conditions relevant to the next action, such as an
 	// interruption the candidate should not be blamed for.
 	Warnings []string `json:"warnings,omitempty"`
+
+	// LastCandidateTurn is the answer the model should reason about,
+	// assembled from every recognition final that made it up.
+	//
+	// The agent used to see one final and treat it as a completed answer,
+	// which is what let the interviewer reply to half a sentence. Assembly
+	// lives here rather than in the agent so there is one algorithm over the
+	// durable events, and a resumed session assembles the same answer a
+	// replay does.
+	LastCandidateTurn *TurnBrief `json:"last_candidate_turn,omitempty"`
+
+	// Pacing is the policy the agent waits by, so the silence that ends an
+	// answer is the platform's number and not one compiled into the agent.
+	Pacing PacingPolicy `json:"pacing"`
+}
+
+// TurnBrief is one assembled candidate answer as the model sees it.
+type TurnBrief struct {
+	Text       string   `json:"text"`
+	SegmentIDs []string `json:"segment_ids"`
+	StartMS    int64    `json:"start_ms"`
+	EndMS      int64    `json:"end_ms"`
+	// CompletionKind says why the answer ended, which changes what a good
+	// next question is: somebody cut off by a length bound has more to say,
+	// and somebody who pressed "done" does not.
+	CompletionKind CompletionKind `json:"completion_kind"`
+	// Interrupted and Truncated are things that happened to the interview.
+	// The model is told so it can be gracious about it, never so it can
+	// hold it against the candidate.
+	Interrupted bool `json:"interrupted,omitempty"`
+	Truncated   bool `json:"truncated,omitempty"`
+	// LowConfidenceSegments are flagged rather than dropped, so a
+	// clarification is available where the recognition was doubtful.
+	LowConfidenceSegments []string `json:"low_confidence_segments,omitempty"`
 }
 
 // ProjectionInputs is everything the projection is built from.
@@ -111,6 +145,10 @@ type ProjectionInputs struct {
 	Coverage        *Coverage
 	Timing          TimingPolicy
 	RecentQuestions []string
+	// Turns are the candidate's assembled answers, newest last. The last one
+	// is what the model reasons about.
+	Turns  []CandidateTurn
+	Pacing PacingPolicy
 }
 
 // Project builds the model's context from authoritative state.
@@ -164,6 +202,19 @@ func Project(inputs ProjectionInputs) ControllerContext {
 	}
 	context.AllowedActions = allowedActions(inputs.State.Phase, standing,
 		context.QuestionsRemainingInStage)
+
+	context.Pacing = inputs.Pacing
+	if len(inputs.Turns) > 0 {
+		last := inputs.Turns[len(inputs.Turns)-1]
+		context.LastCandidateTurn = &TurnBrief{
+			Text: last.Text, SegmentIDs: last.SegmentIDs,
+			StartMS: last.StartMS, EndMS: last.EndMS,
+			CompletionKind:        last.CompletionKind,
+			Interrupted:           last.InputQuality.Interrupted,
+			Truncated:             last.InputQuality.Truncated,
+			LowConfidenceSegments: last.InputQuality.LowConfidenceSegments,
+		}
+	}
 
 	if inputs.State.InterruptionCount > 0 {
 		context.Warnings = append(context.Warnings,

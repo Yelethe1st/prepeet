@@ -44,7 +44,14 @@ const (
 // calibration, nothing to evaluate against or any basis for comparing what it
 // finds. Discovering any of those at the candidate's first invitation is too
 // late, which is why this is checked at open rather than at issue.
-var requiredArtifacts = []string{"rubric", "calibration", "persona", "plan"}
+//
+// The catalogue joined them for ICT-02. A campaign's sessions are briefed with
+// a role title and a persona read out of it, and reading the current one meant
+// that editing a role mid-campaign briefed later candidates differently while
+// every session's bundle asserted identical configuration. Equivalent
+// opportunity within a campaign is only checkable if what was offered is
+// frozen, so the catalogue is frozen with everything else.
+var requiredArtifacts = []string{"rubric", "calibration", "persona", "plan", "catalogue"}
 
 // Errors a caller is expected to distinguish. Each maps to a different thing
 // the recruiter has to do next, which is the test of whether a distinct error

@@ -460,6 +460,15 @@ type RoomGrantView struct {
 // ErrSessionMissing covers absence and somebody else's session alike.
 var ErrSessionMissing = errors.New("api: no such session")
 
+// ErrBriefUnpinned says the session's bundle names no catalogue, so the
+// persona and role it was composed against cannot be recovered.
+//
+// It exists so this case is loud. Bundles composed before ICT-02 pinned the
+// plan but not the catalogue, and the only alternative to refusing is to
+// read whatever is published now, which is precisely the drift the pin was
+// added to prevent, done silently.
+var ErrBriefUnpinned = errors.New("api: the session's bundle pins no catalogue")
+
 // InterviewSelection is the wizard's validated choice set.
 type InterviewSelection struct {
 	Discipline string

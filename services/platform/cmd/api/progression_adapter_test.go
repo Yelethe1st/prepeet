@@ -26,6 +26,10 @@ func (s stubCatalogueSource) ResolveBody(_ context.Context, _, _ string) (json.R
 	return s.body, "sha256:stub", nil
 }
 
+func (s stubCatalogueSource) BodyByDigest(_ context.Context, _, _ string) (json.RawMessage, error) {
+	return s.body, nil
+}
+
 func targetingCatalogue() *catalog.Service {
 	return catalog.NewService(stubCatalogueSource{body: json.RawMessage(`{
 		"disciplines": [{"id": "software-engineering", "name": "Software engineering"}],

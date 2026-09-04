@@ -21,11 +21,13 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/database"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/grpcdial"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
 
 var (
@@ -64,6 +66,17 @@ var rubricBody = json.RawMessage(`{"sufficiency":{"min_supporting":2},"bands":[`
 	`{"id":"developing","min_ratio":0.0},{"id":"solid","min_ratio":0.55},{"id":"strong","min_ratio":0.8}],` +
 	`"confidence":{"high":{"min_supporting":4,"max_contradictory":0},` +
 	`"medium":{"min_supporting":2,"max_contradictory":1}}}`)
+
+// catalogueBody is the catalogue composition pins (ICT-02), so the brief
+// can read the persona and role this session was composed against rather
+// than whatever the registry serves later.
+var catalogueBody = json.RawMessage(`{` +
+	`"disciplines":[{"id":"software-engineering","name":"Software engineering"}],` +
+	`"shapes":[{"id":"shape_technical","name":"Technical deep-dive","description":"Verbal reasoning.","minutes":[25,40]}],` +
+	`"personas":[{"id":"per_ama","name":"Ama","style":"Warm and structured","voice":"Mid-tone",` +
+	`"description":"Opens with context.","best_for":"First sessions","shapes":[]}],` +
+	`"roles":[{"id":"rl_swe","discipline":"software-engineering","title":"Senior Backend Engineer",` +
+	`"organisation":"Product company","competencies":["Systems design"],"shapes":["shape_technical"]}]}`)
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
@@ -183,6 +196,29 @@ func TestMain(m *testing.M) {
 	}
 	if _, err := registry.Publish(ctx, step, e2eReviewer); err != nil {
 		fmt.Fprintf(os.Stderr, "publishing the policy: %v\n", err)
+		os.Exit(1)
+	}
+
+	// And the catalogue (ICT-02), pinned so the persona and role the
+	// interviewer is briefed with are the ones the session was composed
+	// against rather than whatever is published when the agent asks.
+	catalogueDraft, err := registry.CreateDraft(ctx, content.Draft{
+		Type: "catalogue", Reference: catalog.Reference, Version: "1.0.0",
+		SchemaVersion: "1.0", Body: catalogueBody, CreatedBy: e2eAuthor,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "drafting the catalogue: %v\n", err)
+		os.Exit(1)
+	}
+	step = catalogueDraft
+	for _, to := range []content.Status{content.StatusValidating, content.StatusApproved} {
+		if step, err = registry.Transition(ctx, step, to); err != nil {
+			fmt.Fprintf(os.Stderr, "walking the catalogue to %s: %v\n", to, err)
+			os.Exit(1)
+		}
+	}
+	if _, err := registry.Publish(ctx, step, e2eReviewer); err != nil {
+		fmt.Fprintf(os.Stderr, "publishing the catalogue: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -316,8 +352,9 @@ func TestGoComposesThroughPython(t *testing.T) {
 	if err := json.Unmarshal(result.BundleBody, &bundle); err != nil {
 		t.Fatalf("the bundle body is not the document the contract promises: %v", err)
 	}
-	if len(bundle.PinnedInputs) != 3 {
-		t.Fatalf("the bundle records %d pins, want the plan, the rubric and the policy", len(bundle.PinnedInputs))
+	if len(bundle.PinnedInputs) != 4 {
+		t.Fatalf("the bundle records %d pins, want the plan, the rubric, the catalogue and the policy",
+			len(bundle.PinnedInputs))
 	}
 	// Found by type, not by position: the bundle sorts its pins so the
 	// same inputs in any order are the same bundle, and an assertion on
@@ -332,7 +369,7 @@ func TestGoComposesThroughPython(t *testing.T) {
 	for _, pinned := range bundle.PinnedInputs {
 		byType[pinned.ArtifactType] = pinned
 	}
-	for _, expected := range []string{"plan", "rubric", "model_policy"} {
+	for _, expected := range []string{"plan", "rubric", "catalogue", "model_policy"} {
 		if _, present := byType[expected]; !present {
 			t.Fatalf("the bundle pins no %s: %+v", expected, bundle.PinnedInputs)
 		}
@@ -422,5 +459,48 @@ func TestAnUnknownBlueprintIsRefusedBeforeTheWire(t *testing.T) {
 	}
 	if failure.Retryable {
 		t.Error("ARTIFACT_NOT_FOUND arrived retryable; the descriptor says otherwise")
+	}
+}
+
+// ICT-02: what a practice session pins, and specifically that the catalogue
+// is among it.
+//
+// The brief reads persona and role out of the catalogue. While only the plan
+// was pinned, editing a role during a campaign briefed later candidates
+// differently and every bundle went on asserting identical configuration, so
+// nothing in the record could say it had happened. Pinning is what makes the
+// brief answerable from the session alone.
+func TestPracticeCompositionPinsTheCatalogue(t *testing.T) {
+	ctx := context.Background()
+	composer := &grpcComposer{registry: registry}
+
+	pins, err := composer.resolvePins(ctx, interview.ComposeRequest{
+		SessionID: id.New().String(), Mode: "practice",
+		CandidateID: id.New().String(), BlueprintID: "bp_backend_v1",
+	})
+	if err != nil {
+		t.Fatalf("resolvePins: %v", err)
+	}
+
+	published, err := registry.Resolve(ctx, catalog.Reference, "")
+	if err != nil {
+		t.Fatalf("resolving the catalogue: %v", err)
+	}
+	var found bool
+	for _, pin := range pins {
+		if pin.ArtifactType != "catalogue" {
+			continue
+		}
+		found = true
+		// By digest, not by reference: the reference is what moves.
+		if pin.Digest != published.Digest {
+			t.Fatalf("the catalogue pinned at %s, want the published %s", pin.Digest, published.Digest)
+		}
+		if len(pin.Body) == 0 {
+			t.Fatal("the catalogue was pinned with no body, so nothing can read it back")
+		}
+	}
+	if !found {
+		t.Fatal("practice composition pinned no catalogue; the brief would read the current one")
 	}
 }

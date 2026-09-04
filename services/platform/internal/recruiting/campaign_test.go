@@ -58,6 +58,7 @@ func publishedSet() map[string]recruiting.Artifact {
 		"calibration/backend": {Reference: "calibration/backend", Type: "calibration", Digest: digest('b'), Version: "1.2.0"},
 		"persona/neutral":     {Reference: "persona/neutral", Type: "persona", Digest: digest('c'), Version: "1.0.0"},
 		"plan/standard-45":    {Reference: "plan/standard-45", Type: "plan", Digest: digest('d'), Version: "2.0.0"},
+		"catalog":             {Reference: "catalog", Type: "catalogue", Digest: digest('e'), Version: "1.0.0"},
 	}
 }
 
@@ -98,6 +99,7 @@ func fullPins() []recruiting.PinRequest {
 		{Type: "calibration", Reference: "calibration/backend"},
 		{Type: "persona", Reference: "persona/neutral"},
 		{Type: "plan", Reference: "plan/standard-45"},
+		{Type: "catalogue", Reference: "catalog"},
 	}
 }
 
@@ -136,12 +138,41 @@ func TestOpeningRefusesAMissingArtifactKind(t *testing.T) {
 		{Type: "rubric", Reference: "rubric/backend-v3"},
 		{Type: "calibration", Reference: "calibration/backend"},
 		{Type: "plan", Reference: "plan/standard-45"},
+		{Type: "catalogue", Reference: "catalog"},
 	}
 
 	_, err := service.ResolveOpening(context.Background(), draft(), incomplete)
 
 	if !errors.Is(err, recruiting.ErrIncompleteConfiguration) {
 		t.Fatalf("a campaign with no persona was opened: %v", err)
+	}
+}
+
+// ICT-02: a campaign that froze no catalogue cannot open.
+//
+// Its sessions are briefed with a role title and a persona read out of the
+// catalogue. Leaving it unpinned means editing a role mid-campaign brief
+// later candidates differently, while every session's bundle goes on
+// asserting identical configuration, so the record cannot even say it
+// happened. Equivalent opportunity within a campaign is checkable only if
+// what was offered is frozen with everything else.
+func TestOpeningRefusesACampaignThatFrozeNoCatalogue(t *testing.T) {
+	t.Parallel()
+
+	service := newService(
+		stubArtifacts{published: publishedSet()},
+		stubDeterminations{byJurisdiction: map[string]recruiting.Determination{"GB": gbDetermination()}},
+	)
+
+	_, err := service.ResolveOpening(context.Background(), draft(), []recruiting.PinRequest{
+		{Type: "rubric", Reference: "rubric/backend-v3"},
+		{Type: "calibration", Reference: "calibration/backend"},
+		{Type: "persona", Reference: "persona/neutral"},
+		{Type: "plan", Reference: "plan/standard-45"},
+	})
+
+	if !errors.Is(err, recruiting.ErrIncompleteConfiguration) {
+		t.Fatalf("a campaign with no catalogue was opened: %v", err)
 	}
 }
 

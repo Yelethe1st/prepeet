@@ -54,11 +54,13 @@ candidates differently while every session's bundle asserts identical configurat
 on one campaign interviewed to different briefs under one pinned record.
 
 **Done when**
-- [ ] Persona and role reach the brief by digest from the session's own bundle, not by lookup.
-- [ ] Changing the catalogue after a session composes cannot change that session's brief, proven
-      by changing it.
-- [ ] A session whose bundle predates the pinning resolves honestly or refuses, never silently
-      reading current content.
+- [x] Composition pins the catalogue beside the plan and the rubric, and the brief reads persona
+      and role out of it by that digest. A campaign freezes its own catalogue at open, so
+      `requiredArtifacts` now names it and a campaign without one cannot open.
+- [x] Changing the catalogue after a session composes cannot change that session's brief, proven
+      by publishing a second version that retitles the role and re-briefing, in both modes.
+- [x] A bundle that pins no catalogue refuses with `ErrBriefUnpinned` rather than falling back to
+      the current one, which would be the same drift done silently.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

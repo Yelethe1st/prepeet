@@ -11,6 +11,7 @@ import (
 
 	"github.com/Yelethe1st/prepeet/packages/generated/go/prepeetrpc/intelligencev1"
 	"github.com/Yelethe1st/prepeet/packages/generated/go/prepeetrpc/rpcv1"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
@@ -125,6 +126,32 @@ func (c *grpcComposer) resolvePins(ctx context.Context, request interview.Compos
 		SchemaVersion: rubric.SchemaVersion,
 		Digest:        rubric.Digest,
 		Body:          rubric.Body,
+	})
+
+	// ICT-02: the catalogue is pinned as well, so the persona and the role
+	// the interviewer is briefed with are the ones this session was composed
+	// against. The brief used to look both up in whatever was published when
+	// the agent asked, which meant editing a role while a campaign was open
+	// briefed later candidates differently while every bundle asserted
+	// identical configuration.
+	catalogue, err := c.registry.Resolve(ctx, catalog.Reference, request.TenantID)
+	if err != nil {
+		if errors.Is(err, content.ErrNotFound) {
+			return nil, &interview.ComposeFailure{
+				Code:      "FAILURE_CODE_ARTIFACT_NOT_FOUND",
+				Retryable: retryableCodes[rpcv1.FailureCode_FAILURE_CODE_ARTIFACT_NOT_FOUND],
+				Message:   "the registry resolves no catalogue; publish content first",
+			}
+		}
+		return nil, fmt.Errorf("resolving the catalogue: %w", err)
+	}
+	pins = append(pins, &intelligencev1.PinnedArtifact{
+		ArtifactType:  catalogue.Type,
+		Reference:     catalogue.Reference,
+		Version:       catalogue.Version,
+		SchemaVersion: catalogue.SchemaVersion,
+		Digest:        catalogue.Digest,
+		Body:          catalogue.Body,
 	})
 
 	// EVL-07: the model policy is pinned too, so what a session was

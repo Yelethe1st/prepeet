@@ -1,9 +1,11 @@
 package catalog_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
@@ -24,12 +26,94 @@ type fakeSource struct {
 	err    error
 	reads  int
 	tenant string
+
+	// byDigest is what the registry holds under each digest, which is what
+	// a session's pinned read asks for.
+	byDigest map[string]json.RawMessage
 }
 
 func (f *fakeSource) ResolveBody(_ context.Context, _, tenantID string) (json.RawMessage, string, error) {
 	f.reads++
 	f.tenant = tenantID
 	return f.body, f.digest, f.err
+}
+
+func (f *fakeSource) BodyByDigest(_ context.Context, digest, tenantID string) (json.RawMessage, error) {
+	f.reads++
+	f.tenant = tenantID
+	if f.err != nil {
+		return nil, f.err
+	}
+	found, ok := f.byDigest[digest]
+	if !ok {
+		return nil, errors.New("no artifact at that digest")
+	}
+	return found, nil
+}
+
+// ICT-02: a session reads the catalogue it was composed against.
+//
+// Catalogue answers what is published now, which is right for the wizard
+// and wrong for a session already in flight: a role edited mid-campaign
+// would brief later candidates differently while every session's bundle
+// asserted identical configuration. ByDigest is the session's read.
+func TestAPinnedCatalogueIsTheOneComposedAgainst(t *testing.T) {
+	ctx := context.Background()
+	edited := json.RawMessage(strings.Replace(body, "Senior Backend Engineer", "Staff Engineer", 1))
+	if bytes.Equal(edited, json.RawMessage(body)) {
+		t.Fatal("the fixture no longer contains the title this test edits")
+	}
+	source := &fakeSource{
+		body: edited, digest: "sha256:current",
+		byDigest: map[string]json.RawMessage{
+			"sha256:composed": json.RawMessage(body),
+			"sha256:current":  edited,
+		},
+	}
+	service := catalog.NewService(source)
+
+	pinned, err := service.ByDigest(ctx, "sha256:composed", "tn_1")
+	if err != nil {
+		t.Fatalf("reading the pinned catalogue: %v", err)
+	}
+	current, err := service.Catalogue(ctx, "tn_1")
+	if err != nil {
+		t.Fatalf("reading the current catalogue: %v", err)
+	}
+
+	// The point of the whole ticket: the two disagree, and the session's
+	// read is the one it was composed against.
+	if titleOf(t, pinned, "rl_swe") == titleOf(t, current, "rl_swe") {
+		t.Fatal("the fixture did not actually change the role, so this proves nothing")
+	}
+	if got := titleOf(t, pinned, "rl_swe"); got != "Senior Backend Engineer" {
+		t.Fatalf("the pinned catalogue reads %q, want the composed title", got)
+	}
+}
+
+func TestAPinnedCatalogueTheRegistryNoLongerHoldsIsSurfaced(t *testing.T) {
+	// Never a silent fall back to the current catalogue: a session whose
+	// pin cannot be resolved has to say so, because answering with today's
+	// content is exactly the drift the pin exists to prevent.
+	service := catalog.NewService(&fakeSource{
+		body: json.RawMessage(body), digest: "sha256:current",
+		byDigest: map[string]json.RawMessage{"sha256:current": json.RawMessage(body)},
+	})
+	if _, err := service.ByDigest(context.Background(), "sha256:gone", "tn_1"); err == nil {
+		t.Fatal("an unresolvable pin was answered rather than surfaced")
+	}
+}
+
+// titleOf reads one role's title, failing the test when the role is absent.
+func titleOf(t *testing.T, catalogue catalog.Catalogue, roleID string) string {
+	t.Helper()
+	for _, role := range catalogue.Roles {
+		if role.ID == roleID {
+			return role.Title
+		}
+	}
+	t.Fatalf("the catalogue has no role %q", roleID)
+	return ""
 }
 
 func TestTheCatalogueIsParsedOncePerDigest(t *testing.T) {

@@ -176,6 +176,17 @@ func (s registrySource) ResolveBody(ctx context.Context, reference, tenantID str
 	return artifact.Body, artifact.Digest, nil
 }
 
+// BodyByDigest answers exactly what the registry holds at one digest, which
+// is how a session in flight reads the catalogue it was composed against
+// rather than the one published since.
+func (s registrySource) BodyByDigest(ctx context.Context, digest, tenantID string) (json.RawMessage, error) {
+	artifact, err := s.registry.GetByDigest(ctx, digest, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return artifact.Body, nil
+}
+
 // mediaProber reads artifacts back for reconciliation: the sealing path
 // trusts what the bucket holds, never what any recorder claimed.
 type mediaProber struct {

@@ -946,10 +946,18 @@ func redoOfView(config json.RawMessage) *api.RedoOfView {
 	return &api.RedoOfView{SessionID: parsed.RedoOf.SessionID, Sequence: parsed.RedoOf.Sequence, Question: parsed.RedoOf.Question}
 }
 
-// Brief assembles the interviewer's brief from the session's own pins:
-// persona and role from the catalogue by the ids the config recorded, and
-// the plan body by the digest the bundle pinned, so the agent runs exactly
-// what was composed even after the registry moves on.
+// Brief assembles the interviewer's brief entirely from the session's own
+// pins: the plan body, and the persona and role, each resolved by the digest
+// the bundle froze, so the agent runs exactly what was composed however far
+// the registry has moved on since.
+//
+// Persona and role used to be looked up in the catalogue's current head while
+// the plan beside them was pinned. Editing a role while a campaign was open
+// therefore briefed later candidates differently, and every session's bundle
+// asserted the same configuration throughout: candidates on one campaign
+// interviewed to different briefs under one pinned record, with nothing in
+// the record able to say so. ICT-02 closed that by pinning the catalogue at
+// composition and reading it here by digest.
 //
 // The session is resolved from the candidate alone, and everything scoped
 // afterwards uses the mode and tenant it carries. The agent observes a room
@@ -972,22 +980,6 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 		return api.BriefView{}, fmt.Errorf("decoding the session config: %w", err)
 	}
 
-	catalogue, err := a.catalogue.Catalogue(ctx, session.TenantID)
-	if err != nil {
-		return api.BriefView{}, err
-	}
-	brief := api.BriefView{SessionID: session.ID, Minutes: config.Minutes, RedoOf: redoOfView(session.Config)}
-	for _, persona := range catalogue.Personas {
-		if persona.ID == config.Persona {
-			brief.PersonaName, brief.PersonaStyle, brief.PersonaAbout = persona.Name, persona.Style, persona.Description
-		}
-	}
-	for _, role := range catalogue.Roles {
-		if role.ID == config.Role {
-			brief.RoleTitle, brief.Competencies = role.Title, role.Competencies
-		}
-	}
-
 	bundle, err := a.sessions.Bundle(ctx, session.ID, session.Mode, candidateID, session.TenantID)
 	if err != nil {
 		return api.BriefView{}, err
@@ -1001,15 +993,41 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 	if err := json.Unmarshal(bundle, &pinned); err != nil {
 		return api.BriefView{}, fmt.Errorf("decoding the bundle: %w", err)
 	}
+
+	brief := api.BriefView{SessionID: session.ID, Minutes: config.Minutes, RedoOf: redoOfView(session.Config)}
+	var catalogueDigest string
 	for _, pin := range pinned.PinnedInputs {
-		if pin.ArtifactType != "plan" {
-			continue
+		switch pin.ArtifactType {
+		case "plan":
+			plan, err := a.registry.GetByDigest(ctx, pin.Digest, session.TenantID)
+			if err != nil {
+				return api.BriefView{}, fmt.Errorf("resolving the pinned plan: %w", err)
+			}
+			brief.Plan = plan.Body
+		case "catalogue":
+			catalogueDigest = pin.Digest
 		}
-		plan, err := a.registry.GetByDigest(ctx, pin.Digest, session.TenantID)
-		if err != nil {
-			return api.BriefView{}, fmt.Errorf("resolving the pinned plan: %w", err)
+	}
+
+	// A bundle composed before ICT-02 pins no catalogue. Falling back to the
+	// current one would be the exact drift this closed, and would do it
+	// silently, so an unpinnable brief refuses instead.
+	if catalogueDigest == "" {
+		return api.BriefView{}, api.ErrBriefUnpinned
+	}
+	catalogue, err := a.catalogue.ByDigest(ctx, catalogueDigest, session.TenantID)
+	if err != nil {
+		return api.BriefView{}, err
+	}
+	for _, persona := range catalogue.Personas {
+		if persona.ID == config.Persona {
+			brief.PersonaName, brief.PersonaStyle, brief.PersonaAbout = persona.Name, persona.Style, persona.Description
 		}
-		brief.Plan = plan.Body
+	}
+	for _, role := range catalogue.Roles {
+		if role.ID == config.Role {
+			brief.RoleTitle, brief.Competencies = role.Title, role.Competencies
+		}
 	}
 	return brief, nil
 }

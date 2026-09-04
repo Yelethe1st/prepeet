@@ -3208,6 +3208,25 @@ export interface components {
                     item_id: string;
                     dimensions?: string[];
                 }[];
+                /**
+                 * @description What the model observed in the candidate's answer: which
+                 *     dimensions their words actually spoke to. Separate from
+                 *     coverage_targets, which is what this proposal intends to ask
+                 *     about. Collapsing the two would let an intention record
+                 *     itself as an observation, so asking about a topic would mark
+                 *     it covered.
+                 *
+                 *     Every citation must be a segment the candidate authored. A
+                 *     claim grounded in the interviewer's own question would record
+                 *     a dimension as covered because it was asked about.
+                 */
+                coverage_updates?: {
+                    coverage_item_id: string;
+                    dimension: string;
+                    /** @enum {string} */
+                    status: "addressed" | "unclear" | "not_addressed";
+                    evidence_segment_ids?: string[];
+                }[];
                 requested_wait_ms?: number;
                 model_provenance: {
                     route: string;

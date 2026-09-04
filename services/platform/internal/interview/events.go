@@ -50,6 +50,12 @@ var durableEventTypes = map[string]bool{
 	// session expired later as though the candidate had walked away; that
 	// condition is only visible if the ask is durable on its own.
 	"interviewer.end_requested": true,
+	// The coverage ledger as durable facts (ICT-12). Folded rather than
+	// stored in a table of its own: runtime state is a fold over accepted
+	// events, and a second place to hold coverage is a second thing to
+	// disagree with the transcript it was derived from.
+	"runtime.coverage.updated": true,
+	"runtime.stage.changed":    true,
 }
 
 // Ephemeral types: acknowledged, never stored, sequence-less.

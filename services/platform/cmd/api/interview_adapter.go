@@ -1113,7 +1113,15 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		proposal.CoverageTargets = append(proposal.CoverageTargets,
 			interview.CoverageTarget{ItemID: target.ItemID, Dimensions: target.Dimensions})
 	}
+	for _, update := range in.CoverageUpdates {
+		proposal.CoverageUpdates = append(proposal.CoverageUpdates, interview.CoverageUpdate{
+			ItemID: update.ItemID, Dimension: update.Dimension,
+			Status:             interview.ExplorationStatus(update.Status),
+			EvidenceSegmentIDs: update.EvidenceSegmentIDs,
+		})
+	}
 
+	ledger := coverageFrom(plan, events)
 	outcome := interview.Validation{
 		Inputs: runtime, State: state, Mode: session.Mode, Timing: timing,
 		RecentQuestions: questionsAsked(events),
@@ -1142,6 +1150,14 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	}
 	if err != nil {
 		return api.ProposalOutcomeView{}, err
+	}
+
+	// What this proposal changed about the ledger, written after the
+	// directive because coverage describes an interview that is happening: an
+	// opportunity recorded for a question that was never authorized would say
+	// the candidate had a chance they did not get.
+	if facts := coverageFacts(outcome.Normalized, ledger, candidateSegmentIDs(events)); len(facts) > 0 {
+		a.recordCoverage(ctx, session, facts)
 	}
 
 	// The snapshot is written here rather than on a timer, because an
@@ -1264,7 +1280,7 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 	pacing := pacingFor(session)
 	context := interview.Project(interview.ProjectionInputs{
 		Runtime: runtime, State: state, Mode: session.Mode,
-		Coverage: interview.NewCoverage(plan), Timing: timing,
+		Coverage: coverageFrom(plan, events), Timing: timing,
 		RecentQuestions: questionsAsked(events),
 		Turns:           interview.AssembleTurns(speechSignals(events, pacing), pacing),
 		Pacing:          pacing,
@@ -1359,6 +1375,120 @@ func (a interviewAdapter) roleCompetencies(ctx context.Context, session intervie
 		return ids, nil
 	}
 	return nil, fmt.Errorf("the pinned catalogue has no role %q", config.Role)
+}
+
+// recordCoverage lands the ledger's changes in the timeline.
+//
+// Not fatal. A directive has already been authorized and the candidate is
+// waiting; losing a coverage fact costs the reviewer a line of provenance,
+// and refusing the utterance costs them the interview. The imbalance is not
+// close, and the fact can be re-derived from the transcript afterwards.
+func (a interviewAdapter) recordCoverage(ctx context.Context, session interview.Session, facts []interview.CoverageEvent) {
+	batch := make([]interview.ControlEvent, 0, len(facts))
+	for _, fact := range facts {
+		payload, err := json.Marshal(fact)
+		if err != nil {
+			continue
+		}
+		batch = append(batch, interview.ControlEvent{
+			EventID: id.New().String(), Type: "runtime.coverage.updated",
+			Payload: payload, OccurredAt: time.Now().UTC(),
+		})
+	}
+	if len(batch) == 0 {
+		return
+	}
+	_, _ = a.events.IngestAsService(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID, batch)
+}
+
+// coverageFrom folds the ledger out of the accepted events.
+//
+// Folded rather than stored in a table of its own, for the reason the runtime
+// state is: a second place to hold coverage is a second thing that can
+// disagree with the transcript it was derived from, and the transcript is what
+// a reviewer would be shown.
+//
+// A fact the ledger cannot take is logged past rather than fatal. It was
+// validated when it was accepted, so a refusal here means the fold and the
+// timeline disagree, which is a bug in the fold and not a reason to fail an
+// interview somebody is sitting in.
+func coverageFrom(plan interview.Plan, events []interview.ControlEvent) *interview.Coverage {
+	ledger := interview.NewCoverage(plan)
+	for _, event := range events {
+		if event.Type != "runtime.coverage.updated" {
+			continue
+		}
+		var fact interview.CoverageEvent
+		if err := json.Unmarshal(event.Payload, &fact); err != nil {
+			continue
+		}
+		_ = ledger.Apply(fact)
+	}
+	return ledger
+}
+
+// coverageFacts is what an accepted proposal changed about the ledger.
+//
+// A proposal's targets are an intention to ask, and become an offered
+// opportunity. Its updates are observations about what the candidate already
+// said, and become explorations. Keeping them separate is what stops asking
+// about a topic from recording it as covered.
+func coverageFacts(proposal interview.ActionProposal, ledger *interview.Coverage,
+	candidateSegments map[string]bool,
+) []interview.CoverageEvent {
+	var facts []interview.CoverageEvent
+
+	// Observations first: they describe the answer that has already been
+	// given, and the ledger requires a response before an exploration.
+	for _, update := range proposal.CoverageUpdates {
+		if err := ledger.Explored(update, candidateSegments); err != nil {
+			// Refused without pretending the dimension was explored, which
+			// is the whole point of validating a claim about somebody's
+			// answer rather than recording it.
+			continue
+		}
+		facts = append(facts, interview.CoverageEvent{
+			ItemID: update.ItemID, Kind: "explored",
+			Dimension: update.Dimension, Status: update.Status,
+		})
+	}
+
+	for _, target := range proposal.CoverageTargets {
+		if err := ledger.Offered(target.ItemID, proposal.BasedOnCursor); err != nil {
+			// Already offered, which is ordinary: a follow-up is a second
+			// question about an item whose opportunity was given once.
+			continue
+		}
+		facts = append(facts, interview.CoverageEvent{
+			ItemID: target.ItemID, Kind: "offered", Cursor: proposal.BasedOnCursor,
+		})
+	}
+	return facts
+}
+
+// candidateSegmentIDs is the set of segments the candidate authored.
+//
+// An exploration claim must cite one of these. A claim grounded in the
+// interviewer's own question would record a dimension as covered because it
+// was asked about, which is the model marking its own homework.
+func candidateSegmentIDs(events []interview.ControlEvent) map[string]bool {
+	authored := map[string]bool{}
+	for _, event := range events {
+		if event.Type != "transcript.segment.final" && event.Type != "transcript.segment.corrected" {
+			continue
+		}
+		var segment struct {
+			Speaker string `json:"speaker"`
+		}
+		if err := json.Unmarshal(event.Payload, &segment); err != nil {
+			continue
+		}
+		if segment.Speaker == "candidate" {
+			authored[event.EventID] = true
+		}
+	}
+	return authored
 }
 
 // speechSignals turns durable events into the assembler's inputs.

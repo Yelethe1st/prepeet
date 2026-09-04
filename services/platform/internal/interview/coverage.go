@@ -141,6 +141,50 @@ type CoverageUpdate struct {
 	EvidenceSegmentIDs []string `json:"evidence_segment_ids"`
 }
 
+// CoverageEvent is one durable coverage fact, as it lands in the timeline.
+//
+// The kinds mirror the ledger's own transitions so a fold can replay them
+// without interpretation. Anything the fold has to interpret is somewhere the
+// record and the replay can disagree.
+type CoverageEvent struct {
+	ItemID string `json:"item_id"`
+	// Kind is offered, responded, explored or unreached.
+	Kind      string            `json:"kind"`
+	Dimension string            `json:"dimension,omitempty"`
+	Status    ExplorationStatus `json:"status,omitempty"`
+	Reason    UnreachedReason   `json:"reason,omitempty"`
+	Cursor    int               `json:"cursor,omitempty"`
+}
+
+// Apply folds one durable coverage fact into the ledger.
+//
+// Errors are the caller's to log and not to act on: these events were already
+// validated when they were accepted, so a refusal here means the ledger and
+// the timeline disagree, and the timeline wins. Replaying a fact the ledger
+// cannot take is a bug in the fold rather than a reason to fail a live
+// interview.
+func (c *Coverage) Apply(event CoverageEvent) error {
+	switch event.Kind {
+	case "offered":
+		return c.Offered(event.ItemID, event.Cursor)
+	case "responded":
+		return c.Responded(event.ItemID, event.Cursor)
+	case "unreached":
+		return c.Unreached(event.ItemID, event.Reason)
+	case "explored":
+		entry, known := c.entries[event.ItemID]
+		if !known {
+			return fmt.Errorf("interview: the plan owes no coverage of %q", event.ItemID)
+		}
+		if entry.Explorations == nil {
+			entry.Explorations = map[string]ExplorationStatus{}
+		}
+		entry.Explorations[event.Dimension] = event.Status
+		return nil
+	}
+	return fmt.Errorf("interview: %q is not a coverage fact", event.Kind)
+}
+
 // Coverage is one session's ledger.
 type Coverage struct {
 	plan    Plan

@@ -353,3 +353,72 @@ func TestAnAcceptedDirectiveWritesTheSnapshotTheNextWorkerResumesFrom(t *testing
 		}
 	})
 }
+
+func TestCoverageAccumulatesAcrossTheConversation(t *testing.T) {
+	// The ledger was rebuilt empty on every request, so the model was always
+	// told nothing had been covered however long the interview ran. Folding
+	// it from durable events makes it accumulate, and makes it re-derivable
+	// from the transcript rather than a second record to disagree with it.
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+
+		if projected.Coverage[0].Status != interview.CoverageNotStarted {
+			t.Fatalf("the ledger did not start empty: %+v", projected.Coverage[0])
+		}
+
+		proposal := proposalFrom(projected, "What alternatives did you weigh?")
+		proposal.CoverageTargets = []api.CoverageTargetIn{
+			{ItemID: "systems-design", Dimensions: []string{"tradeoffs"}},
+		}
+		if _, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal); err != nil {
+			t.Fatalf("submitting: %v", err)
+		}
+
+		document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
+		if err != nil {
+			t.Fatalf("re-projecting: %v", err)
+		}
+		coverage, ok := document["coverage"].([]any)
+		if !ok || len(coverage) == 0 {
+			t.Fatalf("coverage = %v", document["coverage"])
+		}
+		item := coverage[0].(map[string]any)
+		if item["status"] != string(interview.CoverageOpportunityOffered) {
+			t.Fatalf("status = %v; the opportunity the interviewer gave was not recorded", item["status"])
+		}
+		// And the scheduler stops asking for what has now been offered.
+		if document["next_required"] != nil && document["next_required"] != "" {
+			t.Fatalf("next required = %v after the only item was offered", document["next_required"])
+		}
+	})
+}
+
+func TestAnExplorationClaimMustCiteTheCandidatesOwnWords(t *testing.T) {
+	// The model marking its own homework: a claim grounded in the
+	// interviewer's question would record a dimension as covered because it
+	// was asked about. Refused without pretending the dimension was
+	// explored, which is the failure a refusal exists to prevent.
+	ctx := context.Background()
+	session, projected := liveSession(t, "practice")
+	adapter := controllerAdapter()
+
+	proposal := proposalFrom(projected, "What happened as a result?")
+	proposal.CoverageUpdates = []api.CoverageUpdateIn{{
+		ItemID: "systems-design", Dimension: "tradeoffs", Status: "addressed",
+		EvidenceSegmentIDs: []string{"a-segment-nobody-authored"},
+	}}
+	if _, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal); err != nil {
+		t.Fatalf("submitting: %v", err)
+	}
+
+	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("re-projecting: %v", err)
+	}
+	item := document["coverage"].([]any)[0].(map[string]any)
+	if item["explored"] != nil {
+		t.Fatalf("an ungrounded claim was recorded as exploration: %v", item["explored"])
+	}
+}

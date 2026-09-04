@@ -497,6 +497,7 @@ type ProposalIn struct {
 	ReasonCode       string
 	SourceSegmentIDs []string
 	CoverageTargets  []CoverageTargetIn
+	CoverageUpdates  []CoverageUpdateIn
 	RequestedWaitMS  int
 
 	Route         string
@@ -511,6 +512,19 @@ type ProposalIn struct {
 type CoverageTargetIn struct {
 	ItemID     string
 	Dimensions []string
+}
+
+// CoverageUpdateIn is what the model observed in the candidate's answer.
+//
+// Kept apart from a target for the reason the ledger keeps offering and
+// reaching apart: one is what the interview did and the other is what the
+// candidate said, and collapsing them lets a question record itself as an
+// answer.
+type CoverageUpdateIn struct {
+	ItemID             string
+	Dimension          string
+	Status             string
+	EvidenceSegmentIDs []string
 }
 
 // ProposalOutcomeView is what validation decided, and the directive when it
@@ -1234,6 +1248,18 @@ func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetap
 	}
 	if body.ModelProvenance.PolicyVersion != nil {
 		proposal.PolicyVersion = *body.ModelProvenance.PolicyVersion
+	}
+	if body.CoverageUpdates != nil {
+		for _, update := range *body.CoverageUpdates {
+			into := CoverageUpdateIn{
+				ItemID: update.CoverageItemID, Dimension: update.Dimension,
+				Status: string(update.Status),
+			}
+			if update.EvidenceSegmentIds != nil {
+				into.EvidenceSegmentIDs = *update.EvidenceSegmentIds
+			}
+			proposal.CoverageUpdates = append(proposal.CoverageUpdates, into)
+		}
 	}
 	if body.CoverageTargets != nil {
 		for _, target := range *body.CoverageTargets {

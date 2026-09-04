@@ -137,9 +137,15 @@ type ActionProposal struct {
 	// SourceSegmentIDs ground a follow-up in what the candidate actually
 	// said, which is what separates a follow-up from a new question wearing
 	// the word "and".
-	SourceSegmentIDs []string        `json:"source_segment_ids"`
-	RequestedWaitMS  int             `json:"requested_wait_ms"`
-	Provenance       ModelProvenance `json:"model_provenance"`
+	SourceSegmentIDs []string `json:"source_segment_ids"`
+	// CoverageUpdates are what the model observed in the candidate's answer:
+	// which dimensions their words actually spoke to. Separate from
+	// CoverageTargets, which is what this proposal intends to ask about.
+	// Collapsing the two would let an intention record itself as an
+	// observation, so asking about a topic would mark it covered.
+	CoverageUpdates []CoverageUpdate `json:"coverage_updates,omitempty"`
+	RequestedWaitMS int              `json:"requested_wait_ms"`
+	Provenance      ModelProvenance  `json:"model_provenance"`
 }
 
 // ProposalResult is what validation decided.

@@ -27,6 +27,26 @@ const REQUIREMENT_WORDS: Record<string, string> = {
   not_assessable: "Not assessable in this interview",
 };
 
+/**
+ * What each coverage state means, in words about the interview.
+ *
+ * Never about the person. "Not reached" is the interview's gap; a reviewer
+ * reading a status without a sentence like this will supply their own, and
+ * the one they supply is usually about the candidate.
+ */
+function coverageStatusLabel(status: string): string {
+  switch (status) {
+    case "response_received":
+      return "came up, and the candidate spoke to it";
+    case "opportunity_offered":
+      return "was raised";
+    case "unreached":
+      return "was not reached";
+    default:
+      return "did not come up";
+  }
+}
+
 export function ReviewScreen({
   campaignId,
   sessionId,
@@ -104,6 +124,10 @@ export function ReviewScreen({
 
 function ReviewDocument({ review }: { review: ScreeningReview }) {
   const spansByID = new Map(review.evidence.map((span) => [span.id, span]));
+  // Absent for interviews that ran before the controller kept a ledger. The
+  // surface says so rather than inventing reasons for a session nobody
+  // recorded them for.
+  const coverageItems = review.coverage.items ?? [];
 
   return (
     <div className="space-y-6">
@@ -136,15 +160,42 @@ function ReviewDocument({ review }: { review: ScreeningReview }) {
 
       <section aria-labelledby="coverage-h">
         <h2 id="coverage-h" className="text-base font-semibold">
-          Coverage
+          What the interview covered
         </h2>
         <p className="mt-1 text-sm text-fg-2">
-          The conversation reached {review.coverage.covered} of{" "}
-          {review.coverage.total} competencies.
-          {review.coverage.not_reached.length > 0
-            ? ` Not reached: ${review.coverage.not_reached.join(", ")}. A competency the conversation never reached is the plan's gap, not the candidate's.`
-            : " Every competency was reached."}
+          {review.coverage.covered} of {review.coverage.total} competencies came up. This
+          describes the interview, not the candidate.
         </p>
+
+        {/*
+          Each item says what happened to it. A count on its own reads as a
+          score however it is captioned: three of five looks like somebody who
+          managed three. The reason is what makes it read as a fact about the
+          interview, so it is rendered beside the item and never as a footnote
+          under the total.
+        */}
+        {coverageItems.length > 0 ? (
+          <ul className="mt-3 space-y-2">
+            {coverageItems.map((item) => (
+              <li
+                key={item.competency_id}
+                className="rounded-md border border-border-subtle px-3 py-2 text-sm"
+              >
+                <span className="font-medium">{item.competency_id}</span>
+                <span className="ml-2 text-fg-2">{coverageStatusLabel(item.status)}</span>
+                {item.explanation ? (
+                  <p className="mt-1 text-sm text-fg-2">{item.explanation}</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-fg-2">
+            {review.coverage.not_reached.length > 0
+              ? `Not reached: ${review.coverage.not_reached.join(", ")}. This interview ran before the system recorded why, so the reason is not available.`
+              : "Every competency was reached."}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="competencies-h" className="space-y-3">

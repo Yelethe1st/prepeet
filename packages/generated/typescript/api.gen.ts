@@ -2525,11 +2525,46 @@ export interface components {
              */
             competencies: components["schemas"]["CompetencyResultView"][];
             evidence: components["schemas"]["EvidenceSpanView"][];
+            /**
+             * @description What the conversation reached, and why anything it did not is in
+             *     the state it is in.
+             *
+             *     A count of reached against total is a bare fraction, and a bare
+             *     fraction in front of a reviewer reads as a statement about the
+             *     candidate: three of five looks like somebody who managed three.
+             *     It is a statement about the interview. The only way to make it
+             *     read as one is to say what happened, which is what items carries.
+             */
             coverage: {
                 reached: string[];
                 not_reached: string[];
                 covered: number;
                 total: number;
+                /**
+                 * @description Per competency, the state and the process reason that
+                 *     produced it. Present when the session's controller kept a
+                 *     ledger; absent for sessions that predate it, where the lists
+                 *     above are all there is.
+                 */
+                items?: {
+                    competency_id: string;
+                    /** @enum {string} */
+                    status: "not_started" | "opportunity_offered" | "response_received" | "unreached";
+                    /**
+                     * @description What stopped the interview reaching this. Every value
+                     *     is something that happened to the interview; none is
+                     *     something the candidate did wrong, because an item
+                     *     nobody reached says nothing about them.
+                     * @enum {string}
+                     */
+                    reason?: "time_expired" | "interruption" | "declined" | "not_scheduled";
+                    /**
+                     * @description The sentence a reviewer reads. Served beside the
+                     *     reason so a surface cannot render the state without
+                     *     it.
+                     */
+                    explanation?: string;
+                }[];
             };
             contradictions: components["schemas"]["ContradictionView"][];
             requirements: components["schemas"]["RequirementsReport"];

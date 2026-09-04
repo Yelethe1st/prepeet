@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
@@ -26,13 +28,23 @@ type reviewAdapter struct {
 	results      *evaluation.Store
 	requirements *recruiting.Store
 	documents    *objectstore.S3Store
+	// events, registry and catalogue are what the coverage ledger is folded
+	// from: the session's own accepted events against its own pinned plan.
+	// The review surface reads them rather than storing a second copy,
+	// because a second copy is a second thing to disagree with the
+	// transcript a reviewer is looking at.
+	events    *interview.Events
+	registry  *content.Store
+	catalogue *catalog.Service
 }
 
 func newReviewAdapter(sessions *interview.Store, results *evaluation.Store,
-	requirements *recruiting.Store, documents *objectstore.S3Store) reviewAdapter {
+	requirements *recruiting.Store, documents *objectstore.S3Store,
+	registry *content.Store, catalogue *catalog.Service) reviewAdapter {
 	return reviewAdapter{
 		sessions: sessions, results: results,
 		requirements: requirements, documents: documents,
+		events: interview.NewEvents(sessions), registry: registry, catalogue: catalogue,
 	}
 }
 
@@ -133,6 +145,10 @@ func (a reviewAdapter) ScreeningReview(ctx context.Context, tenantID, campaignID
 			NotReached: result.Aggregation.Coverage.NotReached,
 			Covered:    result.Aggregation.CoveredCompetencies,
 			Total:      result.Aggregation.TotalCompetencies,
+			// The controller's own ledger, when the session kept one. It is
+			// what turns "three of five" into three things that happened
+			// and two the interview never reached, each saying why.
+			Items: a.coverageProvenance(ctx, tenantID, sessionID, session.CandidateID),
 		},
 	}
 	for _, competency := range result.Aggregation.Competencies {
@@ -186,4 +202,42 @@ func (a reviewAdapter) ScreeningReview(ctx context.Context, tenantID, campaignID
 			})
 	}
 	return view, nil
+}
+
+// coverageProvenance reads the controller's ledger for a sealed session.
+//
+// Empty for a session that predates the controller, where the reached and
+// unreached lists are genuinely all there is; the surface says so rather than
+// inventing reasons for an interview nobody recorded them for.
+//
+// Never fatal. A review that failed because its provenance could not be read
+// would deny a reviewer the evidence over a line of explanation, which is the
+// wrong way round.
+func (a reviewAdapter) coverageProvenance(ctx context.Context, tenantID, sessionID, candidateID string) []api.ReviewCoverageItemView {
+	session, err := a.sessions.Get(ctx, sessionID, "screening", candidateID, tenantID)
+	if err != nil {
+		return nil
+	}
+	plan, err := interviewAdapter{
+		sessions: a.sessions, registry: a.registry, catalogue: a.catalogue,
+	}.boundPlan(ctx, session)
+	if err != nil {
+		return nil
+	}
+	events, err := a.events.Replay(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return nil
+	}
+
+	var items []api.ReviewCoverageItemView
+	for _, entry := range coverageFrom(plan, events).Items() {
+		items = append(items, api.ReviewCoverageItemView{
+			CompetencyID: entry.ID,
+			Status:       string(entry.Status),
+			Reason:       string(entry.UnreachedReason),
+			Explanation:  entry.Explanation,
+		})
+	}
+	return items
 }

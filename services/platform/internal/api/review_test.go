@@ -219,3 +219,65 @@ func TestTheReviewRefusalsKeepTheirCodes(t *testing.T) {
 		t.Fatalf("code = %v", errorBody["code"])
 	}
 }
+
+func TestCoverageProvenanceReachesTheReviewer(t *testing.T) {
+	// Criterion 11's second half. The controller refuses to hold coverage as
+	// a judgement; this is the surface obligation, which is that a reviewer
+	// sees the process reason rather than a bare fraction. Three of five
+	// looks like somebody who managed three, however it is captioned.
+	review := sampleReview()
+	review.Coverage = api.ReviewCoverageView{
+		Reached: []string{"sd"}, NotReached: []string{"comm"},
+		Covered: 1, Total: 2,
+		Items: []api.ReviewCoverageItemView{
+			{CompetencyID: "sd", Status: "response_received"},
+			{
+				CompetencyID: "comm", Status: "unreached",
+				Reason:      "time_expired",
+				Explanation: "The interview reached its time limit before this topic came up.",
+			},
+		},
+	}
+	handler := serveReview(t, &stubRecruiting{detail: openCampaignDetail()},
+		&stubReviews{review: review}, &recordingAuditor{})
+
+	status, body := campaignRequest(t, handler, http.MethodGet, reviewPath, "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %v", status, body)
+	}
+
+	coverage, _ := body["coverage"].(map[string]any)
+	items, _ := coverage["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("items = %v", coverage["items"])
+	}
+	for _, entry := range items {
+		item, _ := entry.(map[string]any)
+		if item["status"] != "unreached" {
+			continue
+		}
+		// The reason and the sentence, together. Either alone puts the
+		// reviewer back in front of a status they have to interpret, and
+		// the interpretation they reach for is about the candidate.
+		if item["reason"] == nil || item["explanation"] == nil {
+			t.Fatalf("%v reached the reviewer without its reason: %v", item["competency_id"], item)
+		}
+	}
+}
+
+func TestASessionWithNoLedgerSendsNoInventedReasons(t *testing.T) {
+	// Interviews that ran before the controller kept a ledger have no
+	// reasons to send. Inventing one would be worse than the fraction,
+	// because a reviewer would read it as fact.
+	handler := serveReview(t, &stubRecruiting{detail: openCampaignDetail()},
+		&stubReviews{review: sampleReview()}, &recordingAuditor{})
+
+	status, body := campaignRequest(t, handler, http.MethodGet, reviewPath, "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %v", status, body)
+	}
+	coverage, _ := body["coverage"].(map[string]any)
+	if items, present := coverage["items"]; present && items != nil {
+		t.Fatalf("reasons were sent for a session that recorded none: %v", items)
+	}
+}

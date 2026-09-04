@@ -183,6 +183,59 @@ describe("the review screen", () => {
     ).toBeInTheDocument();
   });
 
+  it("every unreached competency says what happened, not just that it did not", async () => {
+    // A count on its own reads as a score however it is captioned: three of
+    // five looks like somebody who managed three. The reason beside each
+    // item is what makes it a fact about the interview, and a reviewer who
+    // is not given one supplies their own.
+    renderReview({
+      ...review,
+      coverage: {
+        reached: ["sd"],
+        not_reached: ["comm", "debug"],
+        covered: 1,
+        total: 3,
+        items: [
+          { competency_id: "sd", status: "response_received" },
+          {
+            competency_id: "comm",
+            status: "unreached",
+            reason: "time_expired",
+            explanation: "The interview reached its time limit before this topic came up.",
+          },
+          {
+            competency_id: "debug",
+            status: "unreached",
+            reason: "interruption",
+            explanation: "An interruption to the connection took this opportunity away.",
+          },
+        ],
+      },
+    });
+
+    expect(
+      await screen.findByText(/reached its time limit before this topic came up/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/interruption to the connection took this opportunity away/i),
+    ).toBeInTheDocument();
+    // And nothing on the surface reads as a shortfall of the person.
+    expect(screen.queryByText(/failed|did not manage|weak|poor/i)).not.toBeInTheDocument();
+  });
+
+  it("an interview from before the ledger says the reason is unavailable", async () => {
+    // Inventing a reason for a session nobody recorded one for would be
+    // worse than saying so: a reviewer would read it as fact.
+    renderReview({
+      ...review,
+      coverage: { reached: ["sd"], not_reached: ["comm"], covered: 1, total: 2 },
+    });
+
+    expect(
+      await screen.findByText(/ran before the system recorded why/i),
+    ).toBeInTheDocument();
+  });
+
   it("a review with nothing contested and no requirements says so plainly", async () => {
     renderReview({
       ...review,

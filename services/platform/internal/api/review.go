@@ -41,11 +41,31 @@ type PinnedConfigurationView struct {
 }
 
 // ReviewCoverageView names what the conversation reached, by competency.
+//
+// Items carry the reason each one is in the state it is in. A count of
+// reached against total is a bare fraction, and a bare fraction in front of a
+// reviewer reads as a statement about the candidate: three of five looks like
+// somebody who managed three. It is a statement about the interview, and the
+// only way to make it read as one is to say what happened.
 type ReviewCoverageView struct {
 	Reached    []string
 	NotReached []string
 	Covered    int
 	Total      int
+	// Items is the per-competency record. Present whenever the session's
+	// controller kept a ledger; absent for sessions that predate it, where
+	// the lists above are all there is.
+	Items []ReviewCoverageItemView
+}
+
+// ReviewCoverageItemView is one competency and why it stands where it does.
+type ReviewCoverageItemView struct {
+	CompetencyID string
+	Status       string
+	// Reason and Explanation travel together and never apart. A status shown
+	// without its reason is the bare fraction again, one item at a time.
+	Reason      string
+	Explanation string
 }
 
 // RequirementFindingView is one job requirement's report, with its text so
@@ -151,6 +171,36 @@ func (h *reviewHandlers) GetScreeningReview(ctx context.Context, request prepeet
 	body.Coverage.NotReached = orEmpty(review.Coverage.NotReached)
 	body.Coverage.Covered = review.Coverage.Covered
 	body.Coverage.Total = review.Coverage.Total
+	if len(review.Coverage.Items) > 0 {
+		items := make([]struct {
+			CompetencyID string                                         `json:"competency_id"`
+			Explanation  *string                                        `json:"explanation,omitempty"`
+			Reason       *prepeetapi.ScreeningReviewCoverageItemsReason `json:"reason,omitempty"`
+			Status       prepeetapi.ScreeningReviewCoverageItemsStatus  `json:"status"`
+		}, 0, len(review.Coverage.Items))
+		for _, item := range review.Coverage.Items {
+			encoded := struct {
+				CompetencyID string                                         `json:"competency_id"`
+				Explanation  *string                                        `json:"explanation,omitempty"`
+				Reason       *prepeetapi.ScreeningReviewCoverageItemsReason `json:"reason,omitempty"`
+				Status       prepeetapi.ScreeningReviewCoverageItemsStatus  `json:"status"`
+			}{
+				CompetencyID: item.CompetencyID,
+				Status:       prepeetapi.ScreeningReviewCoverageItemsStatus(item.Status),
+			}
+			// The reason and the sentence travel together, so a surface
+			// cannot render one without the other and end up back at a
+			// bare status.
+			if item.Reason != "" {
+				reason := prepeetapi.ScreeningReviewCoverageItemsReason(item.Reason)
+				encoded.Reason = &reason
+				explanation := item.Explanation
+				encoded.Explanation = &explanation
+			}
+			items = append(items, encoded)
+		}
+		body.Coverage.Items = &items
+	}
 	for _, pair := range review.Contradictions {
 		body.Contradictions = append(body.Contradictions, contradictionBody(pair))
 	}

@@ -135,13 +135,56 @@ def validate(config: ModelConfig) -> ModelConfig:
     return config
 
 
+def stage_names(plan: dict[str, object]) -> list[str]:
+    """The plan's stages by name, whichever schema wrote them.
+
+    ICT-05 made a stage an object carrying the budgets the controller
+    enforces. A reader that did not follow would render Python dict syntax
+    into the interviewer's standing instructions, which is the kind of thing
+    a model does its best with and nobody notices.
+
+    Both shapes are read because a session composed before the migration
+    still resolves its pinned 1.0 plan by digest, and it is a live interview
+    either way.
+    """
+    stages = plan.get("stages")
+    if not isinstance(stages, list):
+        return []
+    names = []
+    for stage in stages:
+        if isinstance(stage, str):
+            names.append(stage)
+        elif isinstance(stage, dict) and isinstance(stage.get("id"), str):
+            names.append(stage["id"])
+    return names
+
+
+def question_budget(plan: dict[str, object]) -> int:
+    """How many questions the plan permits in total, or 0 when it says.
+
+    A v2 plan states each stage's maximum, so nothing has to guess. A plan
+    that does not is answered with 0, and the caller applies its floor: a
+    cap of zero would read as no limit at all.
+    """
+    stages = plan.get("stages")
+    if not isinstance(stages, list):
+        return 0
+    total = 0
+    stated = False
+    for stage in stages:
+        if isinstance(stage, dict) and isinstance(stage.get("max_questions"), int):
+            total += stage["max_questions"]
+            stated = True
+    return total if stated else 0
+
+
 def system_prompt(brief: Brief) -> str:
     """The interviewer's standing instructions, from the brief."""
     competencies = ", ".join(brief.competencies) or "the role's core competencies"
-    stages = brief.plan.get("stages")
+    names = stage_names(brief.plan)
     plan_line = ""
-    if isinstance(stages, list):
-        plan_line = "Follow this plan in order: " + ", ".join(str(s) for s in stages) + "."
+    if names:
+        plan_line = "Follow this plan in order: " + ", ".join(names) + "."
     lines = (
         f"You are {brief.persona_name}, an interviewer. Style: {brief.persona_style}. "
         f"{brief.persona_description}",
@@ -182,16 +225,23 @@ class ModelInterviewer:
     _consecutive_failures: int = 0
 
     def __post_init__(self) -> None:
-        """Bound questions by the plan when the caller did not: two per stage, floor of three.
+        """Bound questions by the plan when the caller did not.
+
+        A v2 plan states each stage's maximum, so the budget is read rather
+        than guessed; a plan that states nothing falls back to two per stage,
+        which is what this did for every plan before ICT-05. The floor of
+        three stands under both, because a cap of zero would be read by the
+        loop as no cap at all.
 
         A retake is exactly one question, whatever the plan says.
         """
         if self.brief.redo_question:
             self.max_questions = 1
         elif self.max_questions <= 0:
-            stages = self.brief.plan.get("stages")
-            count = len(stages) if isinstance(stages, list) else 3
-            self.max_questions = max(3, 2 * count)
+            stated = question_budget(self.brief.plan)
+            if stated <= 0:
+                stated = 2 * len(stage_names(self.brief.plan))
+            self.max_questions = max(3, stated)
 
     async def _ask(self, user_text: str) -> Turn | None:
         """Ask the model, degrading to a fallback question when it cannot answer.

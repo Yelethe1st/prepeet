@@ -492,7 +492,49 @@ the model.
 }
 ```
 
+### A shape plan cannot name competencies, so it says how many it owes
+
+The schema above names `systems-design` as a coverage item, which assumes the
+plan knows its role. The platform's plans do not. They are published one per
+shape, under `plan/<shape>`, and the same shape is run for every role in the
+catalogue: eight today, and adding a ninth is meant to be a catalogue
+publication rather than a content project.
+
+A coverage stage therefore carries one of two forms, never both.
+
+**Explicit**, exactly as above, for a plan authored against a known role. A
+campaign pins its own plan and its own role, so a campaign's plan may name its
+competencies outright.
+
+**Role-sourced**, for a shape plan:
+
+```json
+"coverage_from_role": {
+  "required": true,
+  "minimum_opportunities_each": 1,
+  "max_items": 3,
+  "exploration_dimensions": ["specific_example", "candidate_action", "reasoning", "tradeoffs", "outcome"]
+}
+```
+
+`max_items` is required rather than optional. Without it the stage's
+obligations depend on a role the plan has never seen, and publication could not
+judge feasibility at all; with it, publication judges the plan at its worst
+case, `max_items` competencies each owed their minimum. Binding happens at
+composition, where the pinned plan and the pinned catalogue are both in hand,
+and takes the role's competencies in catalogue order so two sessions on one
+role bind identically.
+
+Both forms produce the same runtime structure. Everything below this section
+reads a bound plan and does not know which form produced it.
+
 ### Plan validation
+
+Two of the rules below are cross-artifact — an obligation existing in the
+pinned rule pack, a coverage item existing in the pinned role or rubric — and
+cannot run where a plan is read alone. They belong where both artifacts are in
+hand: campaign opening, and composition. Plan publication owns the plan's own
+coherence and its feasibility against its own clock.
 
 Publication rejects a plan when:
 

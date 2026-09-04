@@ -59,11 +59,18 @@ func run(ctx context.Context) error {
 
 	// Each artifact type's validation is the reading context's own parse,
 	// injected here because content must not import the contexts that read
-	// its artifacts. A type with no validator publishes unchecked, which is
-	// the plan type's current state and a known floor.
+	// its artifacts. A type with no validator publishes unchecked.
 	validators := map[string]content.Validator{
 		"catalogue": func(body json.RawMessage) error {
 			_, err := catalog.Parse(body)
+			return err
+		},
+		// ICT-05. The plan used to publish unchecked, which was tolerable
+		// while it was a list of stage names and is not now that it carries
+		// the budgets the controller enforces: an unrunnable plan would be
+		// discovered at the moment a candidate joined a room.
+		"plan": func(body json.RawMessage) error {
+			_, err := interview.ParsePlan(body)
 			return err
 		},
 		"consent_text": func(body json.RawMessage) error {

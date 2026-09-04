@@ -1,0 +1,69 @@
+{
+  "type": "plan",
+  "reference": "plan/shape_panel",
+  "version": "2.0.0",
+  "schema_version": "2.0",
+  "body": {
+    "schema_version": "2.0",
+    "shape": "shape_panel",
+    "time": {
+      "target_minutes": 40,
+      "close_reserve_seconds": 180,
+      "max_overrun_seconds": 300
+    },
+    "stages": [
+      {
+        "id": "intro",
+        "kind": "opening",
+        "min_questions": 1,
+        "max_questions": 1,
+        "required_obligations": [
+          "recording-reminder"
+        ]
+      },
+      {
+        "id": "viewpoints",
+        "kind": "coverage",
+        "min_questions": 4,
+        "max_questions": 10,
+        "max_follow_ups_per_topic": 2,
+        "coverage_from_role": {
+          "required": true,
+          "minimum_opportunities_each": 1,
+          "max_items": 4,
+          "exploration_dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ]
+        }
+      },
+      {
+        "id": "their_questions",
+        "kind": "candidate_questions",
+        "min_questions": 0,
+        "max_questions": 1
+      },
+      {
+        "id": "close",
+        "kind": "closing",
+        "min_questions": 0,
+        "max_questions": 0,
+        "required_obligations": [
+          "completion-explanation"
+        ]
+      }
+    ],
+    "fallback_templates": {
+      "opening": "Welcome. To start, tell me about a recent piece of work you led that you would be happy to walk through.",
+      "specific_example": "Could you ground that in one specific example you worked on?",
+      "candidate_action": "Within that, what part did you personally own?",
+      "reasoning": "What led you to that decision at the time?",
+      "tradeoffs": "What alternatives did you weigh, and what did you give up?",
+      "outcome": "What happened as a result, and how did you know?",
+      "close": "Thank you, that is everything I wanted to cover. Your interview is complete."
+    }
+  }
+}

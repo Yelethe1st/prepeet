@@ -31,6 +31,90 @@ BRIEF = Brief(
     plan={"stages": ["intro", "core", "close"]},
 )
 
+# The plan artifact as ICT-05 publishes it: stages are objects carrying the
+# budgets the controller enforces, not a list of names.
+PLAN_V2 = {
+    "schema_version": "2.0",
+    "shape": "shape_technical",
+    "time": {"target_minutes": 25, "close_reserve_seconds": 120, "max_overrun_seconds": 300},
+    "stages": [
+        {"id": "intro", "kind": "opening", "min_questions": 1, "max_questions": 1},
+        {
+            "id": "technical_depth",
+            "kind": "coverage",
+            "min_questions": 2,
+            "max_questions": 7,
+            "max_follow_ups_per_topic": 3,
+        },
+        {
+            "id": "their_questions",
+            "kind": "candidate_questions",
+            "min_questions": 0,
+            "max_questions": 1,
+        },
+        {"id": "close", "kind": "closing", "min_questions": 0, "max_questions": 0},
+    ],
+}
+
+
+def _v2_brief() -> Brief:
+    """The shared brief, carrying a v2 plan."""
+    return Brief(
+        minutes=BRIEF.minutes,
+        persona_name=BRIEF.persona_name,
+        persona_style=BRIEF.persona_style,
+        persona_description=BRIEF.persona_description,
+        role_title=BRIEF.role_title,
+        competencies=BRIEF.competencies,
+        plan=PLAN_V2,
+    )
+
+
+class TestThePlanReachesTheModelAsStages:
+    """ICT-05 changed the plan's shape, so its readers had to follow.
+
+    Stages became objects. Rendering them into the prompt unchanged would
+    put Python dict syntax in the interviewer's standing instructions, and
+    the old question cap guessed two per stage while the plan now states
+    its own maximums outright.
+    """
+
+    def test_the_prompt_names_the_stages_rather_than_their_encoding(self) -> None:
+        """A stage reaches the prompt by name, never as a rendered object."""
+        prompt = system_prompt(_v2_brief())
+
+        assert "intro" in prompt
+        assert "technical_depth" in prompt
+        assert "close" in prompt
+        # The tell that the objects were rendered whole.
+        assert "min_questions" not in prompt
+        assert "{" not in prompt
+
+    def test_the_question_cap_comes_from_the_plans_own_maximums(self) -> None:
+        """The plan states its budget, so nothing guesses it."""
+        interviewer = ModelInterviewer(brief=_v2_brief(), complete=FakeModel([]))
+
+        # 1 + 7 + 1 + 0, the sum the plan actually permits.
+        assert interviewer.max_questions == 9
+
+    def test_a_plan_with_no_readable_stages_still_yields_a_bounded_interview(self) -> None:
+        """An unreadable plan must not mean an unbounded interview.
+
+        A cap of zero would be read as "no limit" by the loop, so the floor
+        is what stands between a malformed plan and an interview that never
+        stops asking.
+        """
+        brief = Brief(
+            minutes=25,
+            persona_name="Ama",
+            persona_style="Warm",
+            persona_description="Gentle.",
+            role_title="Engineer",
+            competencies=(),
+            plan={},
+        )
+        assert ModelInterviewer(brief=brief, complete=FakeModel([])).max_questions >= 3
+
 
 class FakeModel:
     """Answers from a script and records every call."""

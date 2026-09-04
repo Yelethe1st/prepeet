@@ -112,11 +112,23 @@ coverage obligations, question and follow-up limits, a closing reserve and fallb
 validated at publication, so an unrunnable plan cannot be pinned to a campaign.
 
 **Done when**
-- [ ] A plan states its stages, topics, obligations, limits and closing reserve, and validation
-      refuses one whose required coverage cannot fit its own time budget.
+- [x] `interview.ParsePlan` reads schema 2.0 and refuses eighteen named ways a plan cannot be run,
+      including required coverage that fits neither its stage's question budget nor its own clock.
+      It is wired as contentctl's `plan` validator, so an unrunnable plan is refused at
+      publication rather than at the moment a candidate joins a room.
 - [ ] Campaign opening refuses a plan whose coverage the rubric requires and the plan omits.
-- [ ] The existing plan artifacts migrate to the new schema with their pinned digests intact for
-      sessions already composed.
+      Cross-artifact, so it belongs where the plan and the rubric are both in hand; the plan
+      reader deliberately does not attempt it.
+- [~] The five shipped plans are migrated, validated and tested under
+      [`artifacts-proposed/`](../../../services/intelligence/artifacts-proposed/README.md).
+      They are not in the published tree: a plan is a material change under QUA-04's publication
+      policy and needs a named approver who is not the author, plus a current evaluation report.
+      **This needs a person.** Pinned digests stay intact either way, because the registry keeps
+      every published version and the files are only the authoring path.
+
+A shape plan cannot name competencies, since one shape runs for every role, so a coverage stage
+carries either explicit `coverage_items` or a bounded `coverage_from_role`, bound at composition.
+The spec's schema assumed a role-aware plan; the section it gained records why both forms exist.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

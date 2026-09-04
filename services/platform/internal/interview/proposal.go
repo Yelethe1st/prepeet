@@ -144,8 +144,15 @@ type ActionProposal struct {
 	// Collapsing the two would let an intention record itself as an
 	// observation, so asking about a topic would mark it covered.
 	CoverageUpdates []CoverageUpdate `json:"coverage_updates,omitempty"`
-	RequestedWaitMS int              `json:"requested_wait_ms"`
-	Provenance      ModelProvenance  `json:"model_provenance"`
+	// Interpretation is what the model understood of the answer it is
+	// responding to, when the cognitive layer produced one. Its uncertainty
+	// bounds what this proposal may be: a model that is not sure what it
+	// heard must not follow up as though it were, because the follow-up
+	// would be about something the candidate may not have said and they
+	// would answer it.
+	Interpretation  *AnswerInterpretation `json:"interpretation,omitempty"`
+	RequestedWaitMS int                   `json:"requested_wait_ms"`
+	Provenance      ModelProvenance       `json:"model_provenance"`
 }
 
 // ProposalResult is what validation decided.
@@ -190,6 +197,13 @@ const (
 	RefusalWaitTooLong          = "WAIT_TOO_LONG"
 	RefusalMissingProvenance    = "MISSING_PROVENANCE"
 	RefusalNoProposalIdentifier = "NO_PROPOSAL_IDENTIFIER"
+	// RefusalUncertaintyForbidsAction is the cognitive layer's own limit:
+	// the model said how well it read the answer, and this action needs a
+	// better reading than it reported.
+	RefusalUncertaintyForbidsAction = "UNCERTAINTY_FORBIDS_ACTION"
+	// RefusalUngroundedInterpretation means the interpretation attached to
+	// this proposal cited something the candidate did not say.
+	RefusalUngroundedInterpretation = "UNGROUNDED_INTERPRETATION"
 )
 
 // RefusalCodes lists every code this validator can produce, so monitoring and
@@ -205,6 +219,7 @@ func RefusalCodes() []string {
 		RefusalRepeatedQuestion, RefusalNoReason, RefusalUngroundedFollowUp,
 		RefusalWaitTooLong, RefusalMissingProvenance, RefusalNoProposalIdentifier,
 		RefusalCloseReserve, RefusalPastHardDeadline,
+		RefusalUncertaintyForbidsAction, RefusalUngroundedInterpretation,
 	}
 	sort.Strings(codes)
 	return codes
@@ -236,6 +251,9 @@ type Validation struct {
 	// Timing is the policy the session stamped at start, which sets the
 	// overrun ceiling the plan may tighten but never loosen.
 	Timing TimingPolicy
+	// CandidateSegments are the segments the candidate authored, which is
+	// what an attached interpretation must be grounded in.
+	CandidateSegments map[string]bool
 }
 
 // Validate judges one proposal against the state as it now stands.
@@ -254,6 +272,9 @@ func (v Validation) Validate(proposal ActionProposal) ProposalOutcome {
 		return outcome
 	}
 	if outcome, refused := v.checkLifecycle(proposal); refused {
+		return outcome
+	}
+	if outcome, refused := v.checkInterpretation(proposal); refused {
 		return outcome
 	}
 	if outcome, refused := v.checkTiming(proposal); refused {
@@ -297,6 +318,32 @@ func (v Validation) checkIdentity(proposal ActionProposal) (ProposalOutcome, boo
 	case proposal.ExpectedStateDigest != v.State.StateDigest:
 		return stale(RefusalStaleState,
 			"the proposal expected a state this session is no longer in"), true
+	}
+	return ProposalOutcome{}, false
+}
+
+// checkInterpretation holds the proposal to what the model said it understood.
+//
+// The cognitive layer reports how well it read the answer, and that report is
+// only worth having if it constrains something. A model permitted to follow up
+// on an answer it flagged as unreadable would be using its own uncertainty as
+// decoration, and the candidate would be asked about something they may never
+// have said.
+//
+// Terminal rather than recomputable: the reading will not improve by asking
+// again with the same input, and the answer is a different action.
+func (v Validation) checkInterpretation(proposal ActionProposal) (ProposalOutcome, bool) {
+	if proposal.Interpretation == nil {
+		return ProposalOutcome{}, false
+	}
+	if _, err := ValidateInterpretation(*proposal.Interpretation, v.CandidateSegments); err != nil {
+		return terminal(RefusalUngroundedInterpretation, err.Error()), true
+	}
+	level := proposal.Interpretation.Uncertainty.Level
+	if !UncertaintyPermits(level, proposal.Action) {
+		return terminal(RefusalUncertaintyForbidsAction, fmt.Sprintf(
+			"the model read this answer as %s, which does not support %s",
+			level, proposal.Action)), true
 	}
 	return ProposalOutcome{}, false
 }

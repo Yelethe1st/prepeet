@@ -1125,7 +1125,8 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	ledger := coverageFrom(plan, events)
 	outcome := interview.Validation{
 		Inputs: runtime, State: state, Mode: session.Mode, Timing: timing,
-		RecentQuestions: questionsAsked(events),
+		RecentQuestions:   questionsAsked(events),
+		CandidateSegments: candidateSegmentIDs(events),
 	}.Validate(proposal)
 
 	view := api.ProposalOutcomeView{

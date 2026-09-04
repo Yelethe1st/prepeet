@@ -417,3 +417,59 @@ func TestEveryRefusalCodeIsDistinctAndStable(t *testing.T) {
 		t.Fatalf("only %d refusal codes; the spec names more ways a proposal is wrong", len(seen))
 	}
 }
+
+func TestAnAttachedInterpretationBoundsWhatTheProposalMayBe(t *testing.T) {
+	// The cognitive layer's report is only worth having if it constrains
+	// something. A model permitted to follow up on an answer it flagged as
+	// unreadable would be using its own uncertainty as decoration, and the
+	// candidate would be asked about something they may never have said.
+	state := decidingState(t)
+	check := validation(t, state)
+	check.CandidateSegments = map[string]bool{"seg-3": true}
+
+	unreadable := anInterpretation()
+	unreadable.Observations = nil
+	unreadable.Relations = nil
+	unreadable.Ambiguities = nil
+	unreadable.Uncertainty.Level = interview.Unassessable
+
+	proposal := aProposal(t, state)
+	proposal.Interpretation = &unreadable
+
+	outcome := check.Validate(proposal)
+	if outcome.ReasonCode != interview.RefusalUncertaintyForbidsAction {
+		t.Fatalf("code = %q, want the uncertainty refusal (%s)", outcome.ReasonCode, outcome.Detail)
+	}
+
+	// And a well-supported reading permits the same follow-up, so the limit
+	// is the uncertainty rather than the attachment.
+	confident := anInterpretation()
+	confident.Observations[0].SourceSegmentIDs = []string{"seg-3"}
+	confident.Observations[1].SourceSegmentIDs = []string{"seg-3"}
+	confident.Ambiguities[0].SourceSegmentIDs = []string{"seg-3"}
+	confident.Uncertainty.Level = interview.WellSupported
+	proposal.Interpretation = &confident
+
+	if got := check.Validate(proposal); got.Result != interview.ProposalAccepted {
+		t.Fatalf("a well-supported reading was refused: %s (%s)", got.ReasonCode, got.Detail)
+	}
+}
+
+func TestAnUngroundedInterpretationRefusesTheWholeProposal(t *testing.T) {
+	// A proposal is a package. Accepting the question while discarding the
+	// reasoning that produced it would speak words justified by something
+	// the system had already rejected.
+	state := decidingState(t)
+	check := validation(t, state)
+	check.CandidateSegments = map[string]bool{"seg-3": true}
+
+	fabricated := anInterpretation()
+	fabricated.Observations[0].SourceSegmentIDs = []string{"seg-nobody-said-this"}
+
+	proposal := aProposal(t, state)
+	proposal.Interpretation = &fabricated
+
+	if got := check.Validate(proposal); got.ReasonCode != interview.RefusalUngroundedInterpretation {
+		t.Fatalf("code = %q (%s)", got.ReasonCode, got.Detail)
+	}
+}

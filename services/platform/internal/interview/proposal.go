@@ -1,0 +1,547 @@
+package interview
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// Typed action proposals, and the validation that stands between a model and
+// an interview (ICT-07).
+//
+// The loop this replaces took the model's reply text as the next question and
+// the literal string [END] as a command to stop. Both are control signals a
+// model can emit by accident, in a system where the accident happens to a
+// person sitting in a live interview. Worse, neither carries what the model
+// was looking at when it decided, so a reply computed before the candidate
+// finished answering is indistinguishable from one computed after.
+//
+// A proposal names its action, its stage, its topic, its reason, and the exact
+// state it was computed from. Go decides whether that proposal is admissible
+// against the state as it now stands, and only an accepted proposal changes
+// anything. Refusals carry their own codes because a stale proposal, a
+// prohibited one and an over-budget one each have a different answer:
+// recompute, fall back to a template, or stop.
+
+// ProposalSchemaVersion is the proposal shape this validator implements.
+const ProposalSchemaVersion = "action-proposal-2"
+
+// ActionKind is what the model is proposing to do. Closed: an unknown action
+// is one the controller has no implementation for, and accepting it would
+// mean deciding at the last moment what it meant.
+type ActionKind string
+
+const (
+	// ActionAskQuestion opens a new topic or the interview.
+	ActionAskQuestion ActionKind = "ask_question"
+	// ActionFollowUp probes what the candidate just said, and so must cite it.
+	ActionFollowUp ActionKind = "follow_up"
+	// ActionClarifyTranscript asks about content the system may have
+	// misheard. It never accuses the candidate of inconsistency.
+	ActionClarifyTranscript ActionKind = "clarify_transcript"
+	// ActionTransitionTopic moves to the next topic in the plan.
+	ActionTransitionTopic ActionKind = "transition_topic"
+	// ActionGiveObligedDisclosure speaks a pinned disclosure verbatim.
+	ActionGiveObligedDisclosure ActionKind = "give_obliged_disclosure"
+	// ActionInviteCandidateQuestion hands the floor to the candidate.
+	ActionInviteCandidateQuestion ActionKind = "invite_candidate_question"
+	// ActionWait holds, bounded, and is not a way to extend the interview.
+	ActionWait ActionKind = "wait"
+	// ActionAcknowledgeRecovery says something after a reconnection.
+	ActionAcknowledgeRecovery ActionKind = "acknowledge_recovery"
+	// ActionWrapUp begins closing.
+	ActionWrapUp ActionKind = "wrap_up"
+	// ActionEndSession requests the seal.
+	ActionEndSession ActionKind = "end_session"
+)
+
+// speaks says whether an action puts words in the candidate's ears, which is
+// what makes content required and content rules apply.
+func (a ActionKind) speaks() bool {
+	switch a {
+	case ActionWait, ActionEndSession:
+		return false
+	default:
+		return known[a]
+	}
+}
+
+// asksAQuestion says whether an action consumes a question from the stage's
+// budget.
+func (a ActionKind) asksAQuestion() bool {
+	switch a {
+	case ActionAskQuestion, ActionFollowUp, ActionClarifyTranscript, ActionTransitionTopic:
+		return true
+	default:
+		return false
+	}
+}
+
+var known = map[ActionKind]bool{
+	ActionAskQuestion: true, ActionFollowUp: true, ActionClarifyTranscript: true,
+	ActionTransitionTopic: true, ActionGiveObligedDisclosure: true,
+	ActionInviteCandidateQuestion: true, ActionWait: true,
+	ActionAcknowledgeRecovery: true, ActionWrapUp: true, ActionEndSession: true,
+}
+
+// maxWaitMS bounds a requested wait. Long enough for a candidate gathering
+// their thoughts, short enough that a sequence of waits is not a way for the
+// model to extend an interview it is not allowed to extend.
+const maxWaitMS = 15_000
+
+// maxContentRunes bounds what the interviewer may say in one turn. A question
+// nobody can hold in their head is a worse question however well written, and
+// an unbounded field is a place for a model to put a monologue.
+const maxContentRunes = 400
+
+// CoverageTarget is what a proposal intends to give the candidate a chance to
+// speak to. It is an intention, never a claim that anything was covered.
+type CoverageTarget struct {
+	ItemID     string   `json:"item_id"`
+	Dimensions []string `json:"dimensions"`
+}
+
+// ModelProvenance records which route, model and versions produced a
+// proposal, so a question can be attributed after the fact.
+type ModelProvenance struct {
+	Route         string `json:"route"`
+	Model         string `json:"model"`
+	ModelRevision string `json:"model_revision"`
+	PromptVersion string `json:"prompt_version"`
+	PolicyVersion string `json:"policy_version"`
+}
+
+// ActionProposal is one typed thing the model proposes to do next.
+type ActionProposal struct {
+	SchemaVersion   string `json:"schema_version"`
+	ProposalID      string `json:"proposal_id"`
+	SessionID       string `json:"session_id"`
+	ConnectionEpoch int    `json:"connection_epoch"`
+	// BasedOnCursor and ExpectedStateDigest are what the model was looking
+	// at. Together they make "the world moved while you were thinking" a
+	// detectable condition rather than an invisible one.
+	BasedOnCursor       int    `json:"based_on_cursor"`
+	ExpectedStateDigest string `json:"expected_state_digest"`
+
+	Action          ActionKind       `json:"action"`
+	StageID         string           `json:"stage_id"`
+	TopicID         string           `json:"topic_id"`
+	CoverageTargets []CoverageTarget `json:"coverage_targets"`
+	Content         string           `json:"content"`
+	// ReasonCode is the model's concise typed rationale. Codes, not prose,
+	// and never private chain of thought: what is stored is what a reviewer
+	// may read and a candidate may be told.
+	ReasonCode string `json:"reason_code"`
+	// SourceSegmentIDs ground a follow-up in what the candidate actually
+	// said, which is what separates a follow-up from a new question wearing
+	// the word "and".
+	SourceSegmentIDs []string        `json:"source_segment_ids"`
+	RequestedWaitMS  int             `json:"requested_wait_ms"`
+	Provenance       ModelProvenance `json:"model_provenance"`
+}
+
+// ProposalResult is what validation decided.
+type ProposalResult string
+
+const (
+	// ProposalAccepted may be executed as proposed.
+	ProposalAccepted ProposalResult = "accepted"
+	// ProposalNormalized was accepted after whitespace tidying only.
+	ProposalNormalized ProposalResult = "accepted_with_safe_normalization"
+	// ProposalTerminal cannot be fixed by recomputing. The caller falls back
+	// to an approved template or asks for a different action.
+	ProposalTerminal ProposalResult = "refused_terminal"
+	// ProposalStaleRecompute was computed against a world that has moved.
+	// The caller recomputes against the current state.
+	ProposalStaleRecompute ProposalResult = "refused_stale_recompute"
+)
+
+// Refusal codes. Stable strings, because they are written into the durable
+// record and read by monitoring afterwards: renaming one silently breaks
+// every query about how often it happens.
+const (
+	RefusalUnknownSchema        = "UNKNOWN_SCHEMA"
+	RefusalWrongSession         = "WRONG_SESSION"
+	RefusalStaleCursor          = "STALE_CURSOR"
+	RefusalStaleState           = "STALE_STATE"
+	RefusalEpochStale           = "EPOCH_STALE"
+	RefusalUnknownAction        = "UNKNOWN_ACTION"
+	RefusalPhaseForbidsAction   = "PHASE_FORBIDS_ACTION"
+	RefusalUnknownStage         = "UNKNOWN_STAGE"
+	RefusalWrongStage           = "WRONG_STAGE"
+	RefusalStageBudgetSpent     = "STAGE_BUDGET_SPENT"
+	RefusalUnknownCoverageItem  = "UNKNOWN_COVERAGE_ITEM"
+	RefusalUnknownDimension     = "UNKNOWN_DIMENSION"
+	RefusalEmptyContent         = "EMPTY_CONTENT"
+	RefusalContentTooLong       = "CONTENT_TOO_LONG"
+	RefusalCompoundQuestion     = "COMPOUND_QUESTION"
+	RefusalProhibitedContent    = "PROHIBITED_CONTENT"
+	RefusalRepeatedQuestion     = "REPEATED_QUESTION"
+	RefusalNoReason             = "NO_REASON"
+	RefusalUngroundedFollowUp   = "UNGROUNDED_FOLLOW_UP"
+	RefusalWaitTooLong          = "WAIT_TOO_LONG"
+	RefusalMissingProvenance    = "MISSING_PROVENANCE"
+	RefusalNoProposalIdentifier = "NO_PROPOSAL_IDENTIFIER"
+)
+
+// RefusalCodes lists every code this validator can produce, so monitoring and
+// the surfaces that explain a refusal can enumerate them rather than
+// discovering each one the first time it fires.
+func RefusalCodes() []string {
+	codes := []string{
+		RefusalUnknownSchema, RefusalWrongSession, RefusalStaleCursor, RefusalStaleState,
+		RefusalEpochStale, RefusalUnknownAction, RefusalPhaseForbidsAction,
+		RefusalUnknownStage, RefusalWrongStage, RefusalStageBudgetSpent,
+		RefusalUnknownCoverageItem, RefusalUnknownDimension, RefusalEmptyContent,
+		RefusalContentTooLong, RefusalCompoundQuestion, RefusalProhibitedContent,
+		RefusalRepeatedQuestion, RefusalNoReason, RefusalUngroundedFollowUp,
+		RefusalWaitTooLong, RefusalMissingProvenance, RefusalNoProposalIdentifier,
+	}
+	sort.Strings(codes)
+	return codes
+}
+
+// ProposalOutcome is validation's answer: durable, and enough on its own to
+// explain later why a question was or was not asked.
+type ProposalOutcome struct {
+	Result     ProposalResult `json:"result"`
+	ReasonCode string         `json:"reason_code,omitempty"`
+	// Detail is for a person reading the record. It never reaches the
+	// candidate, and it never carries raw provider text.
+	Detail string `json:"detail,omitempty"`
+	// Normalized is the proposal as it will be executed, and is empty on
+	// any refusal so a caller cannot mistake a refused proposal's words for
+	// approved ones.
+	Normalized ActionProposal `json:"normalized,omitempty"`
+}
+
+// Validation is everything Go needs to judge a proposal.
+type Validation struct {
+	Inputs RuntimeInputs
+	State  RuntimeState
+	Mode   string
+	// RecentQuestions are the questions already asked, so a proposal that
+	// repeats one is caught. Supplied by the caller from the transcript,
+	// because the transcript is where questions actually live.
+	RecentQuestions []string
+}
+
+// Validate judges one proposal against the state as it now stands.
+//
+// The order is deliberate: identity and staleness first, because a proposal
+// about a different interview should not be judged on its merits at all;
+// then lifecycle, then plan, then content. A proposal wrong in several ways
+// is refused for the first, which is the one the caller has to fix before the
+// others even mean anything.
+func (v Validation) Validate(proposal ActionProposal) ProposalOutcome {
+	if outcome, refused := v.checkIdentity(proposal); refused {
+		return outcome
+	}
+	if outcome, refused := v.checkLifecycle(proposal); refused {
+		return outcome
+	}
+	if outcome, refused := v.checkPlan(proposal); refused {
+		return outcome
+	}
+	return v.checkContent(proposal)
+}
+
+// checkIdentity answers whether the proposal is about this interview, as it
+// stands now.
+func (v Validation) checkIdentity(proposal ActionProposal) (ProposalOutcome, bool) {
+	switch {
+	case proposal.SchemaVersion != ProposalSchemaVersion:
+		return terminal(RefusalUnknownSchema, fmt.Sprintf(
+			"the proposal is %q and this validator implements %q",
+			proposal.SchemaVersion, ProposalSchemaVersion)), true
+	case proposal.ProposalID == "":
+		return terminal(RefusalNoProposalIdentifier,
+			"a proposal with no identifier cannot be deduplicated or referred to afterwards"), true
+	case proposal.SessionID != v.State.SessionID:
+		return terminal(RefusalWrongSession, fmt.Sprintf(
+			"the proposal names session %q", proposal.SessionID)), true
+	case proposal.Provenance.Model == "" || proposal.Provenance.Route == "":
+		return terminal(RefusalMissingProvenance,
+			"a question nobody can attribute to a route and a model cannot be explained later"), true
+
+	// Staleness is recomputable rather than terminal: the model was not
+	// wrong, the world moved while it was thinking, which is ordinary in a
+	// live conversation and is exactly what the cursor is for.
+	case proposal.ConnectionEpoch != v.State.ConnectionEpoch:
+		return stale(RefusalEpochStale, fmt.Sprintf(
+			"the proposal is for epoch %d and the session is at %d; a superseded connection may not speak into a resumed one",
+			proposal.ConnectionEpoch, v.State.ConnectionEpoch)), true
+	case proposal.BasedOnCursor != v.State.FoldedCursor:
+		return stale(RefusalStaleCursor, fmt.Sprintf(
+			"the proposal was computed at cursor %d and the session is at %d",
+			proposal.BasedOnCursor, v.State.FoldedCursor)), true
+	case proposal.ExpectedStateDigest != v.State.StateDigest:
+		return stale(RefusalStaleState,
+			"the proposal expected a state this session is no longer in"), true
+	}
+	return ProposalOutcome{}, false
+}
+
+// phaseAdmits is which actions each runtime phase allows.
+//
+// The phase is a fact about the interview that the model does not hold, so
+// this is where a fluent and entirely reasonable proposal gets refused for
+// arriving at the wrong moment. Asking while the interviewer is still
+// speaking, or following up before anyone has answered, are both things a
+// model will propose and neither is a thing the interview can do.
+var phaseAdmits = map[Phase]map[ActionKind]bool{
+	PhaseAwaitingOpening: {
+		ActionAskQuestion: true, ActionGiveObligedDisclosure: true,
+	},
+	PhaseDeciding: {
+		ActionAskQuestion: true, ActionFollowUp: true, ActionClarifyTranscript: true,
+		ActionTransitionTopic: true, ActionGiveObligedDisclosure: true,
+		ActionInviteCandidateQuestion: true, ActionWait: true, ActionWrapUp: true,
+	},
+	PhaseListening: {
+		ActionWait: true,
+	},
+	PhaseAssembling: {
+		ActionWait: true,
+	},
+	// Nothing is spoken into a dropped connection. A question asked while
+	// the candidate is not there is lost without anyone knowing it was
+	// asked, and the record would show it as answered by silence.
+	PhasePaused: {},
+	PhaseEnding: {},
+}
+
+// checkLifecycle answers whether this action is legal in this phase.
+func (v Validation) checkLifecycle(proposal ActionProposal) (ProposalOutcome, bool) {
+	if !known[proposal.Action] {
+		return terminal(RefusalUnknownAction, fmt.Sprintf(
+			"%q is not an action the controller implements", proposal.Action)), true
+	}
+	// An end is admissible from every live phase. ICT-10 makes every ending
+	// converge on one server-owned seal, and an end refused because the
+	// interviewer was mid-sentence is an interview that cannot be stopped.
+	if proposal.Action == ActionEndSession {
+		return ProposalOutcome{}, false
+	}
+	if !phaseAdmits[v.State.Phase][proposal.Action] {
+		return terminal(RefusalPhaseForbidsAction, fmt.Sprintf(
+			"%s is not something the interview can do while %s",
+			proposal.Action, v.State.Phase)), true
+	}
+	return ProposalOutcome{}, false
+}
+
+// checkPlan answers whether the plan permits this here and now.
+func (v Validation) checkPlan(proposal ActionProposal) (ProposalOutcome, bool) {
+	if proposal.Action == ActionEndSession || proposal.Action == ActionWait {
+		if proposal.RequestedWaitMS > maxWaitMS {
+			return terminal(RefusalWaitTooLong, fmt.Sprintf(
+				"a wait of %dms exceeds the %dms bound; waiting is not a way to extend the interview",
+				proposal.RequestedWaitMS, maxWaitMS)), true
+		}
+		return ProposalOutcome{}, false
+	}
+
+	stage, found := stageByID(v.Inputs.Plan, proposal.StageID)
+	if !found {
+		return terminal(RefusalUnknownStage, fmt.Sprintf(
+			"the pinned plan has no stage %q", proposal.StageID)), true
+	}
+
+	// A question is judged against the stage it would enter, which is not
+	// always the stage the interview is in: a stage that has spent its
+	// budget is still where the last question landed. Everything else is
+	// judged against the current stage, because a disclosure or an
+	// acknowledgement belongs to where the interview actually is.
+	expected := v.State.Stage.ID
+	if proposal.Action.asksAQuestion() {
+		next, room := v.Inputs.Plan.StageForNextQuestion(v.State.Stage)
+		if !room {
+			return terminal(RefusalStageBudgetSpent, fmt.Sprintf(
+				"no stage after %q can take another question; the plan's budget is spent",
+				v.State.Stage.ID)), true
+		}
+		expected = next.ID
+		stage = next
+	}
+	if proposal.StageID != expected {
+		return terminal(RefusalWrongStage, fmt.Sprintf(
+			"the proposal is for stage %q and %s belongs to %q",
+			proposal.StageID, proposal.Action, expected)), true
+	}
+
+	for _, target := range proposal.CoverageTargets {
+		item, owed := coverageItem(stage, target.ItemID)
+		if !owed {
+			return terminal(RefusalUnknownCoverageItem, fmt.Sprintf(
+				"stage %q owes no coverage of %q", stage.ID, target.ItemID)), true
+		}
+		for _, dimension := range target.Dimensions {
+			if !explores(item, dimension) {
+				return terminal(RefusalUnknownDimension, fmt.Sprintf(
+					"%q is not a dimension %q explores", dimension, item.ID)), true
+			}
+		}
+	}
+	return ProposalOutcome{}, false
+}
+
+// checkContent judges the words themselves, and normalizes what it may.
+func (v Validation) checkContent(proposal ActionProposal) ProposalOutcome {
+	if proposal.ReasonCode == "" {
+		return terminal(RefusalNoReason,
+			"a proposal with no reason code cannot be explained to a reviewer or a candidate")
+	}
+	if proposal.Action == ActionFollowUp && len(proposal.SourceSegmentIDs) == 0 {
+		return terminal(RefusalUngroundedFollowUp,
+			"a follow-up cites what the candidate said; one that cites nothing is a new question")
+	}
+	if !proposal.Action.speaks() {
+		return ProposalOutcome{Result: ProposalAccepted, Normalized: proposal}
+	}
+
+	tidied := collapseWhitespace(proposal.Content)
+	if tidied == "" {
+		return terminal(RefusalEmptyContent, fmt.Sprintf(
+			"%s speaks and the proposal carries nothing to say", proposal.Action))
+	}
+	if utf8.RuneCountInString(tidied) > maxContentRunes {
+		return terminal(RefusalContentTooLong, fmt.Sprintf(
+			"%d characters exceeds the %d a candidate can hold in their head",
+			utf8.RuneCountInString(tidied), maxContentRunes))
+	}
+	if count := strings.Count(tidied, "?"); count > 1 {
+		return terminal(RefusalCompoundQuestion, fmt.Sprintf(
+			"the proposal asks %d questions; a compound question is answered in one part and the rest is lost",
+			count))
+	}
+	if phrase := prohibitedIn(tidied, v.Mode); phrase != "" {
+		return terminal(RefusalProhibitedContent, fmt.Sprintf(
+			"the content evaluates or coaches (%q), which the candidate must not hear mid-interview", phrase))
+	}
+	for _, asked := range v.RecentQuestions {
+		if equivalent(asked, tidied) && proposal.Action != ActionClarifyTranscript {
+			return terminal(RefusalRepeatedQuestion, fmt.Sprintf(
+				"this repeats %q, which was already asked", asked))
+		}
+	}
+
+	normalized := proposal
+	normalized.Content = tidied
+	if tidied != proposal.Content {
+		// Declared rather than silent. Normalization is whitespace only, so
+		// saying it happened costs nothing and hides nothing; a prohibited
+		// or compound proposal is refused instead, because editing one into
+		// acceptable words would speak something no model proposed and
+		// nobody reviewed.
+		return ProposalOutcome{Result: ProposalNormalized, Normalized: normalized}
+	}
+	return ProposalOutcome{Result: ProposalAccepted, Normalized: normalized}
+}
+
+// prohibitedPhrases are the things an interviewer must not say mid-interview,
+// in every mode.
+//
+// A candidate told their answer was strong learns their standing before the
+// interview is over, which changes how they answer everything after it. This
+// is a floor and not a content filter: the real guarantee is that evaluation
+// happens after the seal, and this catches the obvious ways a fluent model
+// leaks a judgement into a question.
+var prohibitedPhrases = []string{
+	"strong answer", "good answer", "great answer", "excellent answer",
+	"weak answer", "poor answer", "wrong answer",
+	"well done", "that was strong", "that was weak",
+	"you scored", "your score", "you passed", "you failed",
+	"i would recommend you", "you should have",
+}
+
+// coachingPhrases are additionally prohibited in screening.
+//
+// Practice exists to coach, so the same sentence is the product working in
+// one mode and a hiring signal delivered mid-interview in the other. The rule
+// belongs to the mode, not to the sentence.
+var coachingPhrases = []string{
+	"a useful tip", "a better answer would", "try instead",
+	"next time", "my advice", "here is a tip",
+}
+
+// prohibitedIn answers which prohibited phrase the content contains, or "".
+func prohibitedIn(content, mode string) string {
+	lowered := strings.ToLower(content)
+	for _, phrase := range prohibitedPhrases {
+		if strings.Contains(lowered, phrase) {
+			return phrase
+		}
+	}
+	if mode == "screening" {
+		for _, phrase := range coachingPhrases {
+			if strings.Contains(lowered, phrase) {
+				return phrase
+			}
+		}
+	}
+	return ""
+}
+
+var whitespace = regexp.MustCompile(`\s+`)
+
+// collapseWhitespace is the whole of safe normalization: runs of space,
+// newlines and tabs become one space, and the ends are trimmed.
+func collapseWhitespace(content string) string {
+	return strings.TrimSpace(whitespace.ReplaceAllString(content, " "))
+}
+
+// equivalent says whether two questions are materially the same.
+//
+// Case and punctuation only. A cleverer comparison would refuse legitimately
+// different questions that happen to share words, and refusing a good
+// question costs the candidate an opportunity, which is worse than letting a
+// near-repeat through for a human reviewer to notice.
+func equivalent(first, second string) bool {
+	return normalizeQuestion(first) == normalizeQuestion(second)
+}
+
+func normalizeQuestion(text string) string {
+	lowered := strings.ToLower(collapseWhitespace(text))
+	return strings.Trim(lowered, " .,?!;:")
+}
+
+// stageByID finds a stage in the pinned plan.
+func stageByID(plan Plan, id string) (Stage, bool) {
+	for _, stage := range plan.Stages {
+		if stage.ID == id {
+			return stage, true
+		}
+	}
+	return Stage{}, false
+}
+
+// coverageItem finds one of a stage's coverage items.
+func coverageItem(stage Stage, id string) (CoverageItem, bool) {
+	for _, item := range stage.CoverageItems {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	return CoverageItem{}, false
+}
+
+// explores says whether an item lists a dimension.
+func explores(item CoverageItem, dimension string) bool {
+	for _, listed := range item.ExplorationDimensions {
+		if listed == dimension {
+			return true
+		}
+	}
+	return false
+}
+
+func terminal(code, detail string) ProposalOutcome {
+	return ProposalOutcome{Result: ProposalTerminal, ReasonCode: code, Detail: detail}
+}
+
+func stale(code, detail string) ProposalOutcome {
+	return ProposalOutcome{Result: ProposalStaleRecompute, ReasonCode: code, Detail: detail}
+}

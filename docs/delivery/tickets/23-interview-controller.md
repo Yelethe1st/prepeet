@@ -171,11 +171,21 @@ proposal names its action, its topic, its reason and the exact state it was comp
 refused when the world has moved.
 
 **Done when**
-- [ ] No raw model text changes the interview; only an accepted typed proposal does.
-- [ ] A proposal computed at a stale cursor, epoch or state digest is refused by name, and the
-      refusal reason is durable.
-- [ ] Stale, prohibited, repeated, compound, out-of-plan, over-budget and lifecycle-invalid
-      proposals each refuse with their own stable code.
+- [x] `interview.ActionProposal` carries its action, stage, topic, reason code, grounding segments
+      and the exact cursor, epoch and state digest it was computed from. `Validation.Validate` is
+      the only route to an executable action, and returns nothing speakable on any refusal.
+- [x] A stale cursor, epoch or state digest each refuse as `refused_stale_recompute` with their
+      own code, distinct from terminal refusals, because the answer is to recompute rather than
+      to fall back.
+- [x] Twenty-two stable refusal codes, enumerable through `RefusalCodes()`, covering the stale,
+      prohibited, coaching-in-screening, repeated, compound, over-long, ungrounded, out-of-plan,
+      over-budget, unknown-action and phase-invalid cases. Safe normalization is whitespace only
+      and is declared in the result rather than applied silently.
+
+`Plan.StageForNextQuestion` separates where the interview is from where the next question goes:
+they differ at every stage boundary, and a validator that conflated them would refuse the first
+question of every stage. The projection handed to the model resolves the stage through the same
+function, so a model is told the stage its proposal will be judged against.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

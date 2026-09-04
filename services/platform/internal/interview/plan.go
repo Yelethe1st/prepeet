@@ -192,6 +192,33 @@ type Plan struct {
 // exists and is last.
 func (p Plan) Closing() Stage { return p.Stages[len(p.Stages)-1] }
 
+// StageForNextQuestion answers which stage a next question would belong to,
+// given where the interview has reached.
+//
+// The fold names the stage the last question belonged to, which is what "where
+// are we" means. Deciding what to ask next is a different question, and it is
+// asked at exactly the moment the two disagree: a stage that has spent its
+// budget is still where the interview is, and is not where the next question
+// goes. Keeping them separate means the fold never has to guess forward and
+// this never has to look backward.
+//
+// Both the validator and the projection handed to the model resolve the stage
+// through here, so the stage a model is told it is in is the stage its
+// proposal will be judged against. False when no stage can take another
+// question, which is a real state and the reason a closing stage exists.
+func (p Plan) StageForNextQuestion(current StageState) (Stage, bool) {
+	asked := current.QuestionsAsked
+	for index := current.Index; index >= 0 && index < len(p.Stages); index++ {
+		if p.Stages[index].MaxQuestions > asked {
+			return p.Stages[index], true
+		}
+		// Only the stage the interview is actually in has questions already
+		// against it; every stage after it starts empty.
+		asked = 0
+	}
+	return Stage{}, false
+}
+
 // RequiredQuestions is the least number of questions this plan can be run
 // with: each stage's minimum, raised where required coverage owes more
 // opportunities than that minimum would provide.

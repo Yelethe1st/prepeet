@@ -293,12 +293,20 @@ facts. Required opportunity is deterministic; semantic exploration is model-prop
 validated against candidate-authored segments.
 
 **Done when**
-- [ ] Required items are scheduled fairly, and an unreached item carries the process reason that
-      left it unreached.
-- [ ] A coverage update citing interviewer text, an unknown identifier or an invalid transition
-      is refused without pretending the dimension was explored.
-- [ ] Nothing in the ledger is readable as a band, a score or a ranking, asserted by a test that
-      reads the whole document.
+- [x] `NextRequired` is the fair-opportunity scheduler as arithmetic: an item still owed its first
+      chance outranks a deeper probe of one already covered, whatever the conversation is doing.
+      Every unreached item carries an `UnreachedReason` and the sentence that explains it, stored
+      together so a surface cannot render the state without the process fact that produced it.
+- [x] `Explored` refuses an update citing a segment the candidate did not author, an unknown item
+      or dimension, a status outside the vocabulary, an "addressed" claim citing nothing, or an
+      exploration of an answer that was never given. A refusal leaves the dimension exactly as it
+      was, which is the failure mode a refusal exists to prevent.
+- [x] A test reads the whole of `coverage.go` and the serialized ledger and refuses any word that
+      could be read as a judgement. It caught two during implementation.
+
+Offering and reaching are separate statuses on purpose: asking is the interview's doing and
+answering is the candidate's, and collapsing them would let an unanswered question count as
+coverage.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

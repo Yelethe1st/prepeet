@@ -144,11 +144,19 @@ because it owns the events, the cursor, the epoch and the seal; Python builds th
 as a projection of the snapshot it is handed.
 
 **Done when**
-- [ ] Identical pins and events produce identical state, and a snapshot plus replay of the
-      suffix equals a full replay from zero.
-- [ ] A worker killed at any live phase resumes without losing position and without repeating an
-      action already accepted.
-- [ ] A snapshot whose digest does not match is discarded and rebuilt rather than trusted.
+- [x] `interview.Fold` is a pure function of pins and events, and `Resume` from a snapshot at
+      every cut point in a stream produces the same digest as a replay from zero. Asserted by
+      folding one stream at all twelve cut points and comparing.
+- [x] A snapshot survives the process in `interview.runtime_snapshot`, and a second worker resumes
+      from it to the same state a replay would give, proven against a real database in both modes.
+- [x] The digest is stored rather than recomputed, so an edited row disagrees with it and is
+      refused as `SNAPSHOT_MISMATCH`; so is a row written by another fold version, or against
+      another bundle. Rebuilding from the events is always available, so nothing needs to accept
+      a doubtful snapshot.
+
+Coverage, obligations and the accepted-action id are not yet folded: they arrive with ICT-12 and
+ICT-07, which is what they are for. What the fold holds today is phase, stage, cursor, epoch,
+question and turn counts, interruptions, and the active clock that excludes disconnected time.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

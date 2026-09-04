@@ -142,6 +142,39 @@ func (q *Queries) CurrentTimingPolicy(ctx context.Context) (CurrentTimingPolicyR
 	return i, err
 }
 
+const getRuntimeSnapshot = `-- name: GetRuntimeSnapshot :one
+SELECT session_id::text AS session_id, schema_version, bundle_digest,
+       folded_cursor, state, state_digest, written_at
+FROM interview.runtime_snapshot
+WHERE session_id = $1::uuid
+`
+
+type GetRuntimeSnapshotRow struct {
+	SessionID     string
+	SchemaVersion string
+	BundleDigest  string
+	FoldedCursor  int32
+	State         []byte
+	StateDigest   string
+	WrittenAt     time.Time
+}
+
+// What a resuming worker reads before deciding whether to trust it.
+func (q *Queries) GetRuntimeSnapshot(ctx context.Context, sessionID string) (GetRuntimeSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, getRuntimeSnapshot, sessionID)
+	var i GetRuntimeSnapshotRow
+	err := row.Scan(
+		&i.SessionID,
+		&i.SchemaVersion,
+		&i.BundleDigest,
+		&i.FoldedCursor,
+		&i.State,
+		&i.StateDigest,
+		&i.WrittenAt,
+	)
+	return i, err
+}
+
 const getSeal = `-- name: GetSeal :one
 SELECT session_id::text AS session_id, sealed_epoch, sealed_sequence,
        gaps, transcript_digest, bundle_digest, media_status, warnings,
@@ -1158,4 +1191,49 @@ func (q *Queries) TransitionSession(ctx context.Context, arg TransitionSessionPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertRuntimeSnapshot = `-- name: UpsertRuntimeSnapshot :exec
+INSERT INTO interview.runtime_snapshot
+    (session_id, candidate_id, tenant_id, schema_version, bundle_digest,
+     folded_cursor, state, state_digest)
+VALUES ($1::uuid, $2::uuid,
+        nullif($3::text, '')::uuid, $4::text,
+        $5::text, $6::int,
+        $7::jsonb, $8::text)
+ON CONFLICT (session_id) DO UPDATE SET
+    schema_version = excluded.schema_version,
+    bundle_digest  = excluded.bundle_digest,
+    folded_cursor  = excluded.folded_cursor,
+    state          = excluded.state,
+    state_digest   = excluded.state_digest,
+    written_at     = now()
+`
+
+type UpsertRuntimeSnapshotParams struct {
+	SessionID     string
+	CandidateID   string
+	TenantID      string
+	SchemaVersion string
+	BundleDigest  string
+	FoldedCursor  int32
+	State         []byte
+	StateDigest   string
+}
+
+// Replaced in place, never appended to. Snapshot history would be a second
+// record of the interview to disagree with the events; if a snapshot is
+// wrong the answer is the event stream, not an older snapshot.
+func (q *Queries) UpsertRuntimeSnapshot(ctx context.Context, arg UpsertRuntimeSnapshotParams) error {
+	_, err := q.db.Exec(ctx, upsertRuntimeSnapshot,
+		arg.SessionID,
+		arg.CandidateID,
+		arg.TenantID,
+		arg.SchemaVersion,
+		arg.BundleDigest,
+		arg.FoldedCursor,
+		arg.State,
+		arg.StateDigest,
+	)
+	return err
 }

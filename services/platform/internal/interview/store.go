@@ -432,6 +432,85 @@ func ReadyEvent(session Session, effects Effects, actor Actor) (*outbox.Event, e
 	}, nil
 }
 
+// SaveRuntimeSnapshot writes the controller's folded state for a session,
+// replacing whatever was there.
+//
+// The digest the fold produced is stored beside the state rather than
+// recomputed on read, which is what makes the check on the way back mean
+// anything: a row edited by a migration, a manual fix, or a version that
+// folded differently disagrees with it and is discarded.
+//
+// One row per session. Snapshot history would be a second record of the
+// interview, and a second record is a second thing to disagree with the
+// events; if a snapshot is ever wrong the answer is the event stream.
+func (s *Store) SaveRuntimeSnapshot(ctx context.Context, session Session, state RuntimeState) error {
+	body, err := json.Marshal(state)
+	if err != nil {
+		return fmt.Errorf("interview: encoding the runtime snapshot: %w", err)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("interview: beginning the snapshot write: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return err
+	}
+	if err := db.New(tx).UpsertRuntimeSnapshot(ctx, db.UpsertRuntimeSnapshotParams{
+		SessionID:     session.ID,
+		CandidateID:   session.CandidateID,
+		TenantID:      session.TenantID,
+		SchemaVersion: state.SchemaVersion,
+		BundleDigest:  state.BundleDigest,
+		FoldedCursor:  int32(state.FoldedCursor),
+		State:         body,
+		StateDigest:   state.StateDigest,
+	}); err != nil {
+		return fmt.Errorf("interview: writing the runtime snapshot: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+// RuntimeSnapshot reads a session's stored state, and says plainly when
+// there is none.
+//
+// Absence is the ordinary case, not a failure: every session begins without
+// one, and a caller that read absence as an error would retry forever at the
+// start of every interview. The caller decides what to do with what comes
+// back; this method does not verify it, because Resume is where verification
+// belongs and doing it twice would let the two disagree.
+func (s *Store) RuntimeSnapshot(ctx context.Context, session Session) (RuntimeState, bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return RuntimeState{}, false, fmt.Errorf("interview: beginning the snapshot read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return RuntimeState{}, false, err
+	}
+	row, err := db.New(tx).GetRuntimeSnapshot(ctx, session.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RuntimeState{}, false, nil
+	}
+	if err != nil {
+		return RuntimeState{}, false, fmt.Errorf("interview: reading the runtime snapshot: %w", err)
+	}
+
+	var state RuntimeState
+	if err := json.Unmarshal(row.State, &state); err != nil {
+		return RuntimeState{}, false, fmt.Errorf("interview: the stored runtime snapshot does not decode: %w", err)
+	}
+	// The digest and the schema version come from their own columns rather
+	// than from the document, so an edit to the document is measured against
+	// something the edit did not touch.
+	state.StateDigest = row.StateDigest
+	state.SchemaVersion = row.SchemaVersion
+	return state, true, nil
+}
+
 // Bundle answers a session's frozen bundle document under its own scope.
 func (s *Store) Bundle(ctx context.Context, sessionID, mode, candidateID, tenantID string) ([]byte, error) {
 	tx, err := s.pool.Begin(ctx)

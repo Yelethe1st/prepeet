@@ -336,3 +336,29 @@ SELECT id::text AS id, cause, occurred_at, duration_seconds, connection_epoch
 FROM interview.interruption
 WHERE session_id = sqlc.arg(session_id)::uuid
 ORDER BY occurred_at;
+
+-- name: UpsertRuntimeSnapshot :exec
+-- Replaced in place, never appended to. Snapshot history would be a second
+-- record of the interview to disagree with the events; if a snapshot is
+-- wrong the answer is the event stream, not an older snapshot.
+INSERT INTO interview.runtime_snapshot
+    (session_id, candidate_id, tenant_id, schema_version, bundle_digest,
+     folded_cursor, state, state_digest)
+VALUES (sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
+        nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(schema_version)::text,
+        sqlc.arg(bundle_digest)::text, sqlc.arg(folded_cursor)::int,
+        sqlc.arg(state)::jsonb, sqlc.arg(state_digest)::text)
+ON CONFLICT (session_id) DO UPDATE SET
+    schema_version = excluded.schema_version,
+    bundle_digest  = excluded.bundle_digest,
+    folded_cursor  = excluded.folded_cursor,
+    state          = excluded.state,
+    state_digest   = excluded.state_digest,
+    written_at     = now();
+
+-- name: GetRuntimeSnapshot :one
+-- What a resuming worker reads before deciding whether to trust it.
+SELECT session_id::text AS session_id, schema_version, bundle_digest,
+       folded_cursor, state, state_digest, written_at
+FROM interview.runtime_snapshot
+WHERE session_id = sqlc.arg(session_id)::uuid;

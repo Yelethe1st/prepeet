@@ -70,6 +70,146 @@ def _v2_brief() -> Brief:
     )
 
 
+# ICT-13: the controller context, as the platform projects it.
+CONTEXT = {
+    "schema_version": "controller-context-1",
+    "stage_id": "technical_depth",
+    "stage_kind": "coverage",
+    "allowed_actions": ["ask_question", "end_session", "follow_up", "wait"],
+    "questions_remaining_in_stage": 4,
+    "follow_ups_per_topic": 3,
+    "remaining_ms": 900_000,
+    "threshold": "running",
+    "coverage": [
+        {
+            "id": "systems-design",
+            "required": True,
+            "priority": 1,
+            "status": "opportunity_offered",
+            "dimensions": ["specific_example", "tradeoffs", "outcome"],
+        },
+        {
+            "id": "collaboration",
+            "required": True,
+            "priority": 2,
+            "status": "not_started",
+            "dimensions": ["specific_example", "candidate_action"],
+        },
+    ],
+    "next_required": "collaboration",
+    "recent_questions": ["Tell me about a system you designed."],
+    "fallbacks": {
+        "specific_example": "Could you ground that in one specific example?",
+        "tradeoffs": "What alternatives did you weigh?",
+        "outcome": "What happened as a result?",
+        "close": "Thank you. Your interview is complete.",
+    },
+    "rules": [
+        "Ask exactly one question.",
+        "Never evaluate, score, praise or criticise an answer during the interview.",
+    ],
+}
+
+
+class TestTheModelReasonsFromStateRatherThanProse:
+    """ICT-13: what Go computed reaches the prompt as numbers and names.
+
+    The prompt used to say "follow this plan in order" and list some stage
+    names. A model told about a budget in prose believes it has one, which is
+    a different thing from an interview that has one, and the difference
+    arrives as a candidate asked a question the stage had no room for.
+    """
+
+    def test_the_state_reaches_the_prompt(self) -> None:
+        """Stage, coverage, budgets and time, as the controller computed them."""
+        prompt = system_prompt(_v2_brief(), context=CONTEXT)
+
+        assert "technical_depth" in prompt
+        assert "collaboration" in prompt, "the model was not told what is still owed"
+        assert "4" in prompt, "the model was not told how many questions remain"
+        assert "15 minutes" in prompt or "900" in prompt
+
+    def test_the_rules_are_the_platforms_rather_than_the_prompts(self) -> None:
+        """A rule in two places is a rule that will disagree with itself."""
+        prompt = system_prompt(_v2_brief(), context=CONTEXT)
+
+        for rule in CONTEXT["rules"]:
+            assert rule in prompt
+
+    def test_a_question_already_asked_is_named_so_it_can_be_avoided(self) -> None:
+        """Being refused for a repeat costs a turn the candidate sat through."""
+        prompt = system_prompt(_v2_brief(), context=CONTEXT)
+
+        assert "Tell me about a system you designed." in prompt
+
+    def test_without_a_context_the_prompt_still_works(self) -> None:
+        """A session projected before this existed still runs.
+
+        The controller rolls out per boundary (ICT-14), so for a while some
+        sessions have a projection and some do not, and the one without must
+        not be an interview that fails to start.
+        """
+        prompt = system_prompt(_v2_brief())
+
+        assert "Senior Backend Engineer" in prompt
+        assert "intro" in prompt
+
+
+class BrokenModel:
+    """A provider that raises, which is what makes a fallback happen.
+
+    An empty reply is an ending rather than a failure, so it never reaches
+    the fallback path; only a provider that errors or hangs does.
+    """
+
+    async def __call__(self, system: str, messages: list[dict[str, str]]) -> str:
+        """Fail the way a rate-limited provider fails."""
+        raise RuntimeError("429 rate limited")
+
+
+class TestTheFallbackIsPlanAware:
+    """ICT-13: approved words for this moment, not a generic question.
+
+    A generic question asked at a moment the plan had a specific obligation
+    for is how a provider outage quietly costs a candidate their coverage, and
+    afterwards it looks like nothing worse than a slightly odd interview.
+    """
+
+    def test_the_fallback_comes_from_the_plans_own_templates(self) -> None:
+        """The words the plan published for the dimension being explored."""
+        interviewer = ModelInterviewer(
+            brief=_v2_brief(), complete=BrokenModel(), context=CONTEXT, max_questions=4
+        )
+
+        turn = asyncio.run(interviewer.next_question("I led the migration."))
+
+        assert turn is not None
+        assert turn.text in CONTEXT["fallbacks"].values(), (
+            f"{turn.text!r} is not one of the plan's approved fallbacks"
+        )
+        assert turn.model_version.endswith("/fallback")
+
+    def test_the_closing_fallback_is_not_used_mid_interview(self) -> None:
+        """Ending the interview because a provider blinked is not a fallback."""
+        interviewer = ModelInterviewer(
+            brief=_v2_brief(), complete=BrokenModel(), context=CONTEXT, max_questions=4
+        )
+
+        turn = asyncio.run(interviewer.next_question("I led the migration."))
+
+        assert turn is not None
+        assert turn.text != CONTEXT["fallbacks"]["close"]
+
+    def test_with_no_context_the_built_in_fallbacks_still_answer(self) -> None:
+        """A degraded interview is better than a silent one."""
+        interviewer = ModelInterviewer(brief=_v2_brief(), complete=BrokenModel(), max_questions=4)
+
+        turn = asyncio.run(interviewer.next_question("I led the migration."))
+
+        assert turn is not None
+        assert turn.text
+
+
 class TestThePlanReachesTheModelAsStages:
     """ICT-05 changed the plan's shape, so its readers had to follow.
 

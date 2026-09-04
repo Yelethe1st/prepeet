@@ -135,6 +135,37 @@ async def fetch_brief(target: TimelineTarget) -> Brief:
     return await asyncio.to_thread(_fetch_brief_blocking, target)
 
 
+async def fetch_context(target: TimelineTarget) -> dict[str, object]:
+    """Read the controller's projection: what the model reasons from (ICT-13).
+
+    An empty dict when the platform serves none, because the controller rolls
+    out per boundary and a session without a projection is one the agent still
+    has to run. The prompt falls back to the brief alone.
+    """
+    return await asyncio.to_thread(_fetch_context_blocking, target)
+
+
+def _fetch_context_blocking(target: TimelineTarget) -> dict[str, object]:
+    base = target.api_url.rstrip("/")
+    url = (
+        f"{base}/api/v1/internal/interviews/{target.session_id}/context"
+        f"?candidate_id={target.candidate_id}"
+    )
+    request = urllib.request.Request(
+        url, headers={"Authorization": f"Bearer {target.service_token}"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            document = json.loads(response.read())
+    except (urllib.error.HTTPError, OSError, ValueError):
+        # Deliberately swallowed. A projection the platform cannot serve is a
+        # less informed interview; an interview that fails to start because
+        # its projection could not be fetched is no interview at all, and the
+        # candidate is already in the room.
+        return {}
+    return dict(document) if isinstance(document, dict) else {}
+
+
 def _fetch_brief_blocking(target: TimelineTarget) -> Brief:
     base = target.api_url.rstrip("/")
     url = (

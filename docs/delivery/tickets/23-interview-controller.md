@@ -342,11 +342,22 @@ owed, and how long is left, and reasons about what is worth asking next inside c
 cannot change.
 
 **Done when**
-- [ ] The model receives stage, coverage, obligations and remaining time as state, not prose.
-- [ ] Provider failure falls back to plan-aware approved templates that respect topic and closing
-      state, never a generic question.
-- [ ] Question quality, repetition and coverage are benchmarked across roles, personas, answer
-      shapes and providers before the model drives an interview.
+- [x] `interview.Project` builds the controller context — stage, allowed actions, coverage owed,
+      question and follow-up budgets, remaining time, questions already asked, the mode's rules —
+      served at `GET /internal/interviews/{id}/context` and rendered into the prompt as facts. The
+      stage resolves through the same `StageForNextQuestion` the validator uses, so a model is
+      told the stage its proposal will actually be judged against.
+- [x] The fallback draws from the pinned plan's own templates for the dimensions this stage may
+      explore, never the closing template mid-interview. Ending an interview because a provider
+      blinked is a different outcome, not a fallback.
+- [ ] Benchmarking across roles, personas, answer shapes and providers. This is a harness, and it
+      belongs beside QUA-03's human benchmark rather than inside the controller: both answer
+      "is the model good enough for this boundary", and building two would give two answers.
+
+The projection carries no judgement, asserted by encoding it and searching for the vocabulary; the
+`rules` array is excluded from that scan and separately asserted to contain it, because a rule
+against scoring has to say "score". A session with no projection still runs on the brief alone,
+because the controller rolls out per boundary and the session without one must not fail to start.
 
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 

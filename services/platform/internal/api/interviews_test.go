@@ -115,6 +115,14 @@ func (f *fakeInterviews) EndAsService(_ context.Context, sessionID, candidateID,
 	return f.receipt, nil
 }
 
+func (f *fakeInterviews) ControllerContext(_ context.Context, sessionID, candidateID string) (map[string]any, error) {
+	f.users = append(f.users, "context:"+candidateID+":"+sessionID)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return map[string]any{"schema_version": "controller-context-1", "stage_id": "competencies"}, nil
+}
+
 func (f *fakeInterviews) MySessions(_ context.Context, userID string) ([]api.InterviewSession, error) {
 	f.users = append(f.users, "list:"+userID)
 	if f.err != nil {

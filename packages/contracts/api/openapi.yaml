@@ -2985,6 +2985,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /internal/interviews/{sessionId}/context:
+    get:
+      tags: [internal]
+      operationId: getControllerContext
+      x-prepeet-capability: service
+      summary: What the interviewer needs to decide the next action
+      description: |
+        The interview's state as the controller computes it (ICT-13): where
+        it has reached, what coverage is still owed, which actions are
+        admissible right now, how long is left, and the approved words to
+        use if the provider does not answer.
+
+        A projection, rebuildable from authoritative state, so it is never a
+        second record of the interview handed to the one component that must
+        not hold one. It carries no judgement about the candidate: the model
+        is deciding what to ask next, and a hint about how they are doing
+        would make that decision an assessment nobody reviewed.
+
+        `based_on_cursor` and `expected_state_digest` are what a proposal
+        echoes back, so an answer computed before the candidate finished
+        speaking can be told from one computed after.
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - name: candidate_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The state the model reasons from.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                description: |
+                  The controller context document, whose shape is versioned
+                  by its own schema_version rather than by this contract:
+                  the model's projection changes with the controller, and
+                  pinning it here would make every controller change an API
+                  change.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /internal/interviews/{sessionId}/end:
     post:
       tags: [internal]

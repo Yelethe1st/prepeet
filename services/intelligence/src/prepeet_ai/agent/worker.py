@@ -27,7 +27,12 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
     from prepeet_ai.agent.ports import Interviewer
     from prepeet_ai.agent.providers import NoSpeech, ProviderConfig
     from prepeet_ai.agent.scripted import ScriptedInterviewer
-    from prepeet_ai.agent.timeline import PlatformTimeline, TimelineTarget, fetch_brief
+    from prepeet_ai.agent.timeline import (
+        PlatformTimeline,
+        TimelineTarget,
+        fetch_brief,
+        fetch_context,
+    )
 
     async def entrypoint(ctx: agents.JobContext) -> None:
         await ctx.connect(auto_subscribe=agents.AutoSubscribe.AUDIO_ONLY)
@@ -76,9 +81,16 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
         if model_config is not None:
             try:
                 brief = await fetch_brief(timeline_target)
+                # The controller's projection (ICT-13): where the interview
+                # is, what coverage is owed, the budgets, and the approved
+                # words for a provider that stops answering. Empty when the
+                # platform serves none, which is a less informed interview
+                # rather than a failed one.
+                context = await fetch_context(timeline_target)
                 interviewer = ModelInterviewer(
                     brief=brief,
                     complete=completer_from_config(model_config),
+                    context=context,
                     version=model_config.version,
                     timeout_seconds=model_config.timeout_seconds,
                 )

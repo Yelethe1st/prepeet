@@ -178,8 +178,19 @@ def question_budget(plan: dict[str, object]) -> int:
     return total if stated else 0
 
 
-def system_prompt(brief: Brief) -> str:
-    """The interviewer's standing instructions, from the brief."""
+def system_prompt(brief: Brief, context: dict[str, object] | None = None) -> str:
+    """The interviewer's standing instructions, from the brief and the state.
+
+    With a controller context (ICT-13) the prompt carries what Go computed:
+    the stage, what coverage is still owed, how many questions the stage has
+    room for, how long is left, and the rules the validator will hold the
+    model to. A model told about a budget in prose believes it has one, which
+    is a different thing from an interview that has one.
+
+    Without one it falls back to the brief alone, because the controller rolls
+    out per boundary and for a while some sessions have a projection and some
+    do not. The one without must not be an interview that fails to start.
+    """
     competencies = ", ".join(brief.competencies) or "the role's core competencies"
     names = stage_names(brief.plan)
     plan_line = ""
@@ -201,7 +212,53 @@ def system_prompt(brief: Brief) -> str:
         f"5. When the plan is complete or time is up, reply with exactly {END_MARKER} "
         "and nothing else.",
     )
-    return "\n".join(line for line in lines if line)
+    return "\n".join(line for line in (*lines, *_state_lines(context)) if line)
+
+
+def _state_lines(context: dict[str, object] | None) -> tuple[str, ...]:
+    """The controller's own state, as lines the model reads.
+
+    Facts, not advice. Everything here was computed by the component that will
+    also judge the proposal, so a model that respects these lines is one whose
+    proposals are accepted, and the two cannot drift apart into a rule the
+    prompt states and the validator does not enforce.
+    """
+    if not context:
+        return ()
+
+    lines = ["", "The interview as it stands right now:"]
+    if stage := context.get("stage_id"):
+        lines.append(f"- You are in stage {stage}.")
+    if remaining := context.get("questions_remaining_in_stage"):
+        lines.append(f"- This stage has room for {remaining} more questions.")
+    if follow_ups := context.get("follow_ups_per_topic"):
+        lines.append(f"- At most {follow_ups} follow-ups on any one topic.")
+    if isinstance(context.get("remaining_ms"), int):
+        minutes = int(context["remaining_ms"]) // 60_000
+        lines.append(f"- About {minutes} minutes of asking time left.")
+
+    owed = [
+        str(item.get("id"))
+        for item in context.get("coverage", [])
+        if isinstance(item, dict) and item.get("status") == "not_started"
+    ]
+    if owed:
+        lines.append("- Still owed an opportunity: " + ", ".join(owed) + ".")
+    if nxt := context.get("next_required"):
+        lines.append(f"- Reach {nxt} next unless the candidate's answer makes that jarring.")
+
+    if asked := context.get("recent_questions"):
+        lines.append("- Already asked, so do not repeat: " + " | ".join(str(q) for q in asked))
+
+    rules = context.get("rules")
+    if isinstance(rules, list) and rules:
+        # The platform's rules rather than the prompt's own. A rule written in
+        # two places is a rule that will eventually disagree with itself, and
+        # the copy that is not enforced is the one people will read.
+        lines.append("")
+        lines.append("Rules this interview is held to:")
+        lines.extend(f"- {rule}" for rule in rules)
+    return tuple(lines)
 
 
 @dataclass
@@ -210,6 +267,10 @@ class ModelInterviewer:
 
     brief: Brief
     complete: Complete
+    # The controller's projection (ICT-13), when the platform served one. It
+    # carries the stage, what coverage is owed, the budgets, and the approved
+    # words to use when the provider does not answer.
+    context: dict[str, object] | None = None
     max_questions: int = 0
     # version is recorded on every turn boundary: which provider and model
     # asked this question, so a session's provenance names it.
@@ -257,7 +318,7 @@ class ModelInterviewer:
         started = time.monotonic()
         try:
             raw = await asyncio.wait_for(
-                self.complete(system_prompt(self.brief), list(self._history)),
+                self.complete(system_prompt(self.brief, self.context), list(self._history)),
                 timeout=self.timeout_seconds,
             )
         except asyncio.CancelledError:
@@ -305,12 +366,50 @@ class ModelInterviewer:
         """
         if self._consecutive_failures > self.max_consecutive_failures:
             return None
-        text = FALLBACK_QUESTIONS[self._asked % len(FALLBACK_QUESTIONS)]
+        text = self._fallback_text()
         self._history.append({"role": "assistant", "content": text})
         self._asked += 1
         # The provenance says the model did not ask this. Every turn records
         # which model asked it, so the one case where none did has to say so.
         return Turn(text=text, latency_ms=0, model_version=f"{self.version}/fallback")
+
+    def _fallback_text(self) -> str:
+        """Approved words for this moment, from the plan when there are any.
+
+        A generic question asked at a moment the plan had a specific
+        obligation for is how a provider outage quietly costs a candidate
+        their coverage, and afterwards it reads as nothing worse than a
+        slightly odd interview.
+
+        The plan's templates are keyed by exploration dimension, so the ones
+        this stage can use come from what its coverage items explore. The
+        closing template is never among them: ending an interview because a
+        provider blinked is not a fallback, it is a different outcome.
+        """
+        approved = self._plan_fallbacks()
+        if approved:
+            return approved[self._asked % len(approved)]
+        return FALLBACK_QUESTIONS[self._asked % len(FALLBACK_QUESTIONS)]
+
+    def _plan_fallbacks(self) -> list[str]:
+        """The templates this stage may use, in a stable order."""
+        if not self.context:
+            return []
+        templates = self.context.get("fallbacks")
+        if not isinstance(templates, dict):
+            return []
+
+        usable: list[str] = []
+        coverage = self.context.get("coverage")
+        for item in coverage if isinstance(coverage, list) else []:
+            if not isinstance(item, dict):
+                continue
+            dimensions = item.get("dimensions")
+            for dimension in dimensions if isinstance(dimensions, list) else []:
+                words = templates.get(str(dimension))
+                if isinstance(words, str) and words.strip() and words not in usable:
+                    usable.append(words)
+        return usable
 
     async def opening(self) -> Turn:
         """Greet and ask the first question; for a retake, ask exactly the original question."""

@@ -1759,6 +1759,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/interviews/{sessionId}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the interviewer needs to decide the next action
+         * @description The interview's state as the controller computes it (ICT-13): where
+         *     it has reached, what coverage is still owed, which actions are
+         *     admissible right now, how long is left, and the approved words to
+         *     use if the provider does not answer.
+         *
+         *     A projection, rebuildable from authoritative state, so it is never a
+         *     second record of the interview handed to the one component that must
+         *     not hold one. It carries no judgement about the candidate: the model
+         *     is deciding what to ask next, and a hint about how they are doing
+         *     would make that decision an assessment nobody reviewed.
+         *
+         *     `based_on_cursor` and `expected_state_digest` are what a proposal
+         *     echoes back, so an answer computed before the candidate finished
+         *     speaking can be told from one computed after.
+         */
+        get: operations["getControllerContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/interviews/{sessionId}/end": {
         parameters: {
             query?: never;
@@ -6220,6 +6253,35 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getControllerContext: {
+        parameters: {
+            query: {
+                candidate_id: string;
+            };
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state the model reasons from. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     endInterviewAsService: {

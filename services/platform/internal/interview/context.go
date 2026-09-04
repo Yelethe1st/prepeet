@@ -1,0 +1,293 @@
+package interview
+
+import "sort"
+
+// The controller's projection: what the model is told (ICT-13).
+//
+// The prompt used to say "follow this plan in order", list some stage names,
+// and hope. A model told about a budget in prose is a model that believes it
+// has a budget, which is a different thing from an interview that has one, and
+// the difference arrives as a candidate asked a ninth question in an
+// eight-question stage.
+//
+// So Go computes what is true and hands it over: where the interview is, what
+// coverage is still owed, which actions are admissible right now, how long is
+// left, and what to say if the provider does not answer. The model reasons
+// inside constraints it can read and cannot change.
+//
+// Two properties make this safe. It is a projection, rebuildable from
+// authoritative state, so it is never a second source of truth handed to the
+// one component that must not hold one. And it carries no judgement: the model
+// is deciding what to ask next, and a hint about how the candidate is doing
+// would make that decision an assessment nobody reviewed.
+
+// ContextSchemaVersion names the projection's shape.
+//
+// Versioned because a model prompted against one shape and judged against
+// another is being tested on something it was never given.
+const ContextSchemaVersion = "controller-context-1"
+
+// CoverageBrief is one obligation as the model sees it.
+type CoverageBrief struct {
+	ID       string         `json:"id"`
+	Required bool           `json:"required"`
+	Priority int            `json:"priority"`
+	Status   CoverageStatus `json:"status"`
+	// Dimensions is what this item may be explored along, so a proposal
+	// naming something else is a mistake the model can avoid rather than a
+	// refusal it has to learn from.
+	Dimensions []string `json:"dimensions"`
+	// Explored is what the conversation already contains for each
+	// dimension, so the model can tell an unexplored angle from one it has
+	// already covered.
+	Explored map[string]ExplorationStatus `json:"explored,omitempty"`
+}
+
+// ControllerContext is the state the model reasons from.
+type ControllerContext struct {
+	SchemaVersion string `json:"schema_version"`
+	SessionID     string `json:"session_id"`
+	Mode          string `json:"mode"`
+	BundleDigest  string `json:"bundle_digest"`
+
+	// The three fields a proposal must echo back, so its answer can be
+	// bound to the state it actually saw. Without them a proposal computed
+	// before the candidate finished speaking cannot be told from one
+	// computed after.
+	ConnectionEpoch     int    `json:"connection_epoch"`
+	BasedOnCursor       int    `json:"based_on_cursor"`
+	ExpectedStateDigest string `json:"expected_state_digest"`
+
+	Phase Phase `json:"phase"`
+	// StageID is the stage a next question belongs to, resolved through the
+	// same function the validator uses, so the model is told the stage its
+	// proposal will be judged against rather than the one the last question
+	// landed in. They differ at every stage boundary.
+	StageID   string `json:"stage_id"`
+	StageKind string `json:"stage_kind"`
+
+	// AllowedActions is what is admissible right now, computed rather than
+	// described. Offering an action the validator would refuse wastes a
+	// provider call and teaches the model a rule that is not true.
+	AllowedActions []ActionKind `json:"allowed_actions"`
+
+	QuestionsRemainingInStage int `json:"questions_remaining_in_stage"`
+	FollowUpsPerTopic         int `json:"follow_ups_per_topic"`
+
+	RemainingMS int64     `json:"remaining_ms"`
+	Threshold   Threshold `json:"threshold"`
+
+	Coverage []CoverageBrief `json:"coverage"`
+	// NextRequired is what the fair-opportunity scheduler says to reach
+	// next, so the model does not have to derive fairness for itself.
+	NextRequired string `json:"next_required,omitempty"`
+
+	// RecentQuestions are the words already used, so a repeat is something
+	// the model can avoid rather than something it is refused for.
+	RecentQuestions []string `json:"recent_questions,omitempty"`
+
+	// Fallbacks are the approved words for each thing this stage may need
+	// to say. Plan-aware, because a generic question asked at a moment the
+	// plan had a specific obligation for is how a provider outage quietly
+	// costs a candidate their coverage.
+	Fallbacks map[string]string `json:"fallbacks,omitempty"`
+
+	// Rules are the mode's standing constraints, in the words the model is
+	// held to. They restate what the validator enforces: a model told the
+	// rule can comply, and one that is only refused afterwards has already
+	// spent a turn.
+	Rules []string `json:"rules"`
+
+	// Warnings are conditions relevant to the next action, such as an
+	// interruption the candidate should not be blamed for.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// ProjectionInputs is everything the projection is built from.
+type ProjectionInputs struct {
+	Runtime         RuntimeInputs
+	State           RuntimeState
+	Mode            string
+	Coverage        *Coverage
+	Timing          TimingPolicy
+	RecentQuestions []string
+}
+
+// Project builds the model's context from authoritative state.
+//
+// Deterministic: the same state projects identically, which is what makes it a
+// projection rather than a second record. Nothing is read here that the
+// controller does not already hold.
+func Project(inputs ProjectionInputs) ControllerContext {
+	plan := inputs.Runtime.Plan
+	standing := StandingOf(plan, inputs.State, inputs.Timing)
+
+	context := ControllerContext{
+		SchemaVersion: ContextSchemaVersion,
+		SessionID:     inputs.State.SessionID,
+		Mode:          inputs.Mode,
+		BundleDigest:  inputs.State.BundleDigest,
+
+		ConnectionEpoch:     inputs.State.ConnectionEpoch,
+		BasedOnCursor:       inputs.State.FoldedCursor,
+		ExpectedStateDigest: inputs.State.StateDigest,
+
+		Phase:           inputs.State.Phase,
+		StageID:         inputs.State.Stage.ID,
+		RemainingMS:     standing.RemainingMS,
+		Threshold:       standing.Threshold,
+		RecentQuestions: inputs.RecentQuestions,
+		Fallbacks:       map[string]string{},
+		Rules:           rulesFor(inputs.Mode),
+	}
+
+	// The stage a next question would enter, and its budget. A model told
+	// about the stage the last question landed in would propose into a
+	// stage that has no room and be refused for it.
+	if next, room := plan.StageForNextQuestion(inputs.State.Stage); room {
+		context.StageID = next.ID
+		context.StageKind = string(next.Kind)
+		asked := 0
+		if next.ID == inputs.State.Stage.ID {
+			asked = inputs.State.Stage.QuestionsAsked
+		}
+		context.QuestionsRemainingInStage = next.MaxQuestions - asked
+		if next.MaxFollowUpsPerTopic != nil {
+			context.FollowUpsPerTopic = *next.MaxFollowUpsPerTopic
+		}
+		context.Fallbacks = fallbacksFor(plan, next)
+	}
+
+	if inputs.Coverage != nil {
+		context.Coverage = coverageBriefs(plan, inputs.Coverage)
+		context.NextRequired = inputs.Coverage.NextRequired()
+	}
+	context.AllowedActions = allowedActions(inputs.State.Phase, standing,
+		context.QuestionsRemainingInStage)
+
+	if inputs.State.InterruptionCount > 0 {
+		context.Warnings = append(context.Warnings,
+			"This interview was interrupted. Time lost to the interruption is not the candidate's, and nothing they missed is theirs to account for.")
+	}
+	return context
+}
+
+// allowedActions computes what is admissible now.
+//
+// It agrees with the validator by construction rather than by comment: both
+// read the same phase table and the same standing, so an action offered here
+// is one a proposal can actually carry.
+func allowedActions(phase Phase, standing TimeStanding, questionsLeft int) []ActionKind {
+	if standing.PastHardDeadline {
+		// Past here the controller is ending the interview whatever the
+		// model proposes, so offering anything else invites a proposal that
+		// will be refused and a turn the candidate waits through.
+		return []ActionKind{ActionEndSession}
+	}
+
+	var allowed []ActionKind
+	for action := range phaseAdmits[phase] {
+		if action.asksAQuestion() && (!standing.CanAsk || questionsLeft <= 0) {
+			continue
+		}
+		allowed = append(allowed, action)
+	}
+	// Ending is admissible from every live phase, so it is offered from
+	// every live phase: an interview that cannot be ended while the
+	// interviewer is mid-sentence is one that cannot be ended.
+	if phase != PhasePaused && phase != PhaseEnding {
+		allowed = append(allowed, ActionEndSession)
+	}
+	sort.Slice(allowed, func(a, b int) bool { return allowed[a] < allowed[b] })
+	return allowed
+}
+
+// coverageBriefs renders the ledger for the model, in the ledger's own stable
+// order so two projections of one interview agree.
+func coverageBriefs(plan Plan, ledger *Coverage) []CoverageBrief {
+	dimensions := map[string][]string{}
+	for _, stage := range plan.Stages {
+		for _, item := range stage.CoverageItems {
+			dimensions[item.ID] = item.ExplorationDimensions
+		}
+	}
+
+	entries := ledger.Items()
+	briefs := make([]CoverageBrief, 0, len(entries))
+	for _, entry := range entries {
+		brief := CoverageBrief{
+			ID: entry.ID, Required: entry.Required, Priority: entry.Priority,
+			Status: entry.Status, Dimensions: dimensions[entry.ID],
+		}
+		if explored := ledger.Explorations(entry.ID); len(explored) > 0 {
+			brief.Explored = explored
+		}
+		briefs = append(briefs, brief)
+	}
+	return briefs
+}
+
+// fallbacksFor is the approved words this stage may need.
+//
+// Only what the stage can actually use, rather than the plan's whole set: a
+// model handed a closing line while three topics remain is a model that may
+// decide to use it.
+func fallbacksFor(plan Plan, stage Stage) map[string]string {
+	needed := map[string]string{}
+	keep := func(key string) {
+		if words, present := plan.FallbackTemplates[key]; present && words != "" {
+			needed[key] = words
+		}
+	}
+	switch stage.Kind {
+	case StageOpening:
+		keep("opening")
+	case StageClosing:
+		keep("close")
+	case StageCoverage:
+		for _, item := range stage.CoverageItems {
+			for _, dimension := range item.ExplorationDimensions {
+				keep(dimension)
+			}
+		}
+	case StageCandidateQuestions:
+		// The candidate asks; there is no question to generate and so
+		// nothing to fall back to.
+	}
+	// The closing words are always available, because the one moment a
+	// fallback matters most is the one where the interview has to end well
+	// and the provider has stopped answering.
+	keep("close")
+	return needed
+}
+
+// universalRules are what no interview may do, in any mode.
+//
+// They restate what the validator enforces, deliberately. A model told the
+// rule can comply with it; one that is only refused afterwards has already
+// spent a turn of the candidate's interview finding out.
+var universalRules = []string{
+	"Ask exactly one question. A compound question is answered in one part and the rest is lost.",
+	"Never evaluate, score, praise or criticise an answer during the interview. Acknowledge briefly and move on.",
+	"Never state a fact about the candidate they did not say themselves.",
+	"Do not repeat a question already asked unless you are explicitly clarifying something that may have been misheard.",
+}
+
+// screeningRules are what a screening interview may additionally not do.
+//
+// Practice exists to coach, so the same sentence is the product working in one
+// mode and a hiring signal delivered mid-interview in the other. The rule
+// belongs to the mode, not to the sentence.
+var screeningRules = []string{
+	"Give no advice, coaching or suggestions. This is an assessment, and a tip mid-interview is a hiring signal delivered to the candidate.",
+	"Do not indicate how the interview is going, in words or in tone.",
+}
+
+func rulesFor(mode string) []string {
+	rules := make([]string, len(universalRules))
+	copy(rules, universalRules)
+	if mode == "screening" {
+		rules = append(rules, screeningRules...)
+	}
+	return rules
+}

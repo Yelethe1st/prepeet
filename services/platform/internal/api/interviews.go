@@ -77,6 +77,12 @@ type Interviews interface {
 	// involved and no cursor asserted: the server seals at what is accepted
 	// now. reason names which of ICT-10's endings this is.
 	EndAsService(ctx context.Context, sessionID, candidateID, reason string) (CompletionReceiptView, error)
+	// ControllerContext answers the state the model reasons from (ICT-13),
+	// as an already-encoded document: its shape is versioned by the
+	// controller rather than by this port, because the projection changes
+	// with the controller and pinning it here would make every controller
+	// change an API change.
+	ControllerContext(ctx context.Context, sessionID, candidateID string) (map[string]any, error)
 	// MySessions answers every session the caller owns, newest first,
 	// every lifecycle state included.
 	MySessions(ctx context.Context, userID string) ([]InterviewSession, error)
@@ -1111,6 +1117,25 @@ func receiptBody(receipt CompletionReceiptView) (prepeetapi.CompletionReceipt, e
 	return body, nil
 }
 
+// GetControllerContext answers what the interviewer needs to decide (ICT-13).
+func (i *interviews) GetControllerContext(ctx context.Context, request prepeetapi.GetControllerContextRequestObject) (prepeetapi.GetControllerContextResponseObject, error) {
+	presented := bearerFromContext(ctx)
+	if i.agentToken == "" || presented == "" ||
+		subtle.ConstantTimeCompare([]byte(presented), []byte(i.agentToken)) != 1 {
+		return i.authentication.rejectedSession(ctx), nil
+	}
+
+	document, err := i.flows.ControllerContext(ctx, request.SessionID.String(),
+		request.Params.CandidateID.String())
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	return prepeetapi.GetControllerContext200JSONResponse{
+		Body:    document,
+		Headers: prepeetapi.GetControllerContext200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
 // EndInterviewAsService is the interviewer's own ending (ICT-10).
 //
 // The browser does not participate, which is the point: an interview that
@@ -1640,6 +1665,7 @@ var (
 	_ prepeetapi.ListMySessionsResponseObject        = failure{}
 	_ prepeetapi.IngestServiceEventsResponseObject   = failure{}
 	_ prepeetapi.EndInterviewAsServiceResponseObject = failure{}
+	_ prepeetapi.GetControllerContextResponseObject  = failure{}
 	_ prepeetapi.GetInterviewBriefResponseObject     = failure{}
 	_ prepeetapi.CompleteInterviewResponseObject     = failure{}
 )
@@ -1666,5 +1692,6 @@ func (f failure) VisitCreateRedoResponse(w http.ResponseWriter) error           
 func (f failure) VisitListMySessionsResponse(w http.ResponseWriter) error        { return f.write(w) }
 func (f failure) VisitIngestServiceEventsResponse(w http.ResponseWriter) error   { return f.write(w) }
 func (f failure) VisitEndInterviewAsServiceResponse(w http.ResponseWriter) error { return f.write(w) }
+func (f failure) VisitGetControllerContextResponse(w http.ResponseWriter) error  { return f.write(w) }
 func (f failure) VisitGetInterviewBriefResponse(w http.ResponseWriter) error     { return f.write(w) }
 func (f failure) VisitCompleteInterviewResponse(w http.ResponseWriter) error     { return f.write(w) }

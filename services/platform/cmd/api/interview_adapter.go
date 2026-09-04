@@ -1054,6 +1054,169 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 	return brief, nil
 }
 
+// ControllerContext builds the state the model reasons from (ICT-13).
+//
+// Everything here is folded from the session's own accepted events against
+// its own pinned plan, which is what makes it a projection rather than a
+// second record: hand the same session to two workers and they compute the
+// same context, and neither of them holds anything the events do not say.
+//
+// The coverage ledger is rebuilt from the plan on each call rather than
+// stored. That is the honest floor until ICT-12's updates are folded into
+// runtime state: what it holds today is the plan's obligations and their
+// starting state, which is enough for the model to see what is owed and not
+// yet enough to see what has been explored.
+func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, candidateID string) (map[string]any, error) {
+	session, err := a.sessions.SessionForAgent(ctx, sessionID, candidateID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return nil, api.ErrSessionMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	plan, err := a.boundPlan(ctx, session)
+	if err != nil {
+		return nil, err
+	}
+	runtime := interview.RuntimeInputs{
+		SessionID: session.ID, BundleDigest: session.BundleDigest, Plan: plan,
+	}
+	events, err := a.events.Replay(ctx, session.ID, session.Mode, candidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	state, err := interview.Fold(runtime, events)
+	if err != nil {
+		return nil, err
+	}
+	timing, err := a.sessions.TimingPolicyByVersion(ctx, session.TimingPolicyVersion)
+	if err != nil {
+		// A session with no stamped policy is judged by the plan's own
+		// ceiling alone, which is stricter than nothing and does not fail
+		// the turn a candidate is waiting on.
+		timing = interview.TimingPolicy{}
+	}
+
+	context := interview.Project(interview.ProjectionInputs{
+		Runtime: runtime, State: state, Mode: session.Mode,
+		Coverage: interview.NewCoverage(plan), Timing: timing,
+		RecentQuestions: questionsAsked(events),
+	})
+	encoded, err := json.Marshal(context)
+	if err != nil {
+		return nil, err
+	}
+	var document map[string]any
+	if err := json.Unmarshal(encoded, &document); err != nil {
+		return nil, err
+	}
+	return document, nil
+}
+
+// boundPlan resolves the session's pinned plan and binds its role coverage.
+//
+// Both pins come from the bundle, so a session composed months ago runs the
+// plan and the catalogue it was composed against however far the registry has
+// moved on. A bundle that pins no plan is a session the controller cannot run,
+// and saying so beats running an empty one.
+func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Session) (interview.Plan, error) {
+	bundle, err := a.sessions.Bundle(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID)
+	if err != nil {
+		return interview.Plan{}, err
+	}
+	var pinned struct {
+		PinnedInputs []struct {
+			ArtifactType string `json:"artifact_type"`
+			Digest       string `json:"digest"`
+		} `json:"pinned_inputs"`
+	}
+	if err := json.Unmarshal(bundle, &pinned); err != nil {
+		return interview.Plan{}, fmt.Errorf("decoding the bundle: %w", err)
+	}
+
+	var plan interview.Plan
+	var found bool
+	var catalogueDigest string
+	for _, pin := range pinned.PinnedInputs {
+		switch pin.ArtifactType {
+		case "plan":
+			artifact, err := a.registry.GetByDigest(ctx, pin.Digest, session.TenantID)
+			if err != nil {
+				return interview.Plan{}, fmt.Errorf("resolving the pinned plan: %w", err)
+			}
+			if plan, err = interview.ParsePlan(artifact.Body); err != nil {
+				return interview.Plan{}, fmt.Errorf("the pinned plan does not run: %w", err)
+			}
+			found = true
+		case "catalogue":
+			catalogueDigest = pin.Digest
+		}
+	}
+	if !found {
+		return interview.Plan{}, api.ErrBriefUnpinned
+	}
+
+	// A role-sourced coverage stage binds here, where the pinned catalogue
+	// says which competencies the role actually has. A plan with no such
+	// stage binds to itself.
+	competencies, err := a.roleCompetencies(ctx, session, catalogueDigest)
+	if err != nil {
+		return interview.Plan{}, err
+	}
+	return plan.BindRole(competencies)
+}
+
+// roleCompetencies reads the session's role out of its pinned catalogue.
+func (a interviewAdapter) roleCompetencies(ctx context.Context, session interview.Session, catalogueDigest string) ([]string, error) {
+	if catalogueDigest == "" {
+		return nil, api.ErrBriefUnpinned
+	}
+	var config struct {
+		Role string `json:"role"`
+	}
+	if err := json.Unmarshal(session.Config, &config); err != nil {
+		return nil, fmt.Errorf("decoding the session config: %w", err)
+	}
+	catalogue, err := a.catalogue.ByDigest(ctx, catalogueDigest, session.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	for _, role := range catalogue.Roles {
+		if role.ID != config.Role {
+			continue
+		}
+		ids := make([]string, 0, len(role.Competencies))
+		for _, name := range role.Competencies {
+			ids = append(ids, catalog.CompetencyID(name))
+		}
+		return ids, nil
+	}
+	return nil, fmt.Errorf("the pinned catalogue has no role %q", config.Role)
+}
+
+// questionsAsked lists the interviewer's own words from the event stream, so
+// the model can avoid repeating one rather than be refused for it.
+func questionsAsked(events []interview.ControlEvent) []string {
+	var asked []string
+	for _, event := range events {
+		if event.Type != "transcript.segment.final" {
+			continue
+		}
+		var segment struct {
+			Speaker string `json:"speaker"`
+			Text    string `json:"text"`
+		}
+		if err := json.Unmarshal(event.Payload, &segment); err != nil {
+			continue
+		}
+		if segment.Speaker == "interviewer" && segment.Text != "" {
+			asked = append(asked, segment.Text)
+		}
+	}
+	return asked
+}
+
 // EndAsService seals on the interviewer's own request (ICT-10).
 //
 // No cursor arrives with the request, because the agent does not know one.

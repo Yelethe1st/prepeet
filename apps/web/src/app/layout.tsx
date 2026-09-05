@@ -85,7 +85,22 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         */}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>
+      {/*
+        Browser extensions write to the body element before React hydrates.
+        ColorZilla stamps cz-shortcut-listen, password managers and grammar
+        tools add their own, and React reports each one as a hydration
+        mismatch because the server rendered nothing of the kind. The warning
+        is about the visitor's browser rather than about this application, and
+        it is noise the next real mismatch would be lost in.
+
+        suppressHydrationWarning does not inherit, which is why it is here as
+        well as on the html element. It covers this element's own attributes
+        and text and nothing below it, so the tree inside is still checked
+        normally. What it costs is a genuine mismatch in body's own attributes
+        going unreported, and body carries none: no className, no data
+        attributes, nothing derived from a date or a random value.
+      */}
+      <body suppressHydrationWarning>
         {/*
           At the root so every route shares one cache. Two providers would mean
           two caches and the same request made twice, which is the problem the

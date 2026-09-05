@@ -36,6 +36,30 @@ type LoopInputs struct {
 	PlanDigest    string
 	// SealedBy is which ending sealed it, from the seal row.
 	SealedBy SealOrigin
+	// TargetSeconds and AskingSeconds come from the pinned plan: the whole
+	// budget, and the part of it before the closing reserve. Zero when the
+	// plan could not be read, which leaves the overrun measures unset rather
+	// than measured against a number nobody chose.
+	TargetSeconds int
+	AskingSeconds int
+	// Judgements are what validation decided, read from their own table
+	// rather than folded from the timeline.
+	//
+	// They are deliberately not control events. Recording one there would
+	// advance the accepted cursor, which is the very thing a proposal binds
+	// itself to, so judging a proposal would invalidate the state the model
+	// was working from and every proposal after the first would come back
+	// stale for a reason that had nothing to do with the conversation.
+	// The spec says the same thing from the other direction: proposals and
+	// their outcomes are separate storage, because they answer a different
+	// audit question from the transcript.
+	Judgements []ProposalJudgement
+}
+
+// ProposalJudgement is one recorded validation outcome.
+type ProposalJudgement struct {
+	Result     string
+	ReasonCode string
 }
 
 // LoopMetrics is one session's measurement.
@@ -73,6 +97,45 @@ type LoopMetrics struct {
 	// eight seconds, which is the one the candidate noticed.
 	SlowestDecisionMS int64 `json:"slowest_decision_ms"`
 
+	// The controller's own quality, per session. A route whose proposals are
+	// refused a third of the time is one the rollout has to see before a
+	// candidate does, and the reason breakdown is what says whether it is
+	// producing prohibited content, repeating itself, or simply thinking too
+	// slowly to keep up with the conversation.
+	ProposalsJudged   int            `json:"proposals_judged"`
+	ProposalsAccepted int            `json:"proposals_accepted"`
+	ProposalsStale    int            `json:"proposals_stale"`
+	ProposalsRefused  int            `json:"proposals_refused"`
+	RefusalsByReason  map[string]int `json:"refusals_by_reason,omitempty"`
+
+	// How answers ended, which is how the pacing policy is judged. A session
+	// where every turn timed out on silence is one where nobody found the
+	// explicit control, and that is a usability fact rather than a candidate
+	// one.
+	TurnsClosedBySilence     int `json:"turns_closed_by_silence"`
+	TurnsClosedByExplicitEnd int `json:"turns_closed_by_explicit_end"`
+
+	// Interruptions the candidate caused, as distinct from the connection
+	// ones counted above. Barge-in that never fires means an accommodation
+	// nobody can use; barge-in that fires constantly means a threshold
+	// cutting people off mid-sentence.
+	BargeIns int `json:"barge_ins"`
+
+	// Reconnections, so a rollout can tell a controller problem from a
+	// network one before blaming the wrong thing.
+	Reconnections int `json:"reconnections"`
+
+	// Whether the interview ran past its target, and whether anything was
+	// asked out of the time held for closing.
+	OverranTargetSeconds int  `json:"overran_target_seconds"`
+	ClosingReserveBreach bool `json:"closing_reserve_breach"`
+
+	// CorrectionsAfterAction counts transcript corrections that arrived
+	// after the interviewer had already acted. Each is an exchange where the
+	// record and what the interviewer heard differ, which is the case a
+	// reviewer most needs pointing at.
+	CorrectionsAfterAction int `json:"corrections_after_action"`
+
 	// ModelEndDidNotSeal is the condition the epic asks for by name: the
 	// interviewer asked to end and something else sealed the session. Before
 	// ICT-10 a model returning [END] stopped the agent without sealing, and
@@ -105,6 +168,25 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 	var latencies []int64
 	var endRequested bool
 	var firstMS, lastMS, pausedAtMS, disconnectedMS int64
+	var actedAtLeastOnce bool
+	metrics.RefusalsByReason = map[string]int{}
+	for _, judged := range inputs.Judgements {
+		metrics.ProposalsJudged++
+		switch judged.Result {
+		case string(ProposalAccepted), string(ProposalNormalized):
+			metrics.ProposalsAccepted++
+		case string(ProposalStaleRecompute):
+			// Counted apart from a terminal refusal, because the two mean
+			// different things about a route: one is thinking too slowly to
+			// keep up with the conversation, the other is producing
+			// something it may not say.
+			metrics.ProposalsStale++
+			metrics.RefusalsByReason[judged.ReasonCode]++
+		default:
+			metrics.ProposalsRefused++
+			metrics.RefusalsByReason[judged.ReasonCode]++
+		}
+	}
 
 	for _, event := range events {
 		milliseconds := event.OccurredAt.UnixMilli()
@@ -115,11 +197,19 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 
 		switch event.Type {
 		case "transcript.segment.final", "transcript.segment.corrected":
-			switch speaker, _ := speakerOf(event.Payload); speaker {
+			speaker, _ := speakerOf(event.Payload)
+			switch speaker {
 			case "interviewer":
 				metrics.QuestionsAsked++
+				actedAtLeastOnce = true
 			case "candidate":
 				metrics.CandidateFinalSegments++
+			}
+			// A correction arriving after the interviewer had already acted
+			// is an exchange where the record and what it heard differ,
+			// which is exactly the case a reviewer needs pointing at.
+			if event.Type == "transcript.segment.corrected" && actedAtLeastOnce {
+				metrics.CorrectionsAfterAction++
 			}
 
 		case "turn.boundary":
@@ -127,6 +217,11 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 			if boundary.Speaker == "candidate" {
 				metrics.CandidateTurns++
 				break
+			}
+			if boundary.Interrupted {
+				// The candidate spoke over the interviewer, which is the
+				// signal a barge-in threshold is judged by from both ends.
+				metrics.BargeIns++
 			}
 			if boundary.LatencyMS > 0 {
 				latencies = append(latencies, boundary.LatencyMS)
@@ -158,9 +253,15 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 				disconnectedMS += milliseconds - pausedAtMS
 				pausedAtMS = 0
 			}
+			if event.Type == "connection.resumed" {
+				metrics.Reconnections++
+			}
 
 		case "interviewer.end_requested":
 			endRequested = true
+
+		case "candidate.push_to_talk_released":
+			metrics.TurnsClosedByExplicitEnd++
 		}
 	}
 
@@ -181,6 +282,22 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 		metrics.SlowestDecisionMS = latencies[len(latencies)-1]
 	}
 
+	// Every answer that did not end explicitly ended on silence. Derived
+	// rather than counted, so the two always sum to the turns taken and the
+	// ratio between them is readable.
+	if silent := metrics.CandidateTurns - metrics.TurnsClosedByExplicitEnd; silent > 0 {
+		metrics.TurnsClosedBySilence = silent
+	}
+
+	if inputs.TargetSeconds > 0 && metrics.ActiveSeconds > inputs.TargetSeconds {
+		metrics.OverranTargetSeconds = metrics.ActiveSeconds - inputs.TargetSeconds
+	}
+	if inputs.AskingSeconds > 0 && metrics.ActiveSeconds > inputs.AskingSeconds {
+		// Something was asked out of the time held for closing, which is the
+		// reserve failing at the one thing it exists for.
+		metrics.ClosingReserveBreach = metrics.QuestionsAsked > 0
+	}
+
 	metrics.ModelEndDidNotSeal = endRequested &&
 		inputs.SealedBy != "" && inputs.SealedBy != SealByInterviewer
 	return metrics
@@ -191,6 +308,7 @@ type boundary struct {
 	Speaker      string `json:"speaker"`
 	LatencyMS    int64  `json:"latency_ms"`
 	ModelVersion string `json:"model_version"`
+	Interrupted  bool   `json:"interrupted"`
 }
 
 // decodeBoundary reads a boundary payload, answering the zero value for one

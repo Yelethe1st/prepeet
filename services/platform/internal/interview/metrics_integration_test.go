@@ -194,3 +194,72 @@ func TestAFailedMeasurementDoesNotCostTheInterview(t *testing.T) {
 		}
 	})
 }
+
+func TestJudgedProposalsAreCountedWithoutDisturbingTheCursor(t *testing.T) {
+	// Recording a judgement as a control event advanced the accepted cursor,
+	// which is the very thing a proposal binds itself to. Judging one then
+	// made the next one stale for a reason that had nothing to do with the
+	// conversation, and the interview could not continue. The outcomes live
+	// in their own table for that reason and for the spec's: what was said
+	// and what the controller refused to say are different audit questions.
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		completer := interview.NewCompleter(store)
+		session, cursorBefore := spokenAndRunning(t, seeded)
+
+		for _, judged := range []struct {
+			id     string
+			result interview.ProposalResult
+			reason string
+		}{
+			{"a", interview.ProposalAccepted, ""},
+			{"b", interview.ProposalTerminal, interview.RefusalProhibitedContent},
+			{"c", interview.ProposalStaleRecompute, interview.RefusalStaleCursor},
+		} {
+			if err := store.RecordOutcome(ctx, session,
+				interview.ActionProposal{
+					ProposalID: id.New().String(), Action: interview.ActionFollowUp,
+					StageID:    "competencies",
+					Provenance: interview.ModelProvenance{Route: "primary", Model: "claude"},
+				},
+				interview.ProposalOutcome{Result: judged.result, ReasonCode: judged.reason},
+			); err != nil {
+				t.Fatalf("recording %s: %v", judged.id, err)
+			}
+		}
+
+		// The cursor has not moved, so a proposal computed before the
+		// judgements is still current.
+		events := interview.NewEvents(store)
+		accepted, _, err := events.CursorOf(ctx, session, session.ConnectionEpoch)
+		if err != nil {
+			t.Fatalf("cursor: %v", err)
+		}
+		if accepted != cursorBefore {
+			t.Fatalf("judging moved the cursor from %d to %d", cursorBefore, accepted)
+		}
+
+		// And they are counted at seal.
+		if _, err := completer.Seal(ctx, interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByCandidate,
+		}); err != nil {
+			t.Fatalf("sealing: %v", err)
+		}
+		metrics, found, err := completer.LoopMetricsOf(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("reading: %v found=%v", err, found)
+		}
+		if metrics.ProposalsJudged != 3 || metrics.ProposalsAccepted != 1 {
+			t.Fatalf("metrics = %+v", metrics)
+		}
+		// Stale and terminal apart, because they say different things about
+		// a route: too slow to keep up, against producing something it may
+		// not say.
+		if metrics.ProposalsStale != 1 || metrics.ProposalsRefused != 1 {
+			t.Fatalf("stale = %d refused = %d", metrics.ProposalsStale, metrics.ProposalsRefused)
+		}
+	})
+}

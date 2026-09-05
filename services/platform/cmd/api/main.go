@@ -282,7 +282,7 @@ func completerWith(cfg config.Config, grants *realtime.Grants, uploads *objectst
 	completer := interview.NewCompleter(interview.NewStore(pool)).WithEvaluationInput(
 		sealedInputWriter{store: uploads},
 		competencySource(catalog.NewService(registrySource{registry: content.NewStore(pool)})),
-	)
+	).WithPlanBudget(planBudget(pool))
 	if cfg.LiveKitAPIURL != "" {
 		egress := realtime.NewEgress(grants, realtime.EgressConfig{
 			APIURL: cfg.LiveKitAPIURL,
@@ -295,4 +295,28 @@ func completerWith(cfg config.Config, grants *realtime.Grants, uploads *objectst
 		completer = completer.WithMedia(egress, mediaProber{store: uploads})
 	}
 	return completer
+}
+
+// planBudget answers a session's target and asking seconds from its pinned
+// plan, for the overrun measures.
+//
+// Zero when the plan cannot be read, which leaves those measures unset rather
+// than compared against a number nobody chose for this interview. A session
+// running a plan the current reader refuses is exactly that case, and
+// measuring it against a default would report an overrun that never happened.
+func planBudget(pool *pgxpool.Pool) func(context.Context, interview.Session) (int, int) {
+	sessions := interview.NewStore(pool)
+	registry := content.NewStore(pool)
+	adapter := interviewAdapter{
+		sessions: sessions, registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+	}
+	return func(ctx context.Context, session interview.Session) (int, int) {
+		plan, err := adapter.boundPlan(ctx, session)
+		if err != nil {
+			return 0, 0
+		}
+		target := plan.Time.TargetMinutes * 60
+		return target, target - plan.Time.CloseReserveSeconds
+	}
 }

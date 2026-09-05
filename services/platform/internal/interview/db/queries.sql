@@ -451,6 +451,58 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        model_version, sealed_by, questions_asked, candidate_turns,
        candidate_final_segments, fallback_questions, interruptions, active_seconds,
        decisions_measured, median_decision_ms, slowest_decision_ms,
-       model_end_did_not_seal, measured_at
+       model_end_did_not_seal,
+       -- Nullable: a session measured before the quality line existed keeps
+       -- its counts and has none of these, which reads as absent rather than
+       -- as a perfect run.
+       coalesce(proposals_judged, 0)::int AS proposals_judged,
+       coalesce(proposals_accepted, 0)::int AS proposals_accepted,
+       coalesce(proposals_stale, 0)::int AS proposals_stale,
+       coalesce(proposals_refused, 0)::int AS proposals_refused,
+       coalesce(turns_closed_by_silence, 0)::int AS turns_closed_by_silence,
+       coalesce(turns_closed_by_explicit_end, 0)::int AS turns_closed_by_explicit_end,
+       coalesce(barge_ins, 0)::int AS barge_ins,
+       coalesce(reconnections, 0)::int AS reconnections,
+       coalesce(overran_target_seconds, 0)::int AS overran_target_seconds,
+       coalesce(closing_reserve_breach, false)::boolean AS closing_reserve_breach,
+       coalesce(corrections_after_action, 0)::int AS corrections_after_action,
+       measured_at
 FROM interview.loop_metrics
 WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RecordLoopQuality :exec
+-- The controller's own quality for one session, beside the counts already
+-- measured. A separate statement rather than more columns on the insert,
+-- because a session measured before this existed keeps its row and simply
+-- has no quality line: back-filling zeroes would read as a perfect run.
+UPDATE interview.loop_metrics
+SET proposals_judged = sqlc.arg(proposals_judged)::int,
+    proposals_accepted = sqlc.arg(proposals_accepted)::int,
+    proposals_stale = sqlc.arg(proposals_stale)::int,
+    proposals_refused = sqlc.arg(proposals_refused)::int,
+    turns_closed_by_silence = sqlc.arg(turns_closed_by_silence)::int,
+    turns_closed_by_explicit_end = sqlc.arg(turns_closed_by_explicit_end)::int,
+    barge_ins = sqlc.arg(barge_ins)::int,
+    reconnections = sqlc.arg(reconnections)::int,
+    overran_target_seconds = sqlc.arg(overran_target_seconds)::int,
+    closing_reserve_breach = sqlc.arg(closing_reserve_breach)::boolean,
+    corrections_after_action = sqlc.arg(corrections_after_action)::int
+WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RecordProposalOutcome :exec
+-- Written for every judged proposal, accepted or not. Keyed on the proposal's
+-- own id so a redelivered one converges rather than counting twice.
+INSERT INTO interview.proposal_outcome
+    (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code, route, model)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
+        nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(action)::text,
+        sqlc.arg(stage_id)::text, sqlc.arg(result)::text, sqlc.arg(reason_code)::text,
+        sqlc.arg(route)::text, sqlc.arg(model)::text)
+ON CONFLICT (id) DO NOTHING;
+
+-- name: ProposalOutcomesFor :many
+-- Every judgement for one session, for the measurement written at seal.
+SELECT result, reason_code
+FROM interview.proposal_outcome
+WHERE session_id = sqlc.arg(session_id)::uuid
+ORDER BY judged_at;

@@ -113,6 +113,10 @@ type Completer struct {
 	competencies CompetencySource
 	recorder     Recorder
 	prober       Prober
+	// planBudget answers the session's target and asking seconds from its
+	// pinned plan. Optional, and supplied by cmd, because resolving a plan
+	// means reading the registry and this context must not.
+	planBudget func(context.Context, Session) (target, asking int)
 }
 
 // NewCompleter wires the command.
@@ -124,6 +128,15 @@ func NewCompleter(store *Store) *Completer {
 func (c *Completer) WithEvaluationInput(writer EvaluationInputWriter, competencies CompetencySource) *Completer {
 	c.writer = writer
 	c.competencies = competencies
+	return c
+}
+
+// WithPlanBudget supplies the session's own time budget for measurement.
+//
+// Injected rather than resolved here: the budget lives in a pinned artifact,
+// reading one means reading the registry, and this context does not import it.
+func (c *Completer) WithPlanBudget(budget func(context.Context, Session) (target, asking int)) *Completer {
+	c.planBudget = budget
 	return c
 }
 
@@ -628,11 +641,22 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 	}
 	_ = json.Unmarshal(session.Config, &config)
 
-	metrics := MeasureLoop(LoopInputs{
+	inputs := LoopInputs{
 		SessionID: session.ID, Mode: session.Mode, Shape: config.Shape,
 		PlanReference: session.BlueprintID, PlanDigest: session.BundleDigest,
 		SealedBy: origin,
-	}, events)
+	}
+	// The plan's own budget, when the caller supplied one. Without it the
+	// overrun measures stay unset rather than being compared against a
+	// number nobody chose for this interview.
+	if c.planBudget != nil {
+		inputs.TargetSeconds, inputs.AskingSeconds = c.planBudget(ctx, session)
+	}
+	// Read rather than folded, because outcomes live in their own table.
+	if judgements, err := c.store.JudgementsFor(ctx, session); err == nil {
+		inputs.Judgements = judgements
+	}
+	metrics := MeasureLoop(inputs, events)
 
 	tx, err := c.store.pool.Begin(ctx)
 	if err != nil {
@@ -657,6 +681,25 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 		MedianDecisionMs:       metrics.MedianDecisionMS,
 		SlowestDecisionMs:      metrics.SlowestDecisionMS,
 		ModelEndDidNotSeal:     metrics.ModelEndDidNotSeal,
+	}); err != nil {
+		return
+	}
+	// The quality line, written separately so a session measured before it
+	// existed keeps its counts and simply has no quality: back-filling
+	// zeroes would read as a perfect run.
+	if err := db.New(tx).RecordLoopQuality(ctx, db.RecordLoopQualityParams{
+		SessionID:                session.ID,
+		ProposalsJudged:          int32(metrics.ProposalsJudged),
+		ProposalsAccepted:        int32(metrics.ProposalsAccepted),
+		ProposalsStale:           int32(metrics.ProposalsStale),
+		ProposalsRefused:         int32(metrics.ProposalsRefused),
+		TurnsClosedBySilence:     int32(metrics.TurnsClosedBySilence),
+		TurnsClosedByExplicitEnd: int32(metrics.TurnsClosedByExplicitEnd),
+		BargeIns:                 int32(metrics.BargeIns),
+		Reconnections:            int32(metrics.Reconnections),
+		OverranTargetSeconds:     int32(metrics.OverranTargetSeconds),
+		ClosingReserveBreach:     metrics.ClosingReserveBreach,
+		CorrectionsAfterAction:   int32(metrics.CorrectionsAfterAction),
 	}); err != nil {
 		return
 	}
@@ -693,5 +736,17 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 		MedianDecisionMS:       row.MedianDecisionMs,
 		SlowestDecisionMS:      row.SlowestDecisionMs,
 		ModelEndDidNotSeal:     row.ModelEndDidNotSeal,
+
+		ProposalsJudged:          int(row.ProposalsJudged),
+		ProposalsAccepted:        int(row.ProposalsAccepted),
+		ProposalsStale:           int(row.ProposalsStale),
+		ProposalsRefused:         int(row.ProposalsRefused),
+		TurnsClosedBySilence:     int(row.TurnsClosedBySilence),
+		TurnsClosedByExplicitEnd: int(row.TurnsClosedByExplicitEnd),
+		BargeIns:                 int(row.BargeIns),
+		Reconnections:            int(row.Reconnections),
+		OverranTargetSeconds:     int(row.OverranTargetSeconds),
+		ClosingReserveBreach:     row.ClosingReserveBreach,
+		CorrectionsAfterAction:   int(row.CorrectionsAfterAction),
 	}, true, nil
 }

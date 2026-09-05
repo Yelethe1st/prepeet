@@ -1152,6 +1152,15 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		CandidateSegments: candidateSegmentIDs(events),
 	}.Validate(proposal)
 
+	// Recorded for every outcome, accepted or not, in its own table rather
+	// than the timeline: a control event would advance the cursor a proposal
+	// binds itself to, and judging one would then make the next one stale
+	// for a reason that had nothing to do with the conversation.
+	//
+	// Not fatal. A refusal rate is worth having and is worth less than the
+	// interview it describes.
+	_ = a.sessions.RecordOutcome(ctx, session, proposal, outcome)
+
 	view := api.ProposalOutcomeView{
 		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode, Detail: outcome.Detail,
 	}

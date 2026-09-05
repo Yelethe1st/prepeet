@@ -1,11 +1,14 @@
 package interview
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	db "github.com/Yelethe1st/prepeet/services/platform/internal/interview/db"
 )
 
 // Typed action proposals, and the validation that stands between a model and
@@ -608,4 +611,62 @@ func terminal(code, detail string) ProposalOutcome {
 
 func stale(code, detail string) ProposalOutcome {
 	return ProposalOutcome{Result: ProposalStaleRecompute, ReasonCode: code, Detail: detail}
+}
+
+// RecordOutcome stores what validation decided about one proposal.
+//
+// Deliberately not a control event. A control event advances the accepted
+// cursor, and the cursor is what a proposal binds itself to, so recording a
+// judgement there would invalidate the state the model was working from and
+// every proposal after the first would come back stale for a reason that had
+// nothing to do with the conversation.
+//
+// Idempotent on the proposal's own id, so a redelivered proposal judged twice
+// converges rather than counting twice against the route that produced it.
+func (s *Store) RecordOutcome(ctx context.Context, session Session,
+	proposal ActionProposal, outcome ProposalOutcome,
+) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("interview: beginning the outcome write: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return err
+	}
+	if err := db.New(tx).RecordProposalOutcome(ctx, db.RecordProposalOutcomeParams{
+		ID: proposal.ProposalID, SessionID: session.ID,
+		CandidateID: session.CandidateID, TenantID: session.TenantID,
+		Action: string(proposal.Action), StageID: proposal.StageID,
+		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode,
+		Route: proposal.Provenance.Route, Model: proposal.Provenance.Model,
+	}); err != nil {
+		return fmt.Errorf("interview: recording the outcome: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+// JudgementsFor answers every recorded outcome for one session.
+func (s *Store) JudgementsFor(ctx context.Context, session Session) ([]ProposalJudgement, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("interview: beginning the outcome read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return nil, err
+	}
+	rows, err := db.New(tx).ProposalOutcomesFor(ctx, session.ID)
+	if err != nil {
+		return nil, fmt.Errorf("interview: reading the outcomes: %w", err)
+	}
+	judgements := make([]ProposalJudgement, 0, len(rows))
+	for _, row := range rows {
+		judgements = append(judgements, ProposalJudgement{
+			Result: row.Result, ReasonCode: row.ReasonCode,
+		})
+	}
+	return judgements, nil
 }

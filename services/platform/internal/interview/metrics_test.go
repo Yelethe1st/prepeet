@@ -206,3 +206,135 @@ func TestAnInterviewWithNothingInItMeasuresAsEmptyRatherThanFailing(t *testing.T
 		t.Fatalf("latency from no decisions: %+v", metrics)
 	}
 }
+
+func TestTheControllersOwnQualityIsCounted(t *testing.T) {
+	// A route whose proposals are refused a third of the time is one the
+	// rollout has to see before a candidate does, and a refusal that lived
+	// only in a log line cannot be counted per boundary.
+	// Read from their own table rather than folded from the timeline. A
+	// judgement recorded as a control event would advance the cursor a
+	// proposal binds itself to, so judging one would make the next one stale
+	// for a reason that had nothing to do with the conversation.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice", SealedBy: interview.SealByCandidate,
+		Judgements: []interview.ProposalJudgement{
+			{Result: string(interview.ProposalAccepted)},
+			{Result: string(interview.ProposalTerminal), ReasonCode: interview.RefusalProhibitedContent},
+			{Result: string(interview.ProposalStaleRecompute), ReasonCode: interview.RefusalStaleCursor},
+		},
+	}, measured())
+
+	if metrics.ProposalsJudged != 3 || metrics.ProposalsAccepted != 1 {
+		t.Fatalf("metrics = %+v", metrics)
+	}
+	// Stale and terminal are counted apart, because they mean different
+	// things about a route: one is thinking too slowly to keep up with the
+	// conversation, the other is producing something it may not say.
+	if metrics.ProposalsStale != 1 || metrics.ProposalsRefused != 1 {
+		t.Fatalf("stale = %d refused = %d", metrics.ProposalsStale, metrics.ProposalsRefused)
+	}
+	if metrics.RefusalsByReason["PROHIBITED_CONTENT"] != 1 {
+		t.Fatalf("by reason = %v", metrics.RefusalsByReason)
+	}
+}
+
+func TestHowAnswersEndedIsMeasured(t *testing.T) {
+	// A session where every turn timed out on silence is one where nobody
+	// found the explicit control. That is a usability fact about the
+	// product, and reading it as a fact about the candidate is the mistake
+	// the whole coverage vocabulary exists to prevent.
+	events := append(measured(),
+		at(16, "candidate.push_to_talk_released", `{}`, 201*time.Second))
+
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice",
+	}, events)
+
+	if metrics.TurnsClosedByExplicitEnd != 1 {
+		t.Fatalf("explicit = %d", metrics.TurnsClosedByExplicitEnd)
+	}
+	// The two always sum to the turns taken, which is what makes the ratio
+	// between them readable.
+	if metrics.TurnsClosedBySilence+metrics.TurnsClosedByExplicitEnd != metrics.CandidateTurns {
+		t.Fatalf("silence %d + explicit %d != turns %d",
+			metrics.TurnsClosedBySilence, metrics.TurnsClosedByExplicitEnd, metrics.CandidateTurns)
+	}
+}
+
+func TestRunningPastTheTargetIsMeasuredAgainstThePlansOwnNumber(t *testing.T) {
+	// Zero when the plan could not be read, rather than measured against a
+	// number nobody chose.
+	unbounded := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice",
+	}, measured())
+	if unbounded.OverranTargetSeconds != 0 {
+		t.Fatalf("overrun measured with no target: %d", unbounded.OverranTargetSeconds)
+	}
+
+	// The fixture runs 130 active seconds against a 100 second target.
+	bounded := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice", TargetSeconds: 100,
+	}, measured())
+	if bounded.OverranTargetSeconds != 30 {
+		t.Fatalf("overran by %d", bounded.OverranTargetSeconds)
+	}
+}
+
+func TestTheObjectivesThatMustNeverHappenAreNotRates(t *testing.T) {
+	// Three of them are zero rather than a percentile, and those are the
+	// ones that matter most. A duplicate spoken directive means somebody was
+	// asked the same question twice; there is no acceptable frequency for
+	// that, so there is no threshold to tune.
+	never := map[string]bool{}
+	for _, objective := range interview.Objectives() {
+		if objective.Kind == interview.ObjectiveNever {
+			never[objective.ID] = true
+			if objective.TargetMS != 0 {
+				t.Fatalf("%s carries a latency target", objective.ID)
+			}
+		}
+	}
+	for _, id := range []string{
+		"duplicate_spoken_directives", "stale_or_unapproved_directives",
+		"skipped_required_disclosure",
+	} {
+		if !never[id] {
+			t.Fatalf("%s is expressed as a rate", id)
+		}
+	}
+}
+
+func TestABreachSaysWhatToDoAboutIt(t *testing.T) {
+	breaches := interview.CheckObjectives(map[string]int64{
+		"duplicate_spoken_directives": 1,
+		"action_to_audible":           900,
+		"resume_authorization":        1_000,
+	})
+
+	if len(breaches) != 2 {
+		t.Fatalf("breaches = %+v", breaches)
+	}
+	for _, breach := range breaches {
+		if breach.Why == "" {
+			t.Fatalf("%s breached with nothing to act on", breach.Objective.ID)
+		}
+	}
+	// A resume inside its target is not reported, and an objective nobody
+	// measured is silently absent rather than reported as met: a promise
+	// nothing checks is not a promise that was kept.
+	unmeasured := interview.CheckObjectives(map[string]int64{})
+	if len(unmeasured) != 0 {
+		t.Fatalf("unmeasured objectives were judged: %+v", unmeasured)
+	}
+}
+
+func TestNoTargetClaimsToBeValidated(t *testing.T) {
+	// Every number here was chosen against a specification rather than
+	// measured against a running stack. Saying so on the objective keeps a
+	// dashboard from presenting a guess as a commitment.
+	for _, objective := range interview.Objectives() {
+		if objective.Validated {
+			t.Fatalf("%s claims validation it has not had", objective.ID)
+		}
+	}
+}

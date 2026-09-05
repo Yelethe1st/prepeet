@@ -276,30 +276,56 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        model_version, sealed_by, questions_asked, candidate_turns,
        candidate_final_segments, fallback_questions, interruptions, active_seconds,
        decisions_measured, median_decision_ms, slowest_decision_ms,
-       model_end_did_not_seal, measured_at
+       model_end_did_not_seal,
+       -- Nullable: a session measured before the quality line existed keeps
+       -- its counts and has none of these, which reads as absent rather than
+       -- as a perfect run.
+       coalesce(proposals_judged, 0)::int AS proposals_judged,
+       coalesce(proposals_accepted, 0)::int AS proposals_accepted,
+       coalesce(proposals_stale, 0)::int AS proposals_stale,
+       coalesce(proposals_refused, 0)::int AS proposals_refused,
+       coalesce(turns_closed_by_silence, 0)::int AS turns_closed_by_silence,
+       coalesce(turns_closed_by_explicit_end, 0)::int AS turns_closed_by_explicit_end,
+       coalesce(barge_ins, 0)::int AS barge_ins,
+       coalesce(reconnections, 0)::int AS reconnections,
+       coalesce(overran_target_seconds, 0)::int AS overran_target_seconds,
+       coalesce(closing_reserve_breach, false)::boolean AS closing_reserve_breach,
+       coalesce(corrections_after_action, 0)::int AS corrections_after_action,
+       measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
 `
 
 type GetLoopMetricsRow struct {
-	SessionID              string
-	Mode                   string
-	Shape                  string
-	PlanReference          string
-	PlanDigest             string
-	ModelVersion           string
-	SealedBy               string
-	QuestionsAsked         int32
-	CandidateTurns         int32
-	CandidateFinalSegments int32
-	FallbackQuestions      int32
-	Interruptions          int32
-	ActiveSeconds          int32
-	DecisionsMeasured      int32
-	MedianDecisionMs       int64
-	SlowestDecisionMs      int64
-	ModelEndDidNotSeal     bool
-	MeasuredAt             time.Time
+	SessionID                string
+	Mode                     string
+	Shape                    string
+	PlanReference            string
+	PlanDigest               string
+	ModelVersion             string
+	SealedBy                 string
+	QuestionsAsked           int32
+	CandidateTurns           int32
+	CandidateFinalSegments   int32
+	FallbackQuestions        int32
+	Interruptions            int32
+	ActiveSeconds            int32
+	DecisionsMeasured        int32
+	MedianDecisionMs         int64
+	SlowestDecisionMs        int64
+	ModelEndDidNotSeal       bool
+	ProposalsJudged          int32
+	ProposalsAccepted        int32
+	ProposalsStale           int32
+	ProposalsRefused         int32
+	TurnsClosedBySilence     int32
+	TurnsClosedByExplicitEnd int32
+	BargeIns                 int32
+	Reconnections            int32
+	OverranTargetSeconds     int32
+	ClosingReserveBreach     bool
+	CorrectionsAfterAction   int32
+	MeasuredAt               time.Time
 }
 
 // One session's measurement, for the rollout comparison and for a person
@@ -325,6 +351,17 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.MedianDecisionMs,
 		&i.SlowestDecisionMs,
 		&i.ModelEndDidNotSeal,
+		&i.ProposalsJudged,
+		&i.ProposalsAccepted,
+		&i.ProposalsStale,
+		&i.ProposalsRefused,
+		&i.TurnsClosedBySilence,
+		&i.TurnsClosedByExplicitEnd,
+		&i.BargeIns,
+		&i.Reconnections,
+		&i.OverranTargetSeconds,
+		&i.ClosingReserveBreach,
+		&i.CorrectionsAfterAction,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1200,6 +1237,133 @@ func (q *Queries) PersistCursor(ctx context.Context, arg PersistCursorParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const proposalOutcomesFor = `-- name: ProposalOutcomesFor :many
+SELECT result, reason_code
+FROM interview.proposal_outcome
+WHERE session_id = $1::uuid
+ORDER BY judged_at
+`
+
+type ProposalOutcomesForRow struct {
+	Result     string
+	ReasonCode string
+}
+
+// Every judgement for one session, for the measurement written at seal.
+func (q *Queries) ProposalOutcomesFor(ctx context.Context, sessionID string) ([]ProposalOutcomesForRow, error) {
+	rows, err := q.db.Query(ctx, proposalOutcomesFor, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProposalOutcomesForRow{}
+	for rows.Next() {
+		var i ProposalOutcomesForRow
+		if err := rows.Scan(&i.Result, &i.ReasonCode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordLoopQuality = `-- name: RecordLoopQuality :exec
+UPDATE interview.loop_metrics
+SET proposals_judged = $1::int,
+    proposals_accepted = $2::int,
+    proposals_stale = $3::int,
+    proposals_refused = $4::int,
+    turns_closed_by_silence = $5::int,
+    turns_closed_by_explicit_end = $6::int,
+    barge_ins = $7::int,
+    reconnections = $8::int,
+    overran_target_seconds = $9::int,
+    closing_reserve_breach = $10::boolean,
+    corrections_after_action = $11::int
+WHERE session_id = $12::uuid
+`
+
+type RecordLoopQualityParams struct {
+	ProposalsJudged          int32
+	ProposalsAccepted        int32
+	ProposalsStale           int32
+	ProposalsRefused         int32
+	TurnsClosedBySilence     int32
+	TurnsClosedByExplicitEnd int32
+	BargeIns                 int32
+	Reconnections            int32
+	OverranTargetSeconds     int32
+	ClosingReserveBreach     bool
+	CorrectionsAfterAction   int32
+	SessionID                string
+}
+
+// The controller's own quality for one session, beside the counts already
+// measured. A separate statement rather than more columns on the insert,
+// because a session measured before this existed keeps its row and simply
+// has no quality line: back-filling zeroes would read as a perfect run.
+func (q *Queries) RecordLoopQuality(ctx context.Context, arg RecordLoopQualityParams) error {
+	_, err := q.db.Exec(ctx, recordLoopQuality,
+		arg.ProposalsJudged,
+		arg.ProposalsAccepted,
+		arg.ProposalsStale,
+		arg.ProposalsRefused,
+		arg.TurnsClosedBySilence,
+		arg.TurnsClosedByExplicitEnd,
+		arg.BargeIns,
+		arg.Reconnections,
+		arg.OverranTargetSeconds,
+		arg.ClosingReserveBreach,
+		arg.CorrectionsAfterAction,
+		arg.SessionID,
+	)
+	return err
+}
+
+const recordProposalOutcome = `-- name: RecordProposalOutcome :exec
+INSERT INTO interview.proposal_outcome
+    (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code, route, model)
+VALUES ($1::uuid, $2::uuid, $3::uuid,
+        nullif($4::text, '')::uuid, $5::text,
+        $6::text, $7::text, $8::text,
+        $9::text, $10::text)
+ON CONFLICT (id) DO NOTHING
+`
+
+type RecordProposalOutcomeParams struct {
+	ID          string
+	SessionID   string
+	CandidateID string
+	TenantID    string
+	Action      string
+	StageID     string
+	Result      string
+	ReasonCode  string
+	Route       string
+	Model       string
+}
+
+// Written for every judged proposal, accepted or not. Keyed on the proposal's
+// own id so a redelivered one converges rather than counting twice.
+func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalOutcomeParams) error {
+	_, err := q.db.Exec(ctx, recordProposalOutcome,
+		arg.ID,
+		arg.SessionID,
+		arg.CandidateID,
+		arg.TenantID,
+		arg.Action,
+		arg.StageID,
+		arg.Result,
+		arg.ReasonCode,
+		arg.Route,
+		arg.Model,
+	)
+	return err
 }
 
 const recordTrackEgress = `-- name: RecordTrackEgress :execrows

@@ -39,7 +39,13 @@ func (a equivalenceAdapter) CampaignEquivalence(
 		Version:          report.Version,
 		Status:           string(report.Status),
 		SessionsCompared: report.Sessions,
+		Plans:            make([]api.EquivalencePlan, 0, len(report.Plans)),
 		Divergences:      make([]api.EquivalenceDivergence, 0, len(report.Divergences)),
+	}
+	for _, plan := range report.Plans {
+		rendered.Plans = append(rendered.Plans, api.EquivalencePlan{
+			Reference: plan.Reference, Digest: plan.Digest, SessionIDs: plan.SessionIDs,
+		})
 	}
 	for _, divergence := range report.Divergences {
 		rendered.Divergences = append(rendered.Divergences, api.EquivalenceDivergence{

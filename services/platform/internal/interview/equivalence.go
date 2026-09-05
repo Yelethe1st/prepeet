@@ -211,8 +211,25 @@ type EquivalenceReport struct {
 	// kept because they are what the rules are expressed in, but a surface
 	// that reads them separately has to recombine them correctly and the
 	// combination that matters is exactly the three Status names.
-	Status      EquivalenceStatus `json:"status"`
-	Divergences []Divergence      `json:"divergences,omitempty"`
+	Status EquivalenceStatus `json:"status"`
+	// Plans are the distinct interviews this campaign actually ran, with the
+	// sessions that ran each.
+	//
+	// Provenance a reviewer cannot get anywhere else: "these candidates were
+	// offered the same interview" is a claim about a specific plan at a
+	// specific version, and a report that does not name it cannot be checked
+	// against anything afterwards. One entry per distinct plan rather than per
+	// session, because the question is how many different interviews were run.
+	Plans       []PlanProvenance `json:"plans,omitempty"`
+	Divergences []Divergence     `json:"divergences,omitempty"`
+}
+
+// PlanProvenance is one plan version and the interviews that ran it.
+type PlanProvenance struct {
+	Reference string `json:"reference"`
+	Digest    string `json:"digest"`
+	// SessionIDs are the interviews this plan was pinned to, sorted.
+	SessionIDs []string `json:"session_ids"`
 }
 
 // CompareOpportunity answers whether a campaign gave its candidates the same
@@ -243,6 +260,11 @@ func CompareOpportunity(campaignID string, sessions []SessionOpportunity) Equiva
 	report.Sessions = len(ran)
 
 	report.Divergences = append(report.Divergences, unreadableSessions(unreadable)...)
+	// Built from the readable sessions only. An unreadable one ran something
+	// and nobody knows what, and inventing an entry for it would put a plan in
+	// the provenance that nothing resolved, which a reviewer would take as
+	// established. It is reported as its own finding instead.
+	report.Plans = planProvenance(ran)
 
 	if len(ran) < 2 {
 		// Equivalence is a relation between candidates. One candidate is
@@ -513,4 +535,33 @@ func causeOf(reason UnreachedReason) DivergenceCause {
 	default:
 		return CauseControllerOrPlan
 	}
+}
+
+// planProvenance lists the distinct plans a campaign's interviews ran.
+func planProvenance(ran []SessionOpportunity) []PlanProvenance {
+	byDigest := map[string]*PlanProvenance{}
+	for _, session := range ran {
+		if session.PlanDigest == "" {
+			continue
+		}
+		entry, seen := byDigest[session.PlanDigest]
+		if !seen {
+			entry = &PlanProvenance{
+				Reference: session.PlanReference, Digest: session.PlanDigest,
+			}
+			byDigest[session.PlanDigest] = entry
+		}
+		entry.SessionIDs = append(entry.SessionIDs, session.SessionID)
+	}
+
+	plans := make([]PlanProvenance, 0, len(byDigest))
+	for _, entry := range byDigest {
+		sort.Strings(entry.SessionIDs)
+		plans = append(plans, *entry)
+	}
+	// Sorted by digest so two runs over one campaign render identically. The
+	// reference is not unique: two versions of one shape share it, which is
+	// exactly the case this list exists to make visible.
+	sort.Slice(plans, func(a, b int) bool { return plans[a].Digest < plans[b].Digest })
+	return plans
 }

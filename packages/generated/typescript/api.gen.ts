@@ -2796,8 +2796,31 @@ export interface components {
              *     read as unfair while it was still being run.
              */
             sessions_compared: number;
+            /**
+             * @description The distinct interviews this campaign actually ran, with the
+             *     sessions that ran each. Provenance a reviewer cannot get anywhere
+             *     else: "these candidates were offered the same interview" is a
+             *     claim about a specific plan at a specific version, and a report
+             *     that does not name it cannot be checked afterwards.
+             *
+             *     An unreadable session contributes nothing here. It ran something
+             *     and nobody knows what, and an invented entry would be taken as
+             *     established; it is reported as its own finding instead.
+             */
+            plans?: components["schemas"]["PlanProvenance"][];
             /** @description Findings, most serious first. */
             divergences: components["schemas"]["EquivalenceDivergence"][];
+        };
+        /** @description One plan version and the interviews pinned to it. */
+        PlanProvenance: {
+            /**
+             * @description The plan's name, which is not unique: two versions of one shape
+             *     share it, and that is exactly the case this list makes visible.
+             */
+            reference: string;
+            /** @description What the session actually pinned, and what decides comparability. */
+            digest: string;
+            session_ids: string[];
         };
         /**
          * @description `equivalent`: every candidate who sat this campaign was offered the

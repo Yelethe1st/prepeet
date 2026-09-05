@@ -486,3 +486,77 @@ func TestEveryDivergenceCarriesAStableReasonCode(t *testing.T) {
 		}
 	}
 }
+
+func TestTheReportNamesWhichPlanEachInterviewRan(t *testing.T) {
+	// Provenance a reviewer needs and cannot get anywhere else on this screen.
+	// "These candidates were offered the same interview" is a claim about a
+	// specific plan at a specific version, and a report that does not say
+	// which cannot be checked against anything later.
+	//
+	// One entry per distinct plan rather than per session: the question is how
+	// many different interviews this campaign ran, and a list repeating the
+	// same digest forty times answers it badly.
+	other := opportunity("c", map[string]int{"systems-design": 1, "collaboration": 1})
+	other.PlanDigest = "sha256:different"
+	other.PlanReference = "plan/shape_screen"
+
+	report := interview.CompareOpportunity("camp-1", []interview.SessionOpportunity{
+		opportunity("a", map[string]int{"systems-design": 1, "collaboration": 1}),
+		opportunity("b", map[string]int{"systems-design": 1, "collaboration": 1}),
+		other,
+	})
+
+	if len(report.Plans) != 2 {
+		t.Fatalf("plans = %+v, want the two distinct versions", report.Plans)
+	}
+	// Sorted by digest so two runs render identically.
+	if report.Plans[0].Digest > report.Plans[1].Digest {
+		t.Fatalf("plans are not in a stable order: %+v", report.Plans)
+	}
+	sessions := map[string][]string{}
+	for _, plan := range report.Plans {
+		sessions[plan.Digest] = plan.SessionIDs
+	}
+	if len(sessions["sha256:different"]) != 1 || sessions["sha256:different"][0] != "c" {
+		t.Fatalf("the odd interview is not attributed: %+v", report.Plans)
+	}
+	if len(sessions["sha256:plan"]) != 2 {
+		t.Fatalf("the shared plan does not name both interviews: %+v", report.Plans)
+	}
+}
+
+func TestAnUnreadableSessionContributesNoPlanProvenance(t *testing.T) {
+	// It ran something and nobody knows what. Inventing an entry for it would
+	// put a plan in the provenance list that nothing resolved, which is worse
+	// than the gap: a reviewer would take it as established.
+	unreadable := interview.SessionOpportunity{
+		SessionID: "b", CandidateID: "cand-b", Started: true, Unreadable: true,
+		UnreadableReason: "the pinned plan digest resolves to nothing",
+	}
+	report := interview.CompareOpportunity("camp-1", []interview.SessionOpportunity{
+		opportunity("a", map[string]int{"systems-design": 1, "collaboration": 1}),
+		opportunity("c", map[string]int{"systems-design": 1, "collaboration": 1}),
+		unreadable,
+	})
+
+	for _, plan := range report.Plans {
+		for _, sessionID := range plan.SessionIDs {
+			if sessionID == "b" {
+				t.Fatalf("an unreadable session was attributed to plan %q", plan.Digest)
+			}
+		}
+	}
+	// But the session is still reported, so the gap is visible rather than
+	// merely absent from the provenance.
+	named := false
+	for _, divergence := range report.Divergences {
+		for _, sessionID := range divergence.SessionIDs {
+			if sessionID == "b" {
+				named = true
+			}
+		}
+	}
+	if !named {
+		t.Fatal("the unreadable session appears nowhere at all")
+	}
+}

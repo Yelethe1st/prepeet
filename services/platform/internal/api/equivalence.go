@@ -43,7 +43,15 @@ type EquivalenceReport struct {
 	Version          string
 	Status           string
 	SessionsCompared int
+	Plans            []EquivalencePlan
 	Divergences      []EquivalenceDivergence
+}
+
+// EquivalencePlan is one plan version and the interviews pinned to it.
+type EquivalencePlan struct {
+	Reference  string
+	Digest     string
+	SessionIDs []string
 }
 
 // EquivalenceDivergence is one finding.
@@ -109,6 +117,19 @@ func (h *equivalenceHandlers) GetCampaignEquivalence(
 		SessionsCompared: report.SessionsCompared,
 		Divergences:      make([]prepeetapi.EquivalenceDivergence, 0, len(report.Divergences)),
 	}
+	plans := make([]prepeetapi.PlanProvenance, 0, len(report.Plans))
+	for _, plan := range report.Plans {
+		row := prepeetapi.PlanProvenance{
+			Reference:  plan.Reference,
+			Digest:     plan.Digest,
+			SessionIds: make([]openapi_types.UUID, 0, len(plan.SessionIDs)),
+		}
+		for _, sessionID := range plan.SessionIDs {
+			row.SessionIds = append(row.SessionIds, campaignUUID(sessionID))
+		}
+		plans = append(plans, row)
+	}
+	body.Plans = &plans
 	for _, divergence := range report.Divergences {
 		row := prepeetapi.EquivalenceDivergence{
 			Kind:        prepeetapi.EquivalenceDivergenceKind(divergence.Kind),

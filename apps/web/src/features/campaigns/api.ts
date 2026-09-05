@@ -126,3 +126,26 @@ export async function resolveAppeal(
     { method: "POST", body: resolution },
   );
 }
+
+export type CampaignEquivalence = components["schemas"]["CampaignEquivalence"];
+export type EquivalenceStatus = components["schemas"]["EquivalenceStatus"];
+export type EquivalenceDivergence =
+  components["schemas"]["EquivalenceDivergence"];
+
+/**
+ * Whether a campaign offered its candidates the same interview.
+ *
+ * Opportunity, never outcome: nothing in the response describes how anybody
+ * answered, and the screen that renders it must not derive anything that
+ * looks like it did.
+ *
+ * Computed on request rather than stored, so it cannot drift from the record
+ * it describes. That also means it is never cached here: a stale report would
+ * tell a reviewer a campaign was equivalent after the interview that made it
+ * otherwise had already run.
+ */
+export async function fetchEquivalence(
+  campaignId: string,
+): Promise<CampaignEquivalence> {
+  return apiFetch<CampaignEquivalence>(`/campaigns/${campaignId}/equivalence`);
+}

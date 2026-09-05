@@ -4585,11 +4585,42 @@ components:
             actually began: a candidate who has not sat down has not been
             treated unequally, and counting them would make every campaign
             read as unfair while it was still being run.
+        plans:
+          type: array
+          description: |
+            The distinct interviews this campaign actually ran, with the
+            sessions that ran each. Provenance a reviewer cannot get anywhere
+            else: "these candidates were offered the same interview" is a
+            claim about a specific plan at a specific version, and a report
+            that does not name it cannot be checked afterwards.
+
+            An unreadable session contributes nothing here. It ran something
+            and nobody knows what, and an invented entry would be taken as
+            established; it is reported as its own finding instead.
+          items:
+            $ref: "#/components/schemas/PlanProvenance"
         divergences:
           type: array
           description: Findings, most serious first.
           items:
             $ref: "#/components/schemas/EquivalenceDivergence"
+
+    PlanProvenance:
+      type: object
+      description: One plan version and the interviews pinned to it.
+      required: [reference, digest, session_ids]
+      properties:
+        reference:
+          type: string
+          description: |
+            The plan's name, which is not unique: two versions of one shape
+            share it, and that is exactly the case this list makes visible.
+        digest:
+          type: string
+          description: What the session actually pinned, and what decides comparability.
+        session_ids:
+          type: array
+          items: { type: string, format: uuid }
 
     EquivalenceStatus:
       type: string

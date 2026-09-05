@@ -46,6 +46,7 @@ export function InterviewSurface({
   subscribeSpeakers,
   paused,
   onEndConfirmed,
+  onDoneSpeaking,
 }: {
   sessionId: string;
   session: InterviewSession;
@@ -54,6 +55,14 @@ export function InterviewSurface({
   /** True while recovery runs: the timer stops with the connection. */
   paused: boolean;
   onEndConfirmed: () => void;
+  /**
+   * Called when the candidate releases push-to-talk, which is them saying
+   * they have finished this answer. Better information than any threshold
+   * over their audio, so the turn closes on it rather than after a silence:
+   * making somebody who told us wait to be believed is the small rudeness
+   * this removes.
+   */
+  onDoneSpeaking?: () => void;
 }) {
   const isScreening = session.mode === "screening";
   const plannedMinutes = session.config.minutes;
@@ -100,6 +109,17 @@ export function InterviewSurface({
   useEffect(() => {
     void mic.setMicrophoneEnabled(transmitting);
   }, [mic, transmitting]);
+
+  // The release, not the mode. Turning push-to-talk on says nothing about
+  // whether an answer is finished; letting go of the key does, and only the
+  // transition from talking to not-talking is that moment.
+  const wasTalking = useRef(false);
+  useEffect(() => {
+    if (pttOn && wasTalking.current && !talking) {
+      onDoneSpeaking?.();
+    }
+    wasTalking.current = talking;
+  }, [pttOn, talking, onDoneSpeaking]);
 
   // Captions: poll the timeline from the cursor. Every rule about what a
   // replayed event means lives in the pure fold.

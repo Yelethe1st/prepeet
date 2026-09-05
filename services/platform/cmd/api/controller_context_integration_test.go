@@ -301,3 +301,76 @@ func TestSeveralRecognitionFinalsBecomeOneAnswerInTheProjection(t *testing.T) {
 		t.Fatalf("pacing = %v", document["pacing"])
 	}
 }
+
+func TestReleasingPushToTalkClosesTheTurnAtThatMoment(t *testing.T) {
+	// The signal the assembler was built for and nothing produced. A
+	// candidate letting go of the key has said they are finished, and
+	// waiting out a silence threshold after that is making somebody who
+	// told us wait to be believed.
+	planDigest := publishPlan(t, "2.4.0")
+	catalogueDigest := publishCatalogue(t, "9.4.0", "Senior Backend Engineer")
+
+	ctx := context.Background()
+	session := briefSession(t, "practice", []map[string]string{
+		{"artifact_type": "plan", "digest": planDigest},
+		{"artifact_type": "catalogue", "digest": catalogueDigest},
+	})
+	store := interview.NewStore(usagePool)
+	events := interview.NewEvents(store)
+
+	live, err := store.Get(ctx, session.ID, "practice", agentCandidate, "")
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+	connecting, err := store.Transition(ctx, live, interview.StateConnecting, interview.Effects{},
+		interview.Actor{ID: agentCandidate, Type: "user"})
+	if err != nil {
+		t.Fatalf("to connecting: %v", err)
+	}
+	if _, err := events.BeginAttempt(ctx, connecting); err != nil {
+		t.Fatalf("epoch: %v", err)
+	}
+
+	// One answer and a release, with no silence long enough to end it: only
+	// the release can close this turn.
+	if _, err := events.IngestAsService(ctx, session.ID, "practice", agentCandidate, "",
+		[]interview.ControlEvent{
+			{
+				EventID: id.New().String(), Type: "transcript.segment.final",
+				Payload: json.RawMessage(`{"speaker":"candidate","text":"That is my answer.",
+					"start_ms":0,"end_ms":1800,"confidence":0.95,
+					"words":[{"w":"That","start_ms":0,"end_ms":200,"confidence":0.95}]}`),
+				OccurredAt: time.Now(),
+			},
+			{
+				EventID: id.New().String(), Type: "candidate.push_to_talk_released",
+				Payload: json.RawMessage(`{}`), OccurredAt: time.Now(),
+			},
+		}); err != nil {
+		t.Fatalf("seeding: %v", err)
+	}
+
+	registry := content.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: events, registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+	}
+	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+
+	turn, ok := document["last_candidate_turn"].(map[string]any)
+	if !ok {
+		t.Fatalf("the release did not close a turn: %v", document["last_candidate_turn"])
+	}
+	if turn["text"] != "That is my answer." {
+		t.Fatalf("text = %v", turn["text"])
+	}
+	// Recorded as the deliberate ending it was, not as a silence timeout.
+	// The difference matters to the next question: somebody who said they
+	// were done has finished, and somebody who trailed off may not have.
+	if turn["completion_kind"] != string(interview.CompletedByPushToTalk) {
+		t.Fatalf("completion = %v", turn["completion_kind"])
+	}
+}

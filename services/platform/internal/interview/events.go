@@ -56,6 +56,11 @@ var durableEventTypes = map[string]bool{
 	// disagree with the transcript it was derived from.
 	"runtime.coverage.updated": true,
 	"runtime.stage.changed":    true,
+	// Releasing push-to-talk is the candidate saying they have finished,
+	// which is better information than any threshold over their audio
+	// (ICT-04). The preference event says they turned the mode on; this
+	// says they let go, and only the second one ends a turn.
+	"candidate.push_to_talk_released": true,
 }
 
 // Ephemeral types: acknowledged, never stored, sequence-less.
@@ -73,6 +78,9 @@ var conversationalEventTypes = map[string]bool{
 	"transcript.segment.corrected": true,
 	"turn.boundary":                true,
 	"interruption":                 true,
+	// A release after the seal would be closing a turn in a transcript that
+	// can no longer grow.
+	"candidate.push_to_talk_released": true,
 }
 
 // Protocol refusals.

@@ -440,6 +440,12 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
           subscribeSpeakers={subscribeSpeakers}
           paused={recovering !== null}
           onEndConfirmed={() => void endInterview()}
+          // Releasing the key is the candidate saying they have finished,
+          // and the assembler closes their turn on it rather than waiting
+          // out a silence. Recorded through the same buffered timeline as
+          // everything else, so a release survives a reconnection the way a
+          // segment does.
+          onDoneSpeaking={() => timeline.current?.record("candidate.push_to_talk_released")}
         />
       ) : (
         // The session read failed but the room is up: the interview works,

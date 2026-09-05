@@ -1616,6 +1616,16 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 			})
 			lastSpeechMS, haveSpeech = segment.EndMs, true
 
+		case "candidate.push_to_talk_released":
+			// The candidate let go of the key, which is them saying they
+			// have finished. Deliberate, and so better information than
+			// any threshold over their audio: it closes the turn at the
+			// moment they said so rather than after a silence.
+			signals = append(signals, interview.SpeechSignal{
+				Kind: interview.SignalPushToTalkReleased, AtMS: lastSpeechMS,
+			})
+			haveSpeech = false
+
 		case "turn.boundary":
 			// The agent said the candidate had finished, which is better
 			// information than any threshold over their audio.

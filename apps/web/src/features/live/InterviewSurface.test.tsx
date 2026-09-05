@@ -80,6 +80,7 @@ function renderSurface(
     mode?: "practice" | "screening";
     paused?: boolean;
     onEndConfirmed?: () => void;
+    onDoneSpeaking?: () => void;
   } = {},
 ) {
   const micCalls: boolean[] = [];
@@ -93,6 +94,7 @@ function renderSurface(
           mode: overrides.mode ?? "practice",
         } as liveApi.InterviewSession
       }
+      onDoneSpeaking={overrides.onDoneSpeaking}
       mic={{
         setMicrophoneEnabled: async (enabled) => {
           micCalls.push(enabled);
@@ -260,6 +262,50 @@ describe("push-to-talk, by pointer and by keyboard", () => {
 
     await user.pointer(["[/MouseLeft]"]);
     expect(micCalls.at(-1)).toBe(false);
+  });
+
+  it("releasing the key tells the platform the answer is finished", async () => {
+    // The release is the candidate saying they have finished, and the turn
+    // assembler closes on it rather than waiting out a silence. Making
+    // somebody who told us wait to be believed is the small rudeness this
+    // removes, and until now the signal never left the browser.
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+    const user = userEvent.setup();
+    const done = vi.fn();
+
+    renderSurface({ onDoneSpeaking: done });
+    await screen.findByText("Ravi");
+    await user.click(
+      screen.getByRole("button", { name: /switch to push-to-talk/i }),
+    );
+
+    const talk = screen.getByRole("button", {
+      name: /press and hold to talk/i,
+    });
+    await user.pointer([{ keys: "[MouseLeft>]", target: talk }]);
+    expect(done).not.toHaveBeenCalled();
+
+    await user.pointer(["[/MouseLeft]"]);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("turning push-to-talk on is not an answer ending", async () => {
+    // The mode and the release are different facts. Switching modes says
+    // nothing about whether an answer is finished, and treating it as an
+    // ending would close a turn nobody had started.
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+    const user = userEvent.setup();
+    const done = vi.fn();
+
+    renderSurface({ onDoneSpeaking: done });
+    await screen.findByText("Ravi");
+    await user.click(
+      screen.getByRole("button", { name: /switch to push-to-talk/i }),
+    );
+
+    expect(done).not.toHaveBeenCalled();
   });
 
   it("holding Space opens the microphone; releasing closes it; M and C keep their jobs", async () => {

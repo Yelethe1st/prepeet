@@ -125,7 +125,7 @@ func coveredSession(
 	return session
 }
 
-func equivalenceAdapter() interviewAdapter {
+func equivalenceInterviews() interviewAdapter {
 	registry := content.NewStore(usagePool)
 	store := interview.NewStore(usagePool)
 	return interviewAdapter{
@@ -143,7 +143,7 @@ func TestACampaignsOpportunityIsComputableFromWhatItsInterviewsDid(t *testing.T)
 	first := coveredSession(t, campaign, planDigest, catalogueDigest, []string{"systems-design"})
 	second := coveredSession(t, campaign, planDigest, catalogueDigest, []string{"systems-design"})
 
-	report, err := equivalenceAdapter().CampaignEquivalence(ctx, usageTenant, first.CampaignID)
+	report, err := equivalenceInterviews().CampaignEquivalence(ctx, usageTenant, first.CampaignID)
 	if err != nil {
 		t.Fatalf("comparing: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestAnItemOneCandidateWasAskedAboutAndAnotherWasNotIsFoundFromRealEvents(t 
 	whole := coveredSession(t, campaign, planDigest, catalogueDigest, []string{"systems-design"})
 	partial := coveredSession(t, campaign, planDigest, catalogueDigest, nil)
 
-	report, err := equivalenceAdapter().CampaignEquivalence(ctx, usageTenant, whole.CampaignID)
+	report, err := equivalenceInterviews().CampaignEquivalence(ctx, usageTenant, whole.CampaignID)
 	if err != nil {
 		t.Fatalf("comparing: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestAnotherTenantsCampaignIsNotComparable(t *testing.T) {
 	session := coveredSession(t, agentCampaign(t), planDigest, catalogueDigest,
 		[]string{"systems-design"})
 
-	report, err := equivalenceAdapter().CampaignEquivalence(ctx, id.New().String(), session.CampaignID)
+	report, err := equivalenceInterviews().CampaignEquivalence(ctx, id.New().String(), session.CampaignID)
 	if err != nil {
 		t.Fatalf("reading as another tenant: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestACandidateWhoHasNotSatDownYetIsNotCountedAsTreatedUnequally(t *testing.
 	// Composed and waiting: a real row in the campaign that never connected.
 	composedSession(t, campaign, planDigest, catalogueDigest)
 
-	report, err := equivalenceAdapter().CampaignEquivalence(ctx, usageTenant, campaign)
+	report, err := equivalenceInterviews().CampaignEquivalence(ctx, usageTenant, campaign)
 	if err != nil {
 		t.Fatalf("comparing: %v", err)
 	}

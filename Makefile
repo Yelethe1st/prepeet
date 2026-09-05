@@ -707,3 +707,8 @@ publish-content: ## Publish git-authored artifacts into the local registry (idem
 # against images generated on Linux and fails for a reason that has nothing to
 # do with the change. `make test-browser` runs it deliberately.
 ci: lint check-docs check-boundaries check-generated check-events check-rpc check-api build test-tools check-migrations cover audit ## Everything CI runs, in the order CI runs it
+
+.PHONY: controller-readiness
+controller-readiness: ## Whether a structured interview could run, and what is missing
+	@$(LOCAL_ENV); cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" \
+		go run ./cmd/opsctl controller

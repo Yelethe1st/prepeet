@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 )
 
 // The shipped artifacts, checked against the validators contentctl actually
@@ -164,6 +166,50 @@ func TestAnArtifactsEnvelopeAgreesWithItsFilename(t *testing.T) {
 			if artifact.Type == "" || artifact.Reference == "" || artifact.SchemaVersion == "" {
 				t.Errorf("%s is missing type, reference or schema_version", artifact.Path)
 			}
+		}
+	}
+}
+
+// proposedPlanDigests pins the exact bytes awaiting a publication approval.
+//
+// An approval is over bytes, not over a filename. The policy requires an
+// evaluation report covering exactly the artifact being published, so a file
+// edited after somebody approved it is a different artifact wearing an
+// approval it never received.
+//
+// These are the digests to quote in that approval, and this test fails the
+// moment a proposed plan changes underneath one. That failure is the point:
+// the correct response is a fresh approval, never an updated constant.
+var proposedPlanDigests = map[string]string{
+	"plan/shape_behavioural": "sha256:9ce5611bbb6b846da631cd9cb973690d272dfc5178e4d17df3bcd9e10e406c6c",
+	"plan/shape_case":        "sha256:fa788d10f4bba335e3a51049943d855b6b70a9a326be01b18154cf9d16ee238f",
+	"plan/shape_panel":       "sha256:6ecb586464595641c522b085a427692db8a5042cb3acbe21f1efffa51e4e7209",
+	"plan/shape_screen":      "sha256:13dd6753e5c2b960b669a6e84f4a3de71425d4bfcd2465751833326a9e36aa9e",
+	"plan/shape_technical":   "sha256:6471dcc854927a317524340921d16c6c1c875dafbdd7e02b3f7f5c3bd1110eb0",
+}
+
+func TestTheBytesAwaitingApprovalHaveNotMoved(t *testing.T) {
+	proposals := artifactsUnder(t, proposedDir)
+	if len(proposals) != len(proposedPlanDigests) {
+		t.Fatalf("%d proposed artifacts and %d pinned digests",
+			len(proposals), len(proposedPlanDigests))
+	}
+	for _, artifact := range proposals {
+		want, pinned := proposedPlanDigests[artifact.Reference]
+		if !pinned {
+			t.Errorf("%s is awaiting approval and its digest is not pinned",
+				artifact.Reference)
+			continue
+		}
+		got, err := content.DigestOf(artifact.Body)
+		if err != nil {
+			t.Fatalf("%s: %v", artifact.Path, err)
+		}
+		if got != want {
+			t.Errorf("%s has changed since its digest was pinned.\n"+
+				"  pinned: %s\n  now:    %s\n"+
+				"An approval covers bytes, so this needs a fresh approval rather "+
+				"than an updated constant.", artifact.Reference, want, got)
 		}
 	}
 }

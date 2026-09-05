@@ -8,12 +8,13 @@
 // The web surface, when it comes, consumes the same operations context and
 // inherits the same guarantees; nothing here is a decision, only a way in.
 //
-// Four subcommands, and no more:
+// Five subcommands, and no more:
 //
 //	opsctl backlog                        how much work is waiting and how old
 //	opsctl failed [limit]                 what has failed and why
 //	opsctl retry <id> <reason>            put one failed item back in the queue
 //	opsctl discard <id> <reason>          decide one item must never be delivered
+//	opsctl controller                     whether a structured interview could run
 //
 // The acting operator arrives by environment, as PREPEET_OPERATOR, because
 // every action here writes an audit row bound to a real account. There is no
@@ -53,6 +54,7 @@ const usage = `usage:
   opsctl failed [limit]
   opsctl retry <event-id> <reason>
   opsctl discard <event-id> <reason>
+  opsctl controller
 
 PREPEET_DATABASE_URL and PREPEET_OPERATOR must be set. PREPEET_OPERATOR is the
 user id every action here is audited against.`
@@ -82,6 +84,12 @@ func run(ctx context.Context, args []string) error {
 		return showFailed(ctx, console, args[1:])
 	case "retry", "discard":
 		return act(ctx, console, args)
+	case "controller":
+		// A readiness check rather than a switch. It writes nothing, and every
+		// prerequisite it reports is somebody's decision: a tool that could
+		// satisfy them would be a tool for manufacturing the appearance of
+		// those decisions having been made.
+		return showReadiness(ctx, pool)
 	default:
 		return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 	}

@@ -66,6 +66,30 @@ type BargeInPolicy struct {
 	FromAccommodation bool `json:"from_accommodation"`
 }
 
+// DefaultBargeInPolicy is what an unaccommodated session runs under.
+//
+// Here rather than in the adapter that serves it, because three components
+// need the same numbers: the adapter resolving a session's policy, the table
+// the agent's mirror is proven against, and anything comparing one interview's
+// interruption behaviour to another's. Three copies of a threshold is three
+// chances for one of them to move alone.
+//
+// The numbers are initial. They were chosen to sit well clear of a cough or a
+// keyboard, with a protected opening long enough that a candidate finishing
+// their previous sentence does not cut off words they will never know they
+// lost. Nothing has measured them against a room yet, which is what the
+// version stamp is for: an interview run under different rules is not
+// comparable to one run under these, and a reviewer needs to know which.
+func DefaultBargeInPolicy() BargeInPolicy {
+	return BargeInPolicy{
+		Version:            BargeInPolicyVersion,
+		Mode:               BargeInStop,
+		MinimumSpeechMS:    400,
+		MinimumEnergy:      0.15,
+		ProtectedOpeningMS: 700,
+	}
+}
+
 // SpeechObservation is what the agent measured about the candidate's audio.
 type SpeechObservation struct {
 	SpokenForMS int64

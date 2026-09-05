@@ -122,6 +122,17 @@ type ControllerContext struct {
 	// Pacing is the policy the agent waits by, so the silence that ends an
 	// answer is the platform's number and not one compiled into the agent.
 	Pacing PacingPolicy `json:"pacing"`
+
+	// BargeIn is when the candidate may cut the interviewer off.
+	//
+	// The rules are decided here and applied there. The decision runs once per
+	// audio frame while the interviewer is speaking, and a round trip per
+	// frame is not an interruption, it is a delay, so the agent has to hold
+	// the policy locally. What it must not hold is the choice of policy: an
+	// agent inventing its own thresholds is the false-cutoff problem, and an
+	// agent that cannot see FromAccommodation cannot tell a preference it may
+	// bend from a need it may not.
+	BargeIn BargeInPolicy `json:"barge_in"`
 }
 
 // TurnBrief is one assembled candidate answer as the model sees it.
@@ -154,8 +165,9 @@ type ProjectionInputs struct {
 	RecentQuestions []string
 	// Turns are the candidate's assembled answers, newest last. The last one
 	// is what the model reasons about.
-	Turns  []CandidateTurn
-	Pacing PacingPolicy
+	Turns   []CandidateTurn
+	Pacing  PacingPolicy
+	BargeIn BargeInPolicy
 }
 
 // Project builds the model's context from authoritative state.
@@ -211,6 +223,7 @@ func Project(inputs ProjectionInputs) ControllerContext {
 		context.QuestionsRemainingInStage)
 
 	context.Pacing = inputs.Pacing
+	context.BargeIn = inputs.BargeIn
 	if len(inputs.Turns) > 0 {
 		last := inputs.Turns[len(inputs.Turns)-1]
 		context.LastCandidateTurn = &TurnBrief{

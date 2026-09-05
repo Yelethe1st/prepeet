@@ -1311,13 +1311,14 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 		timing = interview.TimingPolicy{}
 	}
 
-	pacing := a.pacingFor(ctx, session)
+	pacing, bargeIn := a.interactionPolicy(ctx, session)
 	context := interview.Project(interview.ProjectionInputs{
 		Runtime: runtime, State: state, Mode: session.Mode,
 		Coverage: coverageFrom(plan, events), Timing: timing,
 		RecentQuestions: questionsAsked(events),
 		Turns:           interview.AssembleTurns(speechSignals(events, pacing), pacing),
 		Pacing:          pacing,
+		BargeIn:         bargeIn,
 	})
 	encoded, err := json.Marshal(context)
 	if err != nil {
@@ -1691,6 +1692,26 @@ const extraTimeFactor = 2.0
 // mid-thought, and to them it looks like the system deciding they had
 // finished.
 func (a interviewAdapter) pacingFor(ctx context.Context, session interview.Session) interview.PacingPolicy {
+	pacing, _ := a.interactionPolicy(ctx, session)
+	return pacing
+}
+
+// interactionPolicy resolves how this session is conducted: how long a silence
+// may run, and whether the candidate may cut the interviewer off.
+//
+// Both come from the same applied accommodations, so they are resolved
+// together and the record is read once. They are the two halves of one
+// question the spec calls interaction policy, and splitting the read would
+// mean a session could carry an accommodation in one half and not the other
+// because a query failed between them.
+//
+// A record that cannot be read leaves the unaccommodated defaults rather than
+// failing. Erring towards more room costs a slightly slower interview; erring
+// the other way cuts somebody off mid-thought, and to them it looks like the
+// system deciding they had finished.
+func (a interviewAdapter) interactionPolicy(
+	ctx context.Context, session interview.Session,
+) (interview.PacingPolicy, interview.BargeInPolicy) {
 	pacing := interview.PacingPolicy{
 		Version:              interview.PacingPolicyVersion,
 		SilenceToleranceMS:   2_000,
@@ -1699,21 +1720,40 @@ func (a interviewAdapter) pacingFor(ctx context.Context, session interview.Sessi
 		AccommodationFactor:  1,
 		PersonaPatienceScale: 1,
 	}
+	// The unaccommodated default, which lives in the domain rather than here:
+	// the agent's mirror of the decision is proven against a table generated
+	// from the same function, and a threshold that moved in this file alone
+	// would leave the two enforcing different rules.
+	bargeIn := interview.DefaultBargeInPolicy()
+
 	if a.accommodations == nil || session.TenantID == "" {
-		// Practice has no accommodation record to read; its pacing is the
+		// Practice has no accommodation record to read; its policy is the
 		// default until a candidate-facing path to one exists.
-		return pacing
+		return pacing, bargeIn
 	}
 	applied, err := a.accommodations.AccommodationsForSession(ctx, session.TenantID, session.ID)
 	if err != nil {
-		return pacing
+		return pacing, bargeIn
 	}
 	for _, adjustment := range applied {
-		if adjustment.Adjustment == recruiting.AdjustmentExtraTime {
+		switch adjustment.Adjustment {
+		case recruiting.AdjustmentExtraTime:
 			pacing.AccommodationFactor = extraTimeFactor
+		case recruiting.AdjustmentPushToTalk:
+			// Push-to-talk replaces the open microphone with a control the
+			// candidate holds, so every audio threshold over that microphone
+			// is now measuring something they did not offer as speech.
+			// Automatic interruption goes off with it.
+			//
+			// The deliberate press still interrupts: DecideBargeIn ranks it
+			// above a disabled mode, because switching off the automatic kind
+			// must not leave this candidate with no way to stop the
+			// interviewer at all.
+			bargeIn.Mode = interview.BargeInDisabled
+			bargeIn.FromAccommodation = true
 		}
 	}
-	return pacing
+	return pacing, bargeIn
 }
 
 // questionsAsked lists the interviewer's own words from the event stream, so

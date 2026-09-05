@@ -333,3 +333,76 @@ func TestAnUnreachedItemNeverReachesTheModelAsABareStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAgentIsToldWhenItMayBeInterrupted(t *testing.T) {
+	// The policy exists and is decided in Go, but the decision has to be made
+	// in the agent: it runs per audio frame while the interviewer is speaking,
+	// and a round trip per frame is not an interruption, it is a delay. So the
+	// rules travel to the enforcer, and the projection is how they travel.
+	//
+	// Without this the agent has no policy at all, which in practice means the
+	// most permissive one: interrupt on anything, or never interrupt. Both are
+	// wrong for somebody, and neither is a decision anybody made.
+	context := interview.Project(interview.ProjectionInputs{
+		Runtime: interview.RuntimeInputs{SessionID: "ses-1", Plan: runtimePlan(t)},
+		Mode:    "practice",
+		Timing:  interview.TimingPolicy{Version: 1},
+		BargeIn: interview.BargeInPolicy{
+			Version: interview.BargeInPolicyVersion, Mode: interview.BargeInStop,
+			MinimumSpeechMS: 400, MinimumEnergy: 0.15, ProtectedOpeningMS: 700,
+		},
+	})
+
+	if context.BargeIn.Version != interview.BargeInPolicyVersion {
+		t.Fatalf("policy = %+v", context.BargeIn)
+	}
+	if context.BargeIn.Mode != interview.BargeInStop {
+		t.Fatalf("mode = %q", context.BargeIn.Mode)
+	}
+	// The thresholds themselves, because an agent given a mode and no numbers
+	// has to invent them, and invented numbers are the false-cutoff problem.
+	if context.BargeIn.MinimumSpeechMS != 400 || context.BargeIn.ProtectedOpeningMS != 700 {
+		t.Fatalf("thresholds = %+v", context.BargeIn)
+	}
+}
+
+func TestAnAccommodationAgainstInterruptionSurvivesTheProjection(t *testing.T) {
+	// The one that matters. A policy resolved from an accommodation and then
+	// dropped on the way to the agent is worse than never having resolved it,
+	// because the record says the accommodation was applied.
+	context := interview.Project(interview.ProjectionInputs{
+		Runtime: interview.RuntimeInputs{SessionID: "ses-1", Plan: runtimePlan(t)},
+		Mode:    "screening",
+		Timing:  interview.TimingPolicy{Version: 1},
+		BargeIn: interview.BargeInPolicy{
+			Version: interview.BargeInPolicyVersion, Mode: interview.BargeInDisabled,
+			FromAccommodation: true,
+		},
+	})
+
+	if context.BargeIn.Mode != interview.BargeInDisabled {
+		t.Fatalf("the accommodation did not reach the agent: %+v", context.BargeIn)
+	}
+	if !context.BargeIn.FromAccommodation {
+		t.Fatal("the agent cannot tell an accommodation from a persona preference")
+	}
+
+	// And it survives the wire, because the agent reads JSON rather than a Go
+	// struct. A field that marshals away is one the agent never sees.
+	encoded, err := json.Marshal(context)
+	if err != nil {
+		t.Fatalf("marshalling: %v", err)
+	}
+	var wire struct {
+		BargeIn struct {
+			Mode              string `json:"mode"`
+			FromAccommodation bool   `json:"from_accommodation"`
+		} `json:"barge_in"`
+	}
+	if err := json.Unmarshal(encoded, &wire); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	if wire.BargeIn.Mode != string(interview.BargeInDisabled) || !wire.BargeIn.FromAccommodation {
+		t.Fatalf("on the wire = %+v", wire.BargeIn)
+	}
+}

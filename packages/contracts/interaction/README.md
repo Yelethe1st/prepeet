@@ -1,0 +1,52 @@
+# Interaction policy
+
+How a session is conducted: how long a silence may run before an answer is
+treated as finished, and whether the candidate may cut the interviewer off.
+Resolved by the platform from the persona and any accommodation, and applied by
+the agent.
+
+## Why anything is pinned here
+
+Most policy is decided in one place and enforced there. Barge-in cannot be.
+The decision runs once per audio frame while the interviewer is speaking, and a
+round trip to Go per frame is not an interruption, it is a delay. So the rules
+are resolved in Go, travel to the agent inside the controller's projection, and
+are applied in Python.
+
+That means one behaviour with two implementations, and two implementations
+drift. The usual answer is a comment asking people to keep them in step, which
+holds until the day somebody moves a threshold and a candidate with an
+accommodation is interrupted anyway.
+
+`barge-in-decisions.json` is the other answer.
+
+## barge-in-decisions.json
+
+A table of cases: a policy, an observation of the candidate's audio, and the
+decision `interview.DecideBargeIn` makes about them.
+
+- **Generated** from the real Go function by
+  [`bargein_table_test.go`](../../../services/platform/internal/interview/bargein_table_test.go).
+  Regenerate with
+  `go test ./internal/interview/ -run BargeInDecisionTable -update`.
+- **Asserted** case by case, reasons included, by
+  [`test_barge_in.py`](../../../services/intelligence/tests/test_barge_in.py).
+
+A change on either side turns the other red. The reasons are pinned as well as
+the outcomes, because the reason is what a reviewer months later reads to find
+out what the system thought it heard, and two interviews whose records explain
+the same decision differently are two interviews nobody can compare.
+
+The unaccommodated thresholds are not restated in Python. They are read out of
+this file, so `interview.DefaultBargeInPolicy` is the only place they exist.
+
+## What is not here
+
+The observation itself. Whether a given second of audio counts as the candidate
+speaking is measured in the agent, from sample amplitudes, and only the decision
+it produced is worth keeping. The measurement is provider-independent by
+construction so that changing recogniser cannot quietly change when candidates
+are allowed to interrupt.
+
+Background: [structured-interview-controller.md](../../../docs/architecture/structured-interview-controller.md),
+under "Barge-in and interviewer speech".

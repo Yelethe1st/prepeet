@@ -455,3 +455,91 @@ func TestExtendedThinkingTimeSurvivesARestart(t *testing.T) {
 			pacing["accommodation_factor"], after["accommodation_factor"])
 	}
 }
+
+func TestPushToTalkTurnsOffAutomaticInterruption(t *testing.T) {
+	// Push-to-talk replaces the open microphone with a control the candidate
+	// holds. Once it is on, every audio threshold over that microphone is
+	// measuring something the candidate did not intend as speech, so
+	// automatic barge-in has to go off with it.
+	//
+	// Leaving it on is not a cosmetic bug. Somebody who asked for push-to-talk
+	// usually asked because their environment makes an open microphone
+	// unworkable, and an interviewer that keeps cutting itself off on room
+	// noise is the exact interview they said they could not sit.
+	//
+	// The deliberate press still interrupts. DecideBargeIn ranks it above a
+	// disabled mode for that reason: switching off the automatic kind must not
+	// take away the only kind this candidate has.
+	planDigest := publishPlan(t, "2.6.0")
+	catalogueDigest := publishCatalogue(t, "9.6.0", "Senior Backend Engineer")
+
+	ctx := context.Background()
+	session := briefSession(t, "screening", []map[string]string{
+		{"artifact_type": "plan", "digest": planDigest},
+		{"artifact_type": "catalogue", "digest": catalogueDigest},
+	})
+
+	registry := content.NewStore(usagePool)
+	adapterOf := func() interviewAdapter {
+		store := interview.NewStore(usagePool)
+		return interviewAdapter{
+			sessions: store, events: interview.NewEvents(store), registry: registry,
+			catalogue:      catalog.NewService(registrySource{registry: registry}),
+			accommodations: recruiting.NewStore(usagePool),
+		}
+	}
+
+	// Before the accommodation: the default, which interrupts.
+	before, err := adapterOf().ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	unaccommodated, ok := before["barge_in"].(map[string]any)
+	if !ok {
+		t.Fatalf("barge_in = %v", before["barge_in"])
+	}
+	if unaccommodated["mode"] != string(interview.BargeInStop) {
+		t.Fatalf("the default does not interrupt at all: %v", unaccommodated)
+	}
+	if unaccommodated["from_accommodation"] != false {
+		t.Fatalf("the default claims to be an accommodation: %v", unaccommodated)
+	}
+
+	recruit := recruiting.NewStore(usagePool)
+	request, err := recruiting.NewAccommodationRequest(recruiting.AccommodationRequestInput{
+		TenantID: usageTenant, CampaignID: session.CampaignID, CandidateID: agentCandidate,
+		Adjustment: recruiting.AdjustmentPushToTalk, Phase: recruiting.PhasePreparation,
+	})
+	if err != nil {
+		t.Fatalf("building the request: %v", err)
+	}
+	stored, err := recruit.RequestAccommodation(ctx, request)
+	if err != nil {
+		t.Fatalf("requesting: %v", err)
+	}
+	decision, err := recruiting.NewAccommodationDecision(stored.ID, true, id.New().String())
+	if err != nil {
+		t.Fatalf("building the decision: %v", err)
+	}
+	if err := recruit.DecideAccommodation(ctx, usageTenant, session.CampaignID, decision); err != nil {
+		t.Fatalf("granting: %v", err)
+	}
+	if _, err := recruit.FulfilAccommodation(ctx, usageTenant, stored.ID, session.ID); err != nil {
+		t.Fatalf("applying: %v", err)
+	}
+
+	after, err := adapterOf().ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting after the accommodation: %v", err)
+	}
+	accommodated, ok := after["barge_in"].(map[string]any)
+	if !ok {
+		t.Fatalf("barge_in = %v", after["barge_in"])
+	}
+	if accommodated["mode"] != string(interview.BargeInDisabled) {
+		t.Fatalf("push-to-talk left automatic interruption on: %v", accommodated)
+	}
+	if accommodated["from_accommodation"] != true {
+		t.Fatalf("the agent cannot tell this is a need rather than a style: %v", accommodated)
+	}
+}

@@ -1,0 +1,278 @@
+{
+  "policy_version": "barge-in-1",
+  "generator": "services/platform/internal/interview/bargein_table_test.go; regenerate with go test ./internal/interview/ -run BargeInDecisionTable -update",
+  "cases": [
+    {
+      "name": "clear speech well into the question interrupts",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 900,
+        "energy": 0.4,
+        "interviewer_speaking_for_ms": 3000,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "stop",
+        "reason": "900ms of speech above the threshold",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "a cough is too short to count",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 180,
+        "energy": 0.9,
+        "interviewer_speaking_for_ms": 3000,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": false,
+        "reason": "180ms of sound is below the 400ms that counts as speaking",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "background conversation is too quiet to count",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 2000,
+        "energy": 0.05,
+        "interviewer_speaking_for_ms": 3000,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": false,
+        "reason": "the sound is too quiet to be the candidate speaking over the interviewer",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "the opening of a question is protected",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 2000,
+        "energy": 0.9,
+        "interviewer_speaking_for_ms": 300,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": false,
+        "reason": "the question's opening is protected for 700ms and it is 300ms in",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "the protected opening ends exactly at its bound",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 2000,
+        "energy": 0.9,
+        "interviewer_speaking_for_ms": 700,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "stop",
+        "reason": "2000ms of speech above the threshold",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "speech exactly at the minimum counts as speech",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 400,
+        "energy": 0.9,
+        "interviewer_speaking_for_ms": 3000,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "stop",
+        "reason": "400ms of speech above the threshold",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "energy exactly at the minimum counts",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 900,
+        "energy": 0.15,
+        "interviewer_speaking_for_ms": 3000,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "stop",
+        "reason": "900ms of speech above the threshold",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "a ducking persona ducks rather than stopping",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "duck",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 900,
+        "energy": 0.4,
+        "interviewer_speaking_for_ms": 3000,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "duck",
+        "reason": "900ms of speech above the threshold",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "an accommodation against interruption is not overridden by loud speech",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "disabled",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": true
+      },
+      "observed": {
+        "spoken_for_ms": 5000,
+        "energy": 0.99,
+        "interviewer_speaking_for_ms": 9000,
+        "push_to_talk": false
+      },
+      "expect": {
+        "interrupt": false,
+        "reason": "automatic interruption is switched off for this interview",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "push-to-talk interrupts even where automatic interruption is off",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "disabled",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": true
+      },
+      "observed": {
+        "spoken_for_ms": 0,
+        "energy": 0,
+        "interviewer_speaking_for_ms": 0,
+        "push_to_talk": true
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "stop",
+        "reason": "the candidate pressed push-to-talk, which is deliberate and not a threshold",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "push-to-talk interrupts inside the protected opening",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 0,
+        "energy": 0,
+        "interviewer_speaking_for_ms": 0,
+        "push_to_talk": true
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "stop",
+        "reason": "the candidate pressed push-to-talk, which is deliberate and not a threshold",
+        "policy_version": "barge-in-1"
+      }
+    },
+    {
+      "name": "push-to-talk interrupts with no measurable audio at all",
+      "policy": {
+        "version": "barge-in-1",
+        "mode": "stop",
+        "minimum_speech_ms": 400,
+        "minimum_energy": 0.15,
+        "protected_opening_ms": 700,
+        "from_accommodation": false
+      },
+      "observed": {
+        "spoken_for_ms": 0,
+        "energy": 0,
+        "interviewer_speaking_for_ms": 0,
+        "push_to_talk": true
+      },
+      "expect": {
+        "interrupt": true,
+        "action": "stop",
+        "reason": "the candidate pressed push-to-talk, which is deliberate and not a threshold",
+        "policy_version": "barge-in-1"
+      }
+    }
+  ]
+}

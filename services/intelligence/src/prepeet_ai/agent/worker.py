@@ -21,6 +21,7 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
     """Start the agent worker against the configured SFU."""
     from livekit import agents, rtc
 
+    from prepeet_ai.agent.barge_in import BargeInPolicy
     from prepeet_ai.agent.clock import RoomClock
     from prepeet_ai.agent.conversation import Conversation
     from prepeet_ai.agent.model import ModelConfig, ModelInterviewer, completer_from_config
@@ -58,6 +59,32 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
         )
         timeline = PlatformTimeline(timeline_target)
 
+        # The projection is fetched before the providers are built, because it
+        # carries the interaction policy the speaker enforces. It used to be
+        # fetched only when a model was configured, which made interruption
+        # behaviour depend on which interviewer was running: the same candidate
+        # with the same accommodation would have been interruptible or not
+        # according to whether an unrelated environment variable was set.
+        context: dict[str, object] = {}
+        try:
+            context = await fetch_context(timeline_target)
+        except Exception:
+            # An uncontrolled session, which is a less informed interview
+            # rather than a failed one. Interruption stays off: nobody decided
+            # this session's policy, and inventing one is the false-cutoff
+            # problem arriving through the back door.
+            logger.exception("no controller context; the interview runs uncontrolled")
+
+        barge_in = BargeInPolicy.from_context(context)
+        logger.info(
+            "interruption policy resolved",
+            extra={
+                "mode": barge_in.mode,
+                "from_accommodation": barge_in.from_accommodation,
+                "policy_version": barge_in.version,
+            },
+        )
+
         providers = ProviderConfig.from_env()
         if not providers.complete:
             logger.error(
@@ -67,7 +94,7 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
             stt = NoSpeech()
             tts = _SilentSpeaker()
         else:
-            stt, tts = _live_providers(ctx, room, clock, providers)
+            stt, tts = _live_providers(ctx, room, clock, providers, barge_in)
 
         interviewer: Interviewer = ScriptedInterviewer(
             "Welcome to your practice interview. When you are ready, tell me about a piece "
@@ -77,17 +104,10 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
                 "What would you do differently next time?",
             ],
         )
-        context: dict[str, object] = {}
         model_config = ModelConfig.from_env(os.environ)
         if model_config is not None:
             try:
                 brief = await fetch_brief(timeline_target)
-                # The controller's projection (ICT-13): where the interview
-                # is, what coverage is owed, the budgets, and the approved
-                # words for a provider that stops answering. Empty when the
-                # platform serves none, which is a less informed interview
-                # rather than a failed one.
-                context = await fetch_context(timeline_target)
                 interviewer = ModelInterviewer(
                     brief=brief,
                     complete=completer_from_config(model_config),
@@ -124,12 +144,20 @@ class _SilentSpeaker:  # pragma: no cover - misconfiguration fallback
 
 
 def _live_providers(  # pragma: no cover
-    ctx: Any, room: Any, clock: Any, providers: Any
+    ctx: Any, room: Any, clock: Any, providers: Any, barge_in: Any
 ) -> tuple[Any, Any]:
-    """Deepgram and Cartesia through LiveKit's plugins, mapped onto our ports."""
+    """Deepgram and Cartesia through LiveKit's plugins, mapped onto our ports.
+
+    The candidate's audio is pumped once and read twice: into the recogniser,
+    and into the speech meter that decides whether the interviewer is being
+    interrupted. Reading it twice from two subscriptions would give the two a
+    different view of the same microphone, and the one that matters here is
+    whether somebody is speaking over a question they cannot stop.
+    """
     from livekit import rtc
     from livekit.plugins import cartesia, deepgram
 
+    from prepeet_ai.agent.barge_in import InterviewerSpeech, SpeechMeter
     from prepeet_ai.agent.providers import segment_from_deepgram
 
     stt_plugin = deepgram.STT(api_key=providers.deepgram_api_key, model="nova-3")
@@ -138,6 +166,8 @@ def _live_providers(  # pragma: no cover
         if providers.cartesia_voice
         else cartesia.TTS(api_key=providers.cartesia_api_key)
     )
+
+    meter = SpeechMeter()
 
     class Hearing:
         async def segments(self):  # type: ignore[no-untyped-def]
@@ -155,7 +185,32 @@ def _live_providers(  # pragma: no cover
             async def pump() -> None:
                 async for frame in audio:
                     stream.push_frame(frame.frame)
+                    _watch_for_barge_in(frame.frame)
                 stream.end_input()
+
+            def _watch_for_barge_in(frame: Any) -> None:
+                """Fold one frame into the meter and offer it to the policy.
+
+                Only while the interviewer is speaking. Measuring the
+                candidate's audio the rest of the time would accumulate their
+                answer into a run that then interrupted the next question
+                before its first word.
+
+                A run that has been acted on is forgotten, so one interruption
+                does not become an interruption of everything after it.
+                """
+                if speaker.heard_ms == 0:
+                    meter.reset()
+                    return
+                meter.heard(bytes(frame.data), sample_rate=frame.sample_rate)
+                observed = meter.observation()
+                if observed.spoken_for_ms == 0:
+                    return
+                decision = speaker.heard_candidate(
+                    spoken_for_ms=observed.spoken_for_ms, energy=observed.energy
+                )
+                if decision.interrupt:
+                    meter.reset()
 
             import asyncio
 
@@ -180,22 +235,70 @@ def _live_providers(  # pragma: no cover
             finally:
                 pumping.cancel()
 
-    class Speaking:
+    class Output:
+        """The interviewer's own audio track, published on first use."""
+
         def __init__(self) -> None:
             self.source = rtc.AudioSource(sample_rate=24000, num_channels=1)
             self.track = rtc.LocalAudioTrack.create_audio_track("interviewer", self.source)
             self.published = False
 
-        async def speak(self, text: str) -> int:
+        async def __call__(self, chunk: Any) -> None:
             if not self.published:
                 await room.local_participant.publish_track(self.track)
                 self.published = True
-            started = clock.now_ms()
-            async for chunk in tts_plugin.synthesize(text):
-                await self.source.capture_frame(chunk.frame)
-            return int(max(1, clock.now_ms() - started))
+            # capture_frame returns once the source has taken the frame, which
+            # is what paces playback at realtime and what gives the pump above
+            # a chance to run. Without that await nothing could interrupt.
+            await self.source.capture_frame(chunk.frame)
 
-    return Hearing(), Speaking()
+    async def synthesize(text: str):  # type: ignore[no-untyped-def]
+        """Cartesia's frames, carrying the duration the speaker measures in."""
+        async for chunk in tts_plugin.synthesize(text):
+            frame = chunk.frame
+            # The frame's own length, rather than wall-clock time. It is the
+            # audio the candidate hears, so it is what "how much did they hear"
+            # has to be counted in: a stall between frames is not speech
+            # somebody listened to.
+            chunk.duration_ms = int(frame.samples_per_channel * 1_000 / max(frame.sample_rate, 1))
+            yield chunk
+
+    speaker = InterviewerSpeech(synthesize=synthesize, play=Output(), policy=barge_in)
+
+    @room.on("track_unmuted")
+    def _on_unmuted(publication: Any, participant: Any) -> None:
+        """An unmute during a question is the deliberate press.
+
+        The candidate's push-to-talk control calls setMicrophoneEnabled as it
+        is held, so holding it unmutes the track and the agent can see that.
+        There is no data channel between the browser and this process, and
+        without this the deliberate signal would never arrive.
+
+        That gap is not cosmetic. A push-to-talk accommodation switches
+        automatic interruption off, so the one candidate who most needs a way
+        to stop the interviewer would have had none at all: the threshold path
+        is disabled for them by design, and the press path would not exist.
+
+        Nobody unmutes their microphone mid-question by accident, so this holds
+        whether or not push-to-talk is on, and it needs no knowledge of which
+        accommodations this session carries.
+        """
+        if participant.identity == "interviewer":
+            return
+        if publication.kind != rtc.TrackKind.KIND_AUDIO:
+            return
+        if speaker.heard_ms == 0:
+            # Nothing is being said, so there is nothing to interrupt. Acting
+            # here would leave a stop set against whatever is asked next.
+            return
+        decision = speaker.push_to_talk()
+        meter.reset()
+        logger.info(
+            "the candidate interrupted deliberately",
+            extra={"reason": decision.reason, "heard_ms": speaker.heard_ms},
+        )
+
+    return Hearing(), speaker
 
 
 def agents_stt_final() -> Any:  # pragma: no cover

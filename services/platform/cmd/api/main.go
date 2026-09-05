@@ -213,6 +213,10 @@ func main() {
 			events:    interview.NewEvents(interview.NewStore(pool)),
 			completer: completerWith(cfg, grants, uploads, pool),
 			results:   evaluation.NewStore(pool),
+			// Extended thinking time is read from the fulfilled
+			// accommodation, so a reconnection resolves the same pacing the
+			// interview started with.
+			accommodations: recruiting.NewStore(pool),
 		},
 		Environment: cfg.Environment,
 		AgentToken:  cfg.AgentToken,

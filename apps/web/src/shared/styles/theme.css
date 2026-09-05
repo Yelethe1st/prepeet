@@ -344,7 +344,31 @@
     animation: skeleton-shimmer 1.6s infinite;
   }
 
+  /*
+   * Reduced motion, everywhere rather than per component.
+   *
+   * The skeleton shimmer was covered and the reconnection spinner was not,
+   * which is the wrong way round: the spinner appears at the moment somebody
+   * has just lost their connection mid-interview, which is when a person with
+   * vestibular sensitivity least needs something rotating at them.
+   *
+   * Animation is removed rather than shortened. A very fast animation is
+   * still motion, and the preference is not a request for less of it.
+   *
+   * Appearance only. No silence threshold, turn boundary or clock reads this,
+   * and a source guard in the test suite keeps it that way: somebody who
+   * cannot tolerate motion has not asked to be given less time to answer.
+   */
   @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+
     .skeleton::after {
       animation: none;
     }

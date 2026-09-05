@@ -13,6 +13,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/objectstore"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/realtime"
@@ -32,6 +33,10 @@ type interviewAdapter struct {
 	completer *interview.Completer
 	results   *evaluation.Store
 	documents *objectstore.S3Store
+	// accommodations answers what was actually applied to a session, which
+	// is where extended thinking time comes from. Read rather than held, so
+	// it survives a reconnection and a restart by construction.
+	accommodations *recruiting.Store
 }
 
 // DeliveryBaseline draws the caller's ranges from their own practice
@@ -1297,7 +1302,7 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 		timing = interview.TimingPolicy{}
 	}
 
-	pacing := pacingFor(session)
+	pacing := a.pacingFor(ctx, session)
 	context := interview.Project(interview.ProjectionInputs{
 		Runtime: runtime, State: state, Mode: session.Mode,
 		Coverage: coverageFrom(plan, events), Timing: timing,
@@ -1653,15 +1658,31 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 	return signals
 }
 
-// pacingFor is the session's own pacing policy.
+// extraTimeFactor widens the silence tolerance for somebody granted extra
+// thinking time.
 //
-// The accommodation factor is the session's, because extended thinking time is
-// something a person needs rather than a setting the agent chose. Until the
-// accommodation record reaches here it is one, which is the unaccommodated
-// default and never a shorter one: erring towards more room costs a slightly
-// slower interview, and erring the other way cuts somebody off.
-func pacingFor(session interview.Session) interview.PacingPolicy {
-	return interview.PacingPolicy{
+// Doubling rather than a small increment. The point of extra time is that the
+// pause which reads as "finished" for most people reads as "still thinking"
+// for this person, and a ten per cent adjustment would not change which side
+// of the threshold they fall on. It changes the clock and never the scoring:
+// response latency is excluded from evaluation for every candidate, so there
+// is nothing here for extra time to distort.
+const extraTimeFactor = 2.0
+
+// pacingFor is the session's own pacing policy, including any accommodation.
+//
+// Read from the fulfilled accommodation record rather than held anywhere, so
+// it survives a reconnection and an agent restart by construction: a worker
+// picking this session up resolves the same policy from the same durable row,
+// and there is no in-memory copy to be lost with the process that held it.
+//
+// A record that cannot be read leaves the unaccommodated default rather than
+// failing, and the default is never the shorter one. Erring towards more room
+// costs a slightly slower interview; erring the other way cuts somebody off
+// mid-thought, and to them it looks like the system deciding they had
+// finished.
+func (a interviewAdapter) pacingFor(ctx context.Context, session interview.Session) interview.PacingPolicy {
+	pacing := interview.PacingPolicy{
 		Version:              interview.PacingPolicyVersion,
 		SilenceToleranceMS:   2_000,
 		MaximumAnswerMS:      180_000,
@@ -1669,6 +1690,21 @@ func pacingFor(session interview.Session) interview.PacingPolicy {
 		AccommodationFactor:  1,
 		PersonaPatienceScale: 1,
 	}
+	if a.accommodations == nil || session.TenantID == "" {
+		// Practice has no accommodation record to read; its pacing is the
+		// default until a candidate-facing path to one exists.
+		return pacing
+	}
+	applied, err := a.accommodations.AccommodationsForSession(ctx, session.TenantID, session.ID)
+	if err != nil {
+		return pacing
+	}
+	for _, adjustment := range applied {
+		if adjustment.Adjustment == recruiting.AdjustmentExtraTime {
+			pacing.AccommodationFactor = extraTimeFactor
+		}
+	}
+	return pacing
 }
 
 // questionsAsked lists the interviewer's own words from the event stream, so

@@ -12,6 +12,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
 
@@ -372,5 +373,85 @@ func TestReleasingPushToTalkClosesTheTurnAtThatMoment(t *testing.T) {
 	// were done has finished, and somebody who trailed off may not have.
 	if turn["completion_kind"] != string(interview.CompletedByPushToTalk) {
 		t.Fatalf("completion = %v", turn["completion_kind"])
+	}
+}
+
+func TestExtendedThinkingTimeSurvivesARestart(t *testing.T) {
+	// The accessibility requirement the spec names: extended-thinking-time
+	// policy persists through reconnect and agent restart.
+	//
+	// It survives by construction rather than by being saved. The pacing is
+	// resolved from the fulfilled accommodation on every request, so a
+	// worker picking the session up computes the same policy from the same
+	// durable row and there is no in-memory copy to be lost with the process
+	// that held it. The test proves that by reading it from two adapters,
+	// which is what a restart looks like from the database's side.
+	planDigest := publishPlan(t, "2.5.0")
+	catalogueDigest := publishCatalogue(t, "9.5.0", "Senior Backend Engineer")
+
+	ctx := context.Background()
+	session := briefSession(t, "screening", []map[string]string{
+		{"artifact_type": "plan", "digest": planDigest},
+		{"artifact_type": "catalogue", "digest": catalogueDigest},
+	})
+
+	// Somebody asks for extra time, it is granted, and it is applied to this
+	// session.
+	recruit := recruiting.NewStore(usagePool)
+	request, err := recruiting.NewAccommodationRequest(recruiting.AccommodationRequestInput{
+		TenantID: usageTenant, CampaignID: session.CampaignID, CandidateID: agentCandidate,
+		Adjustment: recruiting.AdjustmentExtraTime, Phase: recruiting.PhasePreparation,
+	})
+	if err != nil {
+		t.Fatalf("building the request: %v", err)
+	}
+	stored, err := recruit.RequestAccommodation(ctx, request)
+	if err != nil {
+		t.Fatalf("requesting: %v", err)
+	}
+	decision, err := recruiting.NewAccommodationDecision(stored.ID, true, id.New().String())
+	if err != nil {
+		t.Fatalf("building the decision: %v", err)
+	}
+	if err := recruit.DecideAccommodation(ctx, usageTenant, session.CampaignID, decision); err != nil {
+		t.Fatalf("granting: %v", err)
+	}
+	if _, err := recruit.FulfilAccommodation(ctx, usageTenant, stored.ID, session.ID); err != nil {
+		t.Fatalf("applying: %v", err)
+	}
+
+	registry := content.NewStore(usagePool)
+	adapterOf := func() interviewAdapter {
+		store := interview.NewStore(usagePool)
+		return interviewAdapter{
+			sessions: store, events: interview.NewEvents(store), registry: registry,
+			catalogue:      catalog.NewService(registrySource{registry: registry}),
+			accommodations: recruiting.NewStore(usagePool),
+		}
+	}
+
+	first, err := adapterOf().ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	pacing, ok := first["pacing"].(map[string]any)
+	if !ok {
+		t.Fatalf("pacing = %v", first["pacing"])
+	}
+	factor, _ := pacing["accommodation_factor"].(float64)
+	if factor <= 1 {
+		t.Fatalf("accommodation factor = %v; the granted extra time did not reach the pacing", factor)
+	}
+
+	// A different adapter, which is what the next worker is. Same answer,
+	// because the answer was never held in the first one.
+	second, err := adapterOf().ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting after the restart: %v", err)
+	}
+	after, _ := second["pacing"].(map[string]any)
+	if after["accommodation_factor"] != pacing["accommodation_factor"] {
+		t.Fatalf("the accommodation did not survive the restart: %v then %v",
+			pacing["accommodation_factor"], after["accommodation_factor"])
 	}
 }

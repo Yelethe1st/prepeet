@@ -2299,16 +2299,43 @@
     }
   ],
   "failures": [],
-  "generated": "2026-08-31",
+  "generated": "2026-09-06",
   "governed_inputs": {
     "articulation_policy_version": "articulation-practice-v1",
     "calculation_version": "articulation-features-v2",
     "coaching_version": "articulation-coaching-v1",
     "dataset_manifest_sha256": "0dd4c99abd5241d35115d35839de20d2c9271d5d533ad2c5f3eb41d45caf38ad",
-    "digest": "3d3672657a45466f4fb61d329ab9010d699bdcf1f93cf24db60514734b5644d2",
+    "digest": "8e3c9a9b230df55f15762b8b07647c2a99a5bc2889868221c38e16184e6d3338",
     "evaluation_schema_version": "0.1",
     "extraction_version": "evidence-1",
     "model_policy": "none: evidence-1 consults no model",
+    "plans": {
+      "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab": {
+        "reference": "plan/shape_technical",
+        "sha256": "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab",
+        "version": "2.0.0"
+      },
+      "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1": {
+        "reference": "plan/shape_screen",
+        "sha256": "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1",
+        "version": "2.0.0"
+      },
+      "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923": {
+        "reference": "plan/shape_behavioural",
+        "sha256": "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923",
+        "version": "2.0.0"
+      },
+      "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67": {
+        "reference": "plan/shape_panel",
+        "sha256": "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67",
+        "version": "2.0.0"
+      },
+      "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019": {
+        "reference": "plan/shape_case",
+        "sha256": "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019",
+        "version": "2.0.0"
+      }
+    },
     "policy": {
       "reference": "policy/practice-default",
       "sha256": "bf1a1e85ea26559eff567bf29994def119e88182fc0f1e72f3370d1bff95edbd",
@@ -2322,8 +2349,302 @@
     }
   },
   "harness_version": "evals-harness-1",
+  "plans": {
+    "evaluated": {
+      "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab": {
+        "findings": [
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_cne has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Programme design'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_em has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Conflict handling'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_fin has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Controls awareness'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_pm has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Data reasoning'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_rn has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Compassionate communication'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_sales has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Forecast discipline'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_swe has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Technical communication'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_teach has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Safeguarding awareness'",
+            "severity": "observation"
+          }
+        ],
+        "measurements": {
+          "budget_fraction": 0.2464,
+          "budget_seconds": 1380,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 3,
+            "rl_em": 3,
+            "rl_fin": 3,
+            "rl_pm": 3,
+            "rl_rn": 3,
+            "rl_sales": 3,
+            "rl_swe": 3,
+            "rl_teach": 3
+          },
+          "required_questions": 4,
+          "required_seconds": 340,
+          "shape": "shape_technical"
+        },
+        "reference": "plan/shape_technical",
+        "sha256": "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1": {
+        "findings": [],
+        "measurements": {
+          "budget_fraction": 0.5247,
+          "budget_seconds": 810,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
+          },
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_screen"
+        },
+        "reference": "plan/shape_screen",
+        "sha256": "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923": {
+        "findings": [
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_cne has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Programme design'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_em has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Conflict handling'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_fin has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Controls awareness'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_pm has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Data reasoning'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_rn has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Compassionate communication'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_sales has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Forecast discipline'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_swe has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Technical communication'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_teach has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Safeguarding awareness'",
+            "severity": "observation"
+          }
+        ],
+        "measurements": {
+          "budget_fraction": 0.4198,
+          "budget_seconds": 810,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 3,
+            "rl_em": 3,
+            "rl_fin": 3,
+            "rl_pm": 3,
+            "rl_rn": 3,
+            "rl_sales": 3,
+            "rl_swe": 3,
+            "rl_teach": 3
+          },
+          "required_questions": 4,
+          "required_seconds": 340,
+          "shape": "shape_behavioural"
+        },
+        "reference": "plan/shape_behavioural",
+        "sha256": "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67": {
+        "findings": [],
+        "measurements": {
+          "budget_fraction": 0.1914,
+          "budget_seconds": 2220,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
+          },
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_panel"
+        },
+        "reference": "plan/shape_panel",
+        "sha256": "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019": {
+        "findings": [
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_cne has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Feedback delivery', 'Programme design'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_em has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Technical judgement', 'Conflict handling'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_fin has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Business partnering', 'Controls awareness'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_pm has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Stakeholder management', 'Data reasoning'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_rn has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Escalation & handover', 'Compassionate communication'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_sales has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Objection handling', 'Forecast discipline'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_swe has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Collaboration', 'Technical communication'",
+            "severity": "observation"
+          },
+          {
+            "code": "COMPETENCY_UNREACHABLE",
+            "detail": "role rl_teach has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Assessment & feedback', 'Safeguarding awareness'",
+            "severity": "observation"
+          }
+        ],
+        "measurements": {
+          "budget_fraction": 0.1848,
+          "budget_seconds": 1380,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 2,
+            "rl_em": 2,
+            "rl_fin": 2,
+            "rl_pm": 2,
+            "rl_rn": 2,
+            "rl_sales": 2,
+            "rl_swe": 2,
+            "rl_teach": 2
+          },
+          "required_questions": 3,
+          "required_seconds": 255,
+          "shape": "shape_case"
+        },
+        "reference": "plan/shape_case",
+        "sha256": "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019",
+        "version": "2.0.0",
+        "violations": 0
+      }
+    },
+    "evaluation_version": "plan-evaluation-1",
+    "roles_bound": [
+      "rl_swe",
+      "rl_em",
+      "rl_pm",
+      "rl_rn",
+      "rl_cne",
+      "rl_teach",
+      "rl_sales",
+      "rl_fin"
+    ],
+    "violations": 0
+  },
   "report_schema_version": "1.0",
-  "results_digest": "ce79b1b0b896c772f2396d1db4942dc526da8abfb53f020ae1bdd70f0bc15d6c",
+  "results_digest": "3ab10dd5b4102af3d0f5747e8fb9f7dab17327a9b0be04ea7b0fa50202df1c4e",
   "totals": {
     "by_profession": {
       "engineering": {

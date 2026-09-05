@@ -173,7 +173,45 @@ def governed_inputs() -> dict[str, Any]:
             "sha256": hashlib.sha256(POLICY_PATH.read_bytes()).hexdigest(),
         },
         "dataset_manifest_sha256": hashlib.sha256(MANIFEST_PATH.read_bytes()).hexdigest(),
+        # Plans, by digest, so a report can vouch for the bytes a plan
+        # publication is asking about. Before this the harness recorded the
+        # rubric and the policy and nothing else, which meant the publication
+        # gate could never pass a plan: material_change_types demanded a report
+        # and report_covers could not answer true for one. That was a policy
+        # refusing every plan rather than a policy refusing a bad one.
+        #
+        # Both trees are read. The published plans are what running sessions
+        # resolve; the proposed ones are what an approval is being asked for,
+        # and a report that could not cover them would leave the gate exactly
+        # as shut as it was.
+        "plans": _plan_inputs(),
     }
+
+
+def _plan_inputs() -> dict[str, Any]:
+    """Every schema-current plan the tree holds, keyed by digest.
+
+    Keyed by digest rather than by reference, because the gate asks whether a
+    report covers specific bytes and a reference is not bytes: two versions of
+    one shape share a reference and are different interviews.
+    """
+    from prepeet_ai.evals.plans import (
+        PROPOSED_PLAN_DIR,
+        PUBLISHED_PLAN_DIR,
+        catalogue_roles,
+        evaluate_plan_directory,
+    )
+
+    roles = catalogue_roles()
+    plans: dict[str, Any] = {}
+    for directory in (PUBLISHED_PLAN_DIR, PROPOSED_PLAN_DIR):
+        for digest, evaluated in evaluate_plan_directory(directory, roles).items():
+            plans[digest] = {
+                "reference": evaluated["reference"],
+                "version": evaluated["version"],
+                "sha256": digest,
+            }
+    return plans
 
 
 def governed_digest() -> str:
@@ -575,6 +613,10 @@ def run(datasets: tuple[Dataset, ...] | None = None) -> dict[str, Any]:
         },
         "cases": cases,
         "failures": counts.failures,
+        # What each plan does to the candidates who sit it. Not part of the
+        # case totals: a plan is not a fixture and its findings are read by a
+        # person deciding whether to publish it, not by a threshold.
+        "plans": _plan_evaluations(),
     }
     document["results_digest"] = results_digest(document)
     # Timing and the generation date are attached after the digest and
@@ -650,3 +692,31 @@ def write_report(document: dict[str, Any]) -> pathlib.Path:
     timing_path = REPORT_PATH.with_name(REPORT_PATH.stem + ".timing.json")
     timing_path.write_text(json.dumps(document.get("timing", {}), indent=2, sort_keys=True) + "\n")
     return REPORT_PATH
+
+
+def _plan_evaluations() -> dict[str, Any]:
+    """Every schema-current plan, with its findings and its numbers.
+
+    The evidence a plan publication rests on. Violations are defects; the
+    observations are trade-offs somebody has to weigh, and they are in the
+    report so that weighing happens rather than being skipped because nothing
+    surfaced them.
+    """
+    from prepeet_ai.evals.plans import (
+        PLAN_EVALUATION_VERSION,
+        PROPOSED_PLAN_DIR,
+        PUBLISHED_PLAN_DIR,
+        catalogue_roles,
+        evaluate_plan_directory,
+    )
+
+    roles = catalogue_roles()
+    evaluated: dict[str, Any] = {}
+    for directory in (PUBLISHED_PLAN_DIR, PROPOSED_PLAN_DIR):
+        evaluated.update(evaluate_plan_directory(directory, roles))
+    return {
+        "evaluation_version": PLAN_EVALUATION_VERSION,
+        "roles_bound": [str(role.get("id", "")) for role in roles],
+        "evaluated": evaluated,
+        "violations": sum(entry["violations"] for entry in evaluated.values()),
+    }

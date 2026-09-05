@@ -133,12 +133,22 @@ def load_policy(path: pathlib.Path | None = None) -> PublicationPolicy:
 def report_covers(artifact_type: str, digest: str, report: Mapping[str, Any]) -> bool:
     """Whether this report was produced against these exact bytes.
 
-    The harness records the pinned rubric and policy by digest in its
-    governed inputs, so a report can vouch for those two and nothing else.
-    A plan or a catalogue change has no evidence in this report, and saying
-    so is the honest answer rather than waving it through.
+    The harness records the pinned rubric and policy by digest, and every
+    schema-current plan in a map keyed by digest, so a report can vouch for
+    those three kinds and nothing else.
+
+    Plans were added because their absence made publication impossible rather
+    than merely unevidenced: the policy lists plan among its material change
+    types and exempts only consent, so report_covers answering false for every
+    plan meant no plan could ever be published. A catalogue change still has no
+    evidence here, and saying so is the honest answer rather than waving it
+    through.
     """
     inputs = report.get("governed_inputs", {})
+    if artifact_type == "plan":
+        # Plans are recorded as a map keyed by digest, because one reference
+        # covers several versions and a publication asks about bytes.
+        return digest in inputs.get("plans", {})
     recorded = {
         "rubric": inputs.get("rubric", {}).get("sha256"),
         "policy": inputs.get("policy", {}).get("sha256"),

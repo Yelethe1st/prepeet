@@ -931,6 +931,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/campaigns/{campaignId}/equivalence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether this campaign offered its candidates the same interview
+         * @description Equivalent required opportunity within a campaign: whether every
+         *     candidate who sat it was offered the same required coverage, within
+         *     the same bounds on adaptive follow-ups.
+         *
+         *     The word is opportunity, not outcome. Two candidates both asked about
+         *     systems design had equivalent opportunity whether or not one of them
+         *     answered it better, and nothing in this response says anything about
+         *     how anybody answered. There is no field here for a score, a rating or
+         *     a ranking, and there will not be one: this report is read by the
+         *     people who decide about candidates, and a number about opportunity
+         *     beside a number about quality is read as one number.
+         *
+         *     Computed on request from what the interviews actually did, never
+         *     stored. Each session's plan is resolved from its own pinned bundle and
+         *     its coverage folded from its own durable events, so the answer cannot
+         *     drift from the record it describes.
+         *
+         *     The status is one of three rather than a pass or a fail, because
+         *     "these candidates were treated differently" and "nobody can tell
+         *     whether they were" call for opposite responses. A campaign nobody has
+         *     sat, a campaign of one, candidates on different plan versions, and
+         *     sessions whose records cannot be read are all `indeterminate`: a
+         *     report that proves nothing must never read as a report that everything
+         *     is fine.
+         *
+         *     Every finding names its cause, because the cause decides the remedy.
+         *     The system failing to schedule an item is a defect; a connection that
+         *     dropped is an incident; a candidate declining is their decision. Only
+         *     the first is something to fix, and collapsing them either buries
+         *     defects under bad broadband or accuses the system every time somebody
+         *     declines a question.
+         *
+         *     Transcript content is never included. A finding names the session, the
+         *     coverage item and the process fact, which is what a reviewer needs and
+         *     the least that will do.
+         */
+        get: operations["getCampaignEquivalence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/campaigns/{campaignId}/sessions/{sessionId}/review": {
         parameters: {
             query?: never;
@@ -2720,6 +2774,81 @@ export interface components {
              * @description When the completed screening became reviewable.
              */
             submitted_at?: string;
+        };
+        /**
+         * @description One campaign's equivalence report. Opportunity only: nothing here
+         *     describes how any candidate answered.
+         */
+        CampaignEquivalence: {
+            /**
+             * @description The rules this report was produced under. Two campaigns judged by
+             *     different rules are not comparable to each other, and a report
+             *     read months later needs to say which rules produced it.
+             */
+            version: string;
+            /** Format: uuid */
+            campaign_id: string;
+            status: components["schemas"]["EquivalenceStatus"];
+            /**
+             * @description How many interviews the answer rests on. Only sessions that
+             *     actually began: a candidate who has not sat down has not been
+             *     treated unequally, and counting them would make every campaign
+             *     read as unfair while it was still being run.
+             */
+            sessions_compared: number;
+            /** @description Findings, most serious first. */
+            divergences: components["schemas"]["EquivalenceDivergence"][];
+        };
+        /**
+         * @description `equivalent`: every candidate who sat this campaign was offered the
+         *     same required opportunities within the same bounds.
+         *
+         *     `not_equivalent`: they were not, and the divergences say who and why.
+         *
+         *     `indeterminate`: the question could not be answered. Nothing to
+         *     compare, a single candidate, candidates on plan versions that are not
+         *     comparable, or sessions whose records could not be read. Never to be
+         *     rendered as a pass.
+         * @enum {string}
+         */
+        EquivalenceStatus: "equivalent" | "not_equivalent" | "indeterminate";
+        /**
+         * @description One way an interview differed from its campaign's others, with what
+         *     caused it. Carries no transcript content.
+         */
+        EquivalenceDivergence: {
+            /**
+             * @description What differed.
+             * @enum {string}
+             */
+            kind: "plan_differs" | "required_item_missed" | "explained_shortfall" | "follow_ups_unbounded" | "session_unreadable";
+            /**
+             * @description What produced it, which is what decides the remedy.
+             *     `controller_or_plan` is the only cause that is a defect: nothing
+             *     recorded a reason, so the system simply did not get there.
+             *     `technical_incident` and `candidate_decision` are unequal
+             *     opportunity that is explained, which means explainable and never
+             *     acceptable.
+             * @enum {string}
+             */
+            cause: "controller_or_plan" | "technical_incident" | "candidate_decision" | "incomparable_plans" | "missing_data";
+            /**
+             * @description Stable across rewording of the explanation, so a dashboard can
+             *     group by it and an alert can fire on it.
+             */
+            reason_code: string;
+            /** @description The coverage item this is about, where it is about one. */
+            item_id?: string;
+            /**
+             * @description The interviews this finding is about. A report saying a campaign
+             *     is unequal without saying to whom cannot be acted on.
+             */
+            session_ids: string[];
+            /**
+             * @description Written for the person deciding what to do about it, in terms of
+             *     the interview. Never characterises the candidate.
+             */
+            explanation: string;
         };
         CampaignRoster: {
             /**
@@ -5214,6 +5343,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CampaignRoster"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCampaignEquivalence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaignId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The campaign's equivalence report, findings worst first. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignEquivalence"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

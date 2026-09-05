@@ -196,6 +196,12 @@ func main() {
 		ReInvitations:           invitations,
 		Roster: newRosterAdapter(recruiting.NewStore(pool),
 			interview.NewStore(pool), evaluation.NewStore(pool)),
+		Equivalence: newEquivalenceAdapter(interviewAdapter{
+			catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+			sessions:  interview.NewStore(pool),
+			registry:  content.NewStore(pool),
+			events:    interview.NewEvents(interview.NewStore(pool)),
+		}),
 		Reviews: newReviewAdapter(interview.NewStore(pool),
 			evaluation.NewStore(pool), recruiting.NewStore(pool), uploads,
 			content.NewStore(pool),

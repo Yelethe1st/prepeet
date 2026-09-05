@@ -59,6 +59,11 @@ type ServerConfig struct {
 	// Roster serves REV-01's candidate roster, composed in cmd from the
 	// invitations, the interviews and the evaluation standing.
 	Roster RosterReads
+	// Equivalence answers whether a campaign offered its candidates the same
+	// interview (criterion 17). Composed in cmd because the report joins
+	// interviews, their pinned plans and the content registry, and only cmd
+	// may see all three.
+	Equivalence EquivalenceReads
 	// Reviews serves REV-02's evidence-first review, composed in cmd from
 	// interview, evaluation and recruiting.
 	Reviews ScreeningReviews
@@ -200,6 +205,11 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 		campaigns:      cfg.Recruiting,
 		roster:         cfg.Roster,
 	}
+	handlers.equivalenceHandlers = equivalenceHandlers{
+		authentication: &handlers.authentication,
+		campaigns:      cfg.Recruiting,
+		equivalence:    cfg.Equivalence,
+	}
 	handlers.reviewHandlers = reviewHandlers{
 		authentication: &handlers.authentication,
 		campaigns:      cfg.Recruiting,
@@ -325,6 +335,7 @@ type server struct {
 	campaignHandlers
 	invitationHandlers
 	rosterHandlers
+	equivalenceHandlers
 	reviewHandlers
 	decisionHandlers
 	appealHandlers

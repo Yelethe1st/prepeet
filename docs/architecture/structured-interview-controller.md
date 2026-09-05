@@ -2416,7 +2416,11 @@ These require named owners before their boundary is implemented:
   deterministic fallback remains.
 - Whether closing speech must complete before sealing when the candidate has
   already requested an immediate stop.
-- Required equivalence and fairness thresholds for adaptive follow-ups.
+- Required equivalence and fairness thresholds for adaptive follow-ups. The
+  fairness half is broken out in
+  [fairness-measurement.md](fairness-measurement.md): what has to be decided,
+  what is buildable without deciding it, and why the twentieth acceptance
+  criterion cannot be satisfied as written.
 - Production ownership and capacity requirements for local inference.
 
 Until these decisions and acceptance criteria are complete, the current

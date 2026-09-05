@@ -466,6 +466,8 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        coalesce(overran_target_seconds, 0)::int AS overran_target_seconds,
        coalesce(closing_reserve_breach, false)::boolean AS closing_reserve_breach,
        coalesce(corrections_after_action, 0)::int AS corrections_after_action,
+       coalesce(input_tokens, 0)::int AS input_tokens,
+       coalesce(output_tokens, 0)::int AS output_tokens,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = sqlc.arg(session_id)::uuid;
@@ -486,23 +488,31 @@ SET proposals_judged = sqlc.arg(proposals_judged)::int,
     reconnections = sqlc.arg(reconnections)::int,
     overran_target_seconds = sqlc.arg(overran_target_seconds)::int,
     closing_reserve_breach = sqlc.arg(closing_reserve_breach)::boolean,
-    corrections_after_action = sqlc.arg(corrections_after_action)::int
+    corrections_after_action = sqlc.arg(corrections_after_action)::int,
+    input_tokens = sqlc.arg(input_tokens)::int,
+    output_tokens = sqlc.arg(output_tokens)::int
 WHERE session_id = sqlc.arg(session_id)::uuid;
 
 -- name: RecordProposalOutcome :exec
 -- Written for every judged proposal, accepted or not. Keyed on the proposal's
 -- own id so a redelivered one converges rather than counting twice.
 INSERT INTO interview.proposal_outcome
-    (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code, route, model)
+    (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code,
+     route, model, input_tokens, output_tokens)
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
         nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(action)::text,
         sqlc.arg(stage_id)::text, sqlc.arg(result)::text, sqlc.arg(reason_code)::text,
-        sqlc.arg(route)::text, sqlc.arg(model)::text)
+        sqlc.arg(route)::text, sqlc.arg(model)::text,
+        sqlc.arg(input_tokens)::int, sqlc.arg(output_tokens)::int)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: ProposalOutcomesFor :many
--- Every judgement for one session, for the measurement written at seal.
-SELECT result, reason_code
+-- Every judgement for one session, for the measurement written at seal. The
+-- counts come back coalesced: a proposal from a provider that reports no usage
+-- contributes nothing to the total rather than making the total unreadable.
+SELECT result, reason_code,
+       coalesce(input_tokens, 0)::int AS input_tokens,
+       coalesce(output_tokens, 0)::int AS output_tokens
 FROM interview.proposal_outcome
 WHERE session_id = sqlc.arg(session_id)::uuid
 ORDER BY judged_at;

@@ -101,6 +101,14 @@ class Turn:
     # a reading the model was not confident in cannot be followed up as
     # though it were. None when no reading was asked for.
     interpretation: dict[str, object] | None = None
+    # What this turn cost, as the provider reported it. Zero for a fallback
+    # question, which the plan supplied and no provider generated: counting
+    # one as though it had been would make an outage look cheap and a healthy
+    # interview look expensive beside it, which is the opposite of what the
+    # number is for. Zero also for a provider that reports nothing, because an
+    # estimate summed with real counts would read as measured.
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 class Interviewer(Protocol):

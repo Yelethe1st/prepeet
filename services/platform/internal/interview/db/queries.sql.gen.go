@@ -291,6 +291,8 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        coalesce(overran_target_seconds, 0)::int AS overran_target_seconds,
        coalesce(closing_reserve_breach, false)::boolean AS closing_reserve_breach,
        coalesce(corrections_after_action, 0)::int AS corrections_after_action,
+       coalesce(input_tokens, 0)::int AS input_tokens,
+       coalesce(output_tokens, 0)::int AS output_tokens,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
@@ -325,6 +327,8 @@ type GetLoopMetricsRow struct {
 	OverranTargetSeconds     int32
 	ClosingReserveBreach     bool
 	CorrectionsAfterAction   int32
+	InputTokens              int32
+	OutputTokens             int32
 	MeasuredAt               time.Time
 }
 
@@ -362,6 +366,8 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.OverranTargetSeconds,
 		&i.ClosingReserveBreach,
 		&i.CorrectionsAfterAction,
+		&i.InputTokens,
+		&i.OutputTokens,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1240,18 +1246,24 @@ func (q *Queries) PersistCursor(ctx context.Context, arg PersistCursorParams) (i
 }
 
 const proposalOutcomesFor = `-- name: ProposalOutcomesFor :many
-SELECT result, reason_code
+SELECT result, reason_code,
+       coalesce(input_tokens, 0)::int AS input_tokens,
+       coalesce(output_tokens, 0)::int AS output_tokens
 FROM interview.proposal_outcome
 WHERE session_id = $1::uuid
 ORDER BY judged_at
 `
 
 type ProposalOutcomesForRow struct {
-	Result     string
-	ReasonCode string
+	Result       string
+	ReasonCode   string
+	InputTokens  int32
+	OutputTokens int32
 }
 
-// Every judgement for one session, for the measurement written at seal.
+// Every judgement for one session, for the measurement written at seal. The
+// counts come back coalesced: a proposal from a provider that reports no usage
+// contributes nothing to the total rather than making the total unreadable.
 func (q *Queries) ProposalOutcomesFor(ctx context.Context, sessionID string) ([]ProposalOutcomesForRow, error) {
 	rows, err := q.db.Query(ctx, proposalOutcomesFor, sessionID)
 	if err != nil {
@@ -1261,7 +1273,12 @@ func (q *Queries) ProposalOutcomesFor(ctx context.Context, sessionID string) ([]
 	items := []ProposalOutcomesForRow{}
 	for rows.Next() {
 		var i ProposalOutcomesForRow
-		if err := rows.Scan(&i.Result, &i.ReasonCode); err != nil {
+		if err := rows.Scan(
+			&i.Result,
+			&i.ReasonCode,
+			&i.InputTokens,
+			&i.OutputTokens,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1284,8 +1301,10 @@ SET proposals_judged = $1::int,
     reconnections = $8::int,
     overran_target_seconds = $9::int,
     closing_reserve_breach = $10::boolean,
-    corrections_after_action = $11::int
-WHERE session_id = $12::uuid
+    corrections_after_action = $11::int,
+    input_tokens = $12::int,
+    output_tokens = $13::int
+WHERE session_id = $14::uuid
 `
 
 type RecordLoopQualityParams struct {
@@ -1300,6 +1319,8 @@ type RecordLoopQualityParams struct {
 	OverranTargetSeconds     int32
 	ClosingReserveBreach     bool
 	CorrectionsAfterAction   int32
+	InputTokens              int32
+	OutputTokens             int32
 	SessionID                string
 }
 
@@ -1320,6 +1341,8 @@ func (q *Queries) RecordLoopQuality(ctx context.Context, arg RecordLoopQualityPa
 		arg.OverranTargetSeconds,
 		arg.ClosingReserveBreach,
 		arg.CorrectionsAfterAction,
+		arg.InputTokens,
+		arg.OutputTokens,
 		arg.SessionID,
 	)
 	return err
@@ -1327,25 +1350,29 @@ func (q *Queries) RecordLoopQuality(ctx context.Context, arg RecordLoopQualityPa
 
 const recordProposalOutcome = `-- name: RecordProposalOutcome :exec
 INSERT INTO interview.proposal_outcome
-    (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code, route, model)
+    (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code,
+     route, model, input_tokens, output_tokens)
 VALUES ($1::uuid, $2::uuid, $3::uuid,
         nullif($4::text, '')::uuid, $5::text,
         $6::text, $7::text, $8::text,
-        $9::text, $10::text)
+        $9::text, $10::text,
+        $11::int, $12::int)
 ON CONFLICT (id) DO NOTHING
 `
 
 type RecordProposalOutcomeParams struct {
-	ID          string
-	SessionID   string
-	CandidateID string
-	TenantID    string
-	Action      string
-	StageID     string
-	Result      string
-	ReasonCode  string
-	Route       string
-	Model       string
+	ID           string
+	SessionID    string
+	CandidateID  string
+	TenantID     string
+	Action       string
+	StageID      string
+	Result       string
+	ReasonCode   string
+	Route        string
+	Model        string
+	InputTokens  int32
+	OutputTokens int32
 }
 
 // Written for every judged proposal, accepted or not. Keyed on the proposal's
@@ -1362,6 +1389,8 @@ func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalO
 		arg.ReasonCode,
 		arg.Route,
 		arg.Model,
+		arg.InputTokens,
+		arg.OutputTokens,
 	)
 	return err
 }

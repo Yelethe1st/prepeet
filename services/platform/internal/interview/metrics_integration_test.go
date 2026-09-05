@@ -263,3 +263,66 @@ func TestJudgedProposalsAreCountedWithoutDisturbingTheCursor(t *testing.T) {
 		}
 	})
 }
+
+func TestWhatAnInterviewSpentSurvivesTheRoundTrip(t *testing.T) {
+	// Cost was captured, summed and then never read back, which is how the
+	// quality columns failed the first time: the write was correct and the
+	// select had not been extended, so every number came back zero and the
+	// dashboard would have shown a free, perfect interview.
+	//
+	// Refused proposals are in the total on purpose. A route whose proposals
+	// are refused a third of the time pays for every one of them, and counting
+	// only the accepted ones would make the worse route look cheaper than the
+	// one that gets it right first time.
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		completer := interview.NewCompleter(store)
+		session, _ := spokenAndRunning(t, seeded)
+
+		for _, spent := range []struct {
+			result        interview.ProposalResult
+			reason        string
+			input, output int
+		}{
+			{interview.ProposalAccepted, "", 1200, 20},
+			{interview.ProposalTerminal, interview.RefusalProhibitedContent, 1300, 30},
+			// A provider that reports nothing contributes nothing rather than
+			// making the total unreadable.
+			{interview.ProposalAccepted, "", 0, 0},
+		} {
+			if err := store.RecordOutcome(ctx, session,
+				interview.ActionProposal{
+					ProposalID: id.New().String(), Action: interview.ActionFollowUp,
+					StageID: "competencies",
+					Provenance: interview.ModelProvenance{
+						Route: "primary", Model: "claude",
+						InputTokens: spent.input, OutputTokens: spent.output,
+					},
+				},
+				interview.ProposalOutcome{Result: spent.result, ReasonCode: spent.reason},
+			); err != nil {
+				t.Fatalf("recording: %v", err)
+			}
+		}
+
+		if _, err := completer.Seal(ctx, interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByCandidate,
+		}); err != nil {
+			t.Fatalf("sealing: %v", err)
+		}
+
+		metrics, found, err := completer.LoopMetricsOf(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("reading: %v found=%v", err, found)
+		}
+		if metrics.InputTokens != 2500 {
+			t.Fatalf("input = %d, want 2500 including the refusal", metrics.InputTokens)
+		}
+		if metrics.OutputTokens != 50 {
+			t.Fatalf("output = %d", metrics.OutputTokens)
+		}
+	})
+}

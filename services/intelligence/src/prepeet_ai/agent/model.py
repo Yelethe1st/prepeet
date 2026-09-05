@@ -62,8 +62,51 @@ def _parse_timeout(raw: str) -> float:
         return float("nan")
 
 
-Complete = Callable[[str, list[dict[str, str]]], Awaitable[str]]
-"""(system prompt, messages) -> the model's reply text."""
+@dataclass(frozen=True)
+class Completion:
+    """A reply, with what it cost to produce.
+
+    Criterion 20 names cost among the things that must be monitored, and the
+    provider tells us on every reply. The port used to answer a bare string, so
+    the counts were discarded one function call after they arrived.
+
+    That matters beyond a missing dashboard. The rollout compares the
+    controller against the loop it replaces, and cost is one axis that decision
+    turns on. Without a number the comparison is about latency and quality
+    alone, and a controller better on both at four times the price would ship
+    without anybody choosing that.
+    """
+
+    text: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+Complete = Callable[[str, list[dict[str, str]]], Awaitable["str | Completion"]]
+"""(system prompt, messages) -> the model's reply.
+
+A bare string or a Completion. Both, for the same reason the speech port takes
+both an int and a Spoken: a provider that will not say what it spent is still a
+provider that can run an interview, and refusing one would be choosing
+accounting over the interview. A local model behind an OpenAI-compatible server
+is exactly the route that has to keep working.
+"""
+
+
+def _counted(value: object) -> int:
+    """One token count, as a number a ledger can add up.
+
+    These are summed across an interview and across a campaign. A provider
+    answering "1200" as text would either raise inside a live interview or
+    silently concatenate, and one answering -1 would quietly reduce a
+    campaign's measured spend while still looking plausible.
+    """
+    try:
+        counted = int(float(value))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+    return max(counted, 0)
+
 
 PROVIDERS = ("anthropic", "openai", "openai-compatible", "huggingface")
 """What PREPEET_LLM_PROVIDER may name. Three of the four share one adapter."""
@@ -487,7 +530,13 @@ class ModelInterviewer:
             # exchange rather than words attributed to it.
             return self._fallback()
         self._consecutive_failures = 0
-        reply = raw.strip()
+        # A provider that reports usage says so by answering a Completion.
+        # Zero rather than an estimate for one that does not: an estimated
+        # count summed with real ones would make the total read as measured.
+        spent = raw if isinstance(raw, Completion) else Completion(text=str(raw))
+        reply = spent.text.strip()
+        input_tokens = _counted(spent.input_tokens)
+        output_tokens = _counted(spent.output_tokens)
         latency_ms = int((time.monotonic() - started) * 1000)
         if reply.startswith(END_MARKER) or not reply:
             return None
@@ -518,6 +567,8 @@ class ModelInterviewer:
                 reason_code=structured.reason_code,
                 source_segment_ids=structured.source_segment_ids,
                 interpretation=structured.interpretation,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
             )
 
         # A model that keeps talking past its one question gets cut to it:
@@ -525,7 +576,13 @@ class ModelInterviewer:
         text = reply.split("\n\n", 1)[0].strip()
         self._history.append({"role": "assistant", "content": text})
         self._asked += 1
-        return Turn(text=text, latency_ms=latency_ms, model_version=self.version)
+        return Turn(
+            text=text,
+            latency_ms=latency_ms,
+            model_version=self.version,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
 
     def _fallback(self) -> Turn | None:
         """A question to carry one failed turn, or None once the provider is gone.
@@ -646,14 +703,22 @@ def _anthropic_completer(config: ModelConfig) -> Complete:  # pragma: no cover -
         max_retries=0,
     )
 
-    async def complete(system: str, messages: list[dict[str, str]]) -> str:
+    async def complete(system: str, messages: list[dict[str, str]]) -> Completion:
         response = await client.messages.create(
             model=config.model,
             max_tokens=MAX_QUESTION_TOKENS,
             system=system,
             messages=messages,  # type: ignore[arg-type]
         )
-        return "".join(block.text for block in response.content if isinstance(block, TextBlock))
+        usage = getattr(response, "usage", None)
+        return Completion(
+            text="".join(block.text for block in response.content if isinstance(block, TextBlock)),
+            # getattr rather than attribute access: a reply that arrived and a
+            # usage field that moved are different problems, and the second
+            # must not cost the candidate the first.
+            input_tokens=getattr(usage, "input_tokens", 0),
+            output_tokens=getattr(usage, "output_tokens", 0),
+        )
 
     return complete
 
@@ -669,13 +734,20 @@ def _openai_compatible_completer(config: ModelConfig) -> Complete:  # pragma: no
         max_retries=0,
     )
 
-    async def complete(system: str, messages: list[dict[str, str]]) -> str:
+    async def complete(system: str, messages: list[dict[str, str]]) -> Completion:
         response = await client.chat.completions.create(
             model=config.model,
             max_tokens=MAX_QUESTION_TOKENS,
             messages=[{"role": "system", "content": system}, *messages],  # type: ignore[list-item]
         )
         choice = response.choices[0].message.content if response.choices else None
-        return choice or ""
+        usage = getattr(response, "usage", None)
+        # Local servers speaking this API often omit usage entirely, which is
+        # a route reporting nothing rather than a route that failed.
+        return Completion(
+            text=choice or "",
+            input_tokens=getattr(usage, "prompt_tokens", 0),
+            output_tokens=getattr(usage, "completion_tokens", 0),
+        )
 
     return complete

@@ -60,6 +60,12 @@ type LoopInputs struct {
 type ProposalJudgement struct {
 	Result     string
 	ReasonCode string
+	// What the proposal cost to produce, as the provider reported it. Carried
+	// on the judgement rather than beside it, because a refused proposal cost
+	// full price and a route that gets refused often is paying for every one:
+	// counting only the accepted ones would make the worse route look cheaper.
+	InputTokens  int
+	OutputTokens int
 }
 
 // LoopMetrics is one session's measurement.
@@ -136,6 +142,13 @@ type LoopMetrics struct {
 	// reviewer most needs pointing at.
 	CorrectionsAfterAction int `json:"corrections_after_action"`
 
+	// What the interview spent, summed across every proposal including the
+	// refused ones. Tokens rather than money: a price list belongs to a
+	// contract that changes without the interview changing, and a stored
+	// currency figure would be wrong the first time a rate did.
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
+
 	// ModelEndDidNotSeal is the condition the epic asks for by name: the
 	// interviewer asked to end and something else sealed the session. Before
 	// ICT-10 a model returning [END] stopped the agent without sealing, and
@@ -172,6 +185,8 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 	metrics.RefusalsByReason = map[string]int{}
 	for _, judged := range inputs.Judgements {
 		metrics.ProposalsJudged++
+		metrics.InputTokens += judged.InputTokens
+		metrics.OutputTokens += judged.OutputTokens
 		switch judged.Result {
 		case string(ProposalAccepted), string(ProposalNormalized):
 			metrics.ProposalsAccepted++

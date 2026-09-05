@@ -700,6 +700,8 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 		OverranTargetSeconds:     int32(metrics.OverranTargetSeconds),
 		ClosingReserveBreach:     metrics.ClosingReserveBreach,
 		CorrectionsAfterAction:   int32(metrics.CorrectionsAfterAction),
+		InputTokens:              int32(metrics.InputTokens),
+		OutputTokens:             int32(metrics.OutputTokens),
 	}); err != nil {
 		return
 	}
@@ -748,5 +750,7 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 		OverranTargetSeconds:     int(row.OverranTargetSeconds),
 		ClosingReserveBreach:     row.ClosingReserveBreach,
 		CorrectionsAfterAction:   int(row.CorrectionsAfterAction),
+		InputTokens:              int(row.InputTokens),
+		OutputTokens:             int(row.OutputTokens),
 	}, true, nil
 }

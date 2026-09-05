@@ -338,3 +338,76 @@ func TestNoTargetClaimsToBeValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatTheInterviewSpentIsSummedFromWhatEachProposalCost(t *testing.T) {
+	// Criterion 20 names cost, and nothing measured it. The provider reports
+	// it on every reply and the agent used to discard it one call later.
+	//
+	// Summed from the proposals rather than reported separately, so the spend
+	// is attributable: to a stage, to a route, and to the refusals. A total
+	// arriving on its own could not answer any of the questions worth asking
+	// about cost.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "screening",
+		Judgements: []interview.ProposalJudgement{
+			{Result: string(interview.ProposalAccepted), InputTokens: 1200, OutputTokens: 20},
+			{Result: string(interview.ProposalAccepted), InputTokens: 1800, OutputTokens: 25},
+		},
+	}, nil)
+
+	if metrics.InputTokens != 3000 || metrics.OutputTokens != 45 {
+		t.Fatalf("spend = %d in, %d out", metrics.InputTokens, metrics.OutputTokens)
+	}
+}
+
+func TestARefusedProposalStillCostsWhatItCost(t *testing.T) {
+	// The measurement a rollout most needs and would most easily miss. A route
+	// whose proposals are refused a third of the time is paying full price for
+	// every one of them, and counting only the accepted ones would make that
+	// route look cheaper than the one that gets it right first time.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "screening",
+		Judgements: []interview.ProposalJudgement{
+			{Result: string(interview.ProposalAccepted), InputTokens: 1000, OutputTokens: 20},
+			{
+				Result: string(interview.ProposalTerminal), ReasonCode: interview.RefusalProhibitedContent,
+				InputTokens: 1000, OutputTokens: 30,
+			},
+			{
+				Result: string(interview.ProposalStaleRecompute), ReasonCode: interview.RefusalStaleCursor,
+				InputTokens: 1000, OutputTokens: 15,
+			},
+		},
+	}, nil)
+
+	if metrics.InputTokens != 3000 {
+		t.Fatalf("input = %d; a refusal was billed as free", metrics.InputTokens)
+	}
+	if metrics.OutputTokens != 65 {
+		t.Fatalf("output = %d", metrics.OutputTokens)
+	}
+	// And the refusals are still counted as refusals, so cost per accepted
+	// action is computable rather than merely cost per session.
+	if metrics.ProposalsAccepted != 1 || metrics.ProposalsRefused != 1 || metrics.ProposalsStale != 1 {
+		t.Fatalf("metrics = %+v", metrics)
+	}
+}
+
+func TestASessionThatSpentNothingReportsZeroRatherThanNothing(t *testing.T) {
+	// A scripted interview, or one behind a provider that reports no usage.
+	// Zero is the honest answer and it has to be distinguishable from a
+	// measurement that failed, which is what the count of judgements is for.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice",
+		Judgements: []interview.ProposalJudgement{
+			{Result: string(interview.ProposalAccepted)},
+		},
+	}, nil)
+
+	if metrics.InputTokens != 0 || metrics.OutputTokens != 0 {
+		t.Fatalf("spend = %+v", metrics)
+	}
+	if metrics.ProposalsJudged != 1 {
+		t.Fatalf("judged = %d", metrics.ProposalsJudged)
+	}
+}

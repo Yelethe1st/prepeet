@@ -194,6 +194,14 @@ class Conversation:
                 "model_provenance": {
                     "route": "interviewer-primary",
                     "model": turn.model_version,
+                    # What this turn cost, travelling with the proposal that
+                    # spent it. Sent here rather than reported separately so
+                    # the spend is bound to the decision it bought: a total
+                    # arriving on its own could not be attributed to a stage,
+                    # a route or a refusal, which is every question worth
+                    # asking about cost.
+                    "input_tokens": turn.input_tokens,
+                    "output_tokens": turn.output_tokens,
                 },
             }
         )

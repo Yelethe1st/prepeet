@@ -114,6 +114,16 @@ type ModelProvenance struct {
 	ModelRevision string `json:"model_revision"`
 	PromptVersion string `json:"prompt_version"`
 	PolicyVersion string `json:"policy_version"`
+	// What this proposal cost to produce, as the provider reported it. It
+	// travels with the proposal that spent it so the spend is attributable to
+	// a stage, a route and an outcome: a total arriving on its own could not
+	// answer any of the questions worth asking about cost.
+	//
+	// Zero for a scripted turn, for a fallback the plan supplied, and for a
+	// provider that reports nothing. An estimate summed with real counts would
+	// make the total read as measured.
+	InputTokens  int `json:"input_tokens,omitempty"`
+	OutputTokens int `json:"output_tokens,omitempty"`
 }
 
 // ActionProposal is one typed thing the model proposes to do next.
@@ -641,6 +651,11 @@ func (s *Store) RecordOutcome(ctx context.Context, session Session,
 		Action: string(proposal.Action), StageID: proposal.StageID,
 		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode,
 		Route: proposal.Provenance.Route, Model: proposal.Provenance.Model,
+		// Recorded for a refusal as much as for an acceptance. A refused
+		// proposal cost full price, and a route judged only on the ones it got
+		// right would look cheaper the more often it got things wrong.
+		InputTokens:  int32(proposal.Provenance.InputTokens),
+		OutputTokens: int32(proposal.Provenance.OutputTokens),
 	}); err != nil {
 		return fmt.Errorf("interview: recording the outcome: %w", err)
 	}
@@ -666,6 +681,7 @@ func (s *Store) JudgementsFor(ctx context.Context, session Session) ([]ProposalJ
 	for _, row := range rows {
 		judgements = append(judgements, ProposalJudgement{
 			Result: row.Result, ReasonCode: row.ReasonCode,
+			InputTokens: int(row.InputTokens), OutputTokens: int(row.OutputTokens),
 		})
 	}
 	return judgements, nil

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
@@ -1382,6 +1383,188 @@ func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Sessi
 		return interview.Plan{}, err
 	}
 	return plan.BindRole(competencies)
+}
+
+// CampaignEquivalence answers whether a campaign gave its candidates the same
+// chance (criterion 17).
+//
+// Built from what each interview actually did rather than from anything held
+// alongside it: the plan comes from each session's own pinned bundle, and the
+// coverage is folded from that session's own durable events. A stored
+// equivalence number would be a second record of the interview, and the first
+// time it disagreed with the timeline nobody would know which to believe.
+//
+// A session that cannot be read is skipped rather than fatal. One malformed
+// bundle among forty interviews must not take away the answer for the other
+// thirty-nine, and the report says how many it compared so a shrinking count
+// is visible rather than silent.
+func (a interviewAdapter) CampaignEquivalence(
+	ctx context.Context, tenantID, campaignID string,
+) (interview.EquivalenceReport, error) {
+	sessions, err := a.sessions.CampaignSessions(ctx, tenantID, campaignID)
+	if err != nil {
+		return interview.EquivalenceReport{}, err
+	}
+
+	records := make([]interview.SessionOpportunity, 0, len(sessions))
+	for _, listed := range sessions {
+		record, ok := a.opportunityOf(ctx, tenantID, listed)
+		if !ok {
+			continue
+		}
+		records = append(records, record)
+	}
+	return interview.CompareOpportunity(campaignID, records), nil
+}
+
+// opportunityOf builds one interview's record of what it offered.
+//
+// Nothing here reads how the candidate answered, and there is nowhere in
+// SessionOpportunity to put it if it did. The comparison this feeds is read by
+// the same people who decide on candidates, and a number about opportunity
+// sitting beside a number about quality would be read as one number.
+func (a interviewAdapter) opportunityOf(
+	ctx context.Context, tenantID string, listed interview.CampaignSession,
+) (interview.SessionOpportunity, bool) {
+	session, err := a.sessions.SessionForAgent(ctx, listed.ID, listed.CandidateID)
+	if err != nil {
+		return interview.SessionOpportunity{}, false
+	}
+	plan, err := a.boundPlan(ctx, session)
+	if err != nil {
+		// A session whose plan cannot be resolved offered an interview nobody
+		// can describe, so it is not comparable to one that can. Counting it
+		// as an empty interview would report every candidate on it as having
+		// been denied everything.
+		return interview.SessionOpportunity{}, false
+	}
+	events, err := a.events.Replay(ctx, session.ID, session.Mode,
+		listed.CandidateID, tenantID, 0, 0)
+	if err != nil {
+		return interview.SessionOpportunity{}, false
+	}
+
+	ledger := coverageFrom(plan, events)
+	record := interview.SessionOpportunity{
+		SessionID: session.ID, CandidateID: session.CandidateID,
+		// From the session's own state rather than from whether it recorded
+		// anything. An interview that connected and then produced nothing has
+		// still happened to somebody, and it is exactly the interview a
+		// fairness report most needs to see: reading it as not-started would
+		// hide the worst case behind the same silence as a candidate who has
+		// not sat down yet.
+		Started:       hasBegun(listed.State),
+		PlanDigest:    planDigestOf(ctx, a, session),
+		PlanReference: plan.Shape,
+		Offered:       map[string]int{},
+		Unreached:     map[string]interview.UnreachedReason{},
+	}
+	for _, item := range ledger.Items() {
+		if item.Required {
+			record.RequiredItems = append(record.RequiredItems, item.ID)
+		}
+		if item.Status != interview.CoverageNotStarted {
+			record.Offered[item.ID] = 1
+		}
+		if item.UnreachedReason != "" {
+			record.Unreached[item.ID] = item.UnreachedReason
+		}
+	}
+	sort.Strings(record.RequiredItems)
+
+	record.FollowUpLimit, record.FollowUpsByItem = followUpsFrom(plan, events)
+	return record, true
+}
+
+// hasBegun says whether an interview ever reached the candidate.
+//
+// Everything from connecting onwards, including the states an interview ends
+// badly in. A session that failed to finalize was still sat, and leaving it
+// out would quietly drop the candidates whose interviews went worst from the
+// count of who was treated equally.
+func hasBegun(state interview.State) bool {
+	switch state {
+	case interview.StateDraft, interview.StateComposing,
+		interview.StateCompositionFailed, interview.StateReady, interview.StateExpired:
+		return false
+	default:
+		return true
+	}
+}
+
+// planDigestOf reads the plan digest the session pinned.
+//
+// The digest rather than the reference decides comparability: two candidates
+// on plan/shape_screen at different versions sat different interviews, and a
+// report that compared them would be comparing two things by the name they
+// happen to share.
+func planDigestOf(ctx context.Context, a interviewAdapter, session interview.Session) string {
+	bundle, err := a.sessions.Bundle(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID)
+	if err != nil {
+		return ""
+	}
+	var pinned struct {
+		PinnedInputs []struct {
+			ArtifactType string `json:"artifact_type"`
+			Digest       string `json:"digest"`
+		} `json:"pinned_inputs"`
+	}
+	if err := json.Unmarshal(bundle, &pinned); err != nil {
+		return ""
+	}
+	for _, pin := range pinned.PinnedInputs {
+		if pin.ArtifactType == "plan" {
+			return pin.Digest
+		}
+	}
+	return ""
+}
+
+// followUpsFrom counts adaptive probing per coverage item, and the plan's own
+// bound on it.
+//
+// The bound is the tightest any coverage stage sets. A plan whose stages
+// disagree is one where the answer to "was this bounded" depends on where the
+// interview happened to be, and the strict reading is the one that protects
+// the candidate who was probed hardest.
+func followUpsFrom(
+	plan interview.Plan, events []interview.ControlEvent,
+) (int, map[string]int) {
+	limit := 0
+	for _, stage := range plan.Stages {
+		if stage.MaxFollowUpsPerTopic == nil {
+			continue
+		}
+		if limit == 0 || *stage.MaxFollowUpsPerTopic < limit {
+			limit = *stage.MaxFollowUpsPerTopic
+		}
+	}
+
+	counts := map[string]int{}
+	for _, event := range events {
+		if event.Type != "runtime.coverage.updated" {
+			continue
+		}
+		var fact interview.CoverageEvent
+		if err := json.Unmarshal(event.Payload, &fact); err != nil {
+			continue
+		}
+		if fact.Kind == "offered" && fact.ItemID != "" {
+			counts[fact.ItemID]++
+		}
+	}
+	// The first opportunity on an item is the question the plan owed, not an
+	// adaptive probe. Counting it would report every plan as exceeding a bound
+	// of zero.
+	for item, count := range counts {
+		if count <= 1 {
+			delete(counts, item)
+			continue
+		}
+		counts[item] = count - 1
+	}
+	return limit, counts
 }
 
 // roleCompetencies reads the session's role out of its pinned catalogue.

@@ -406,3 +406,75 @@ func TestAnAccommodationAgainstInterruptionSurvivesTheProjection(t *testing.T) {
 		t.Fatalf("on the wire = %+v", wire.BargeIn)
 	}
 }
+
+func TestAPracticeSessionIsGroundedAndAScreeningOneIsNot(t *testing.T) {
+	// The projection is where grounding reaches the model, so it is where the
+	// practice-only rule has to hold. A screening context that carried a
+	// candidate's CV would be an interview shaped around one person, served to
+	// the surface that decides whether they get a job.
+	grounded := interview.BuildGrounding(interview.GroundingInputs{
+		Mode:  "practice",
+		Facts: []interview.GroundingFact{{Kind: "achievement", Value: "Led a migration", Confidence: 0.9}},
+	})
+	context := interview.Project(interview.ProjectionInputs{
+		Runtime: interview.RuntimeInputs{SessionID: "ses-1", Plan: runtimePlan(t)},
+		Mode:    "practice", Timing: interview.TimingPolicy{Version: 1},
+		Grounding: grounded,
+	})
+	if len(context.Grounding.MayAskAbout) == 0 {
+		t.Fatal("a practice session reached the model with no grounding")
+	}
+	if len(context.Grounding.Rules) == 0 {
+		t.Fatal("the grounding arrived without the rules that bound it")
+	}
+
+	refused := interview.BuildGrounding(interview.GroundingInputs{
+		Mode:  "screening",
+		Facts: []interview.GroundingFact{{Kind: "achievement", Value: "Led a migration", Confidence: 0.9}},
+	})
+	screening := interview.Project(interview.ProjectionInputs{
+		Runtime: interview.RuntimeInputs{SessionID: "ses-2", Plan: runtimePlan(t)},
+		Mode:    "screening", Timing: interview.TimingPolicy{Version: 1},
+		Grounding: refused,
+	})
+	if len(screening.Grounding.MayAskAbout) != 0 {
+		t.Fatalf("a screening context carried a candidate's documents: %+v",
+			screening.Grounding)
+	}
+	if screening.Grounding.Reason == "" {
+		t.Fatal("the absence is silent, so it reads as a failure rather than a refusal")
+	}
+}
+
+func TestTheProjectionHasNowhereToPutAJudgementAboutADocument(t *testing.T) {
+	// Criterion 11's sibling, for the new material. The projection is served
+	// to the component that decides the next question, and a field saying how
+	// well somebody matches a job would be read as an assessment made by a
+	// text extractor.
+	grounded := interview.BuildGrounding(interview.GroundingInputs{
+		Mode:            "practice",
+		Facts:           []interview.GroundingFact{{Kind: "skill", Value: "Distributed systems", Confidence: 0.9}},
+		JobRequirements: []string{"we need distributed systems experience"},
+	})
+	context := interview.Project(interview.ProjectionInputs{
+		Runtime: interview.RuntimeInputs{SessionID: "ses-1", Plan: runtimePlan(t)},
+		Mode:    "practice", Timing: interview.TimingPolicy{Version: 1},
+		Grounding: grounded,
+	})
+
+	encoded, err := json.Marshal(context.Grounding)
+	if err != nil {
+		t.Fatalf("marshalling: %v", err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(encoded, &wire); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	for _, forbidden := range []string{
+		"match", "fit", "score", "gap", "strength", "weakness", "assessment",
+	} {
+		if _, present := wire[forbidden]; present {
+			t.Fatalf("the grounding carries %q", forbidden)
+		}
+	}
+}

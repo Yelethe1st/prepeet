@@ -123,6 +123,18 @@ type ControllerContext struct {
 	// answer is the platform's number and not one compiled into the agent.
 	Pacing PacingPolicy `json:"pacing"`
 
+	// Grounding is the job somebody is practising for and the work they have
+	// actually done, where the session is a practice one.
+	//
+	// Empty for screening, and Reason says so: two candidates for one role
+	// must sit comparable interviews, and one shaped by a candidate's own
+	// documents is by construction not the same interview as another's.
+	//
+	// Nothing here is evidence. It decides what the interviewer asks about and
+	// never what it concludes, which is stated to the model in Grounding.Rules
+	// as well as enforced by there being nowhere to put a conclusion.
+	Grounding Grounding `json:"grounding,omitempty"`
+
 	// BargeIn is when the candidate may cut the interviewer off.
 	//
 	// The rules are decided here and applied there. The decision runs once per
@@ -165,9 +177,10 @@ type ProjectionInputs struct {
 	RecentQuestions []string
 	// Turns are the candidate's assembled answers, newest last. The last one
 	// is what the model reasons about.
-	Turns   []CandidateTurn
-	Pacing  PacingPolicy
-	BargeIn BargeInPolicy
+	Turns     []CandidateTurn
+	Pacing    PacingPolicy
+	BargeIn   BargeInPolicy
+	Grounding Grounding
 }
 
 // Project builds the model's context from authoritative state.
@@ -224,6 +237,7 @@ func Project(inputs ProjectionInputs) ControllerContext {
 
 	context.Pacing = inputs.Pacing
 	context.BargeIn = inputs.BargeIn
+	context.Grounding = inputs.Grounding
 	if len(inputs.Turns) > 0 {
 		last := inputs.Turns[len(inputs.Turns)-1]
 		context.LastCandidateTurn = &TurnBrief{

@@ -2305,24 +2305,19 @@
     "calculation_version": "articulation-features-v2",
     "coaching_version": "articulation-coaching-v1",
     "dataset_manifest_sha256": "0dd4c99abd5241d35115d35839de20d2c9271d5d533ad2c5f3eb41d45caf38ad",
-    "digest": "8e3c9a9b230df55f15762b8b07647c2a99a5bc2889868221c38e16184e6d3338",
+    "digest": "2e7ebee33cbdfbec20575d7d9d109daff0c892d2f8c8955f01f42b6d758ff250",
     "evaluation_schema_version": "0.1",
     "extraction_version": "evidence-1",
     "model_policy": "none: evidence-1 consults no model",
     "plans": {
-      "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab": {
-        "reference": "plan/shape_technical",
-        "sha256": "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab",
-        "version": "2.0.0"
-      },
       "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1": {
         "reference": "plan/shape_screen",
         "sha256": "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1",
         "version": "2.0.0"
       },
-      "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923": {
-        "reference": "plan/shape_behavioural",
-        "sha256": "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923",
+      "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d": {
+        "reference": "plan/shape_case",
+        "sha256": "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d",
         "version": "2.0.0"
       },
       "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67": {
@@ -2330,9 +2325,14 @@
         "sha256": "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67",
         "version": "2.0.0"
       },
-      "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019": {
-        "reference": "plan/shape_case",
-        "sha256": "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019",
+      "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9": {
+        "reference": "plan/shape_technical",
+        "sha256": "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9",
+        "version": "2.0.0"
+      },
+      "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de": {
+        "reference": "plan/shape_behavioural",
+        "sha256": "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de",
         "version": "2.0.0"
       }
     },
@@ -2351,78 +2351,6 @@
   "harness_version": "evals-harness-1",
   "plans": {
     "evaluated": {
-      "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab": {
-        "findings": [
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_cne has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Programme design'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_em has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Conflict handling'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_fin has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Controls awareness'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_pm has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Data reasoning'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_rn has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Compassionate communication'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_sales has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Forecast discipline'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_swe has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Technical communication'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_teach has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Safeguarding awareness'",
-            "severity": "observation"
-          }
-        ],
-        "measurements": {
-          "budget_fraction": 0.2464,
-          "budget_seconds": 1380,
-          "dimensions": [
-            "specific_example",
-            "candidate_action",
-            "reasoning",
-            "tradeoffs",
-            "outcome"
-          ],
-          "reachable_competencies_per_role": {
-            "rl_cne": 3,
-            "rl_em": 3,
-            "rl_fin": 3,
-            "rl_pm": 3,
-            "rl_rn": 3,
-            "rl_sales": 3,
-            "rl_swe": 3,
-            "rl_teach": 3
-          },
-          "required_questions": 4,
-          "required_seconds": 340,
-          "shape": "shape_technical"
-        },
-        "reference": "plan/shape_technical",
-        "sha256": "0a7f7afd8f3292c81b8473a4b7cca146eb42caa86c0efc569bed3e683b9747ab",
-        "version": "2.0.0",
-        "violations": 0
-      },
       "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1": {
         "findings": [],
         "measurements": {
@@ -2454,52 +2382,11 @@
         "version": "2.0.0",
         "violations": 0
       },
-      "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923": {
-        "findings": [
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_cne has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Programme design'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_em has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Conflict handling'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_fin has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Controls awareness'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_pm has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Data reasoning'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_rn has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Compassionate communication'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_sales has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Forecast discipline'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_swe has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Technical communication'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_teach has 4 competencies and this plan reaches 3, so every candidate for it is never asked about 'Safeguarding awareness'",
-            "severity": "observation"
-          }
-        ],
+      "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d": {
+        "findings": [],
         "measurements": {
-          "budget_fraction": 0.4198,
-          "budget_seconds": 810,
+          "budget_fraction": 0.308,
+          "budget_seconds": 1380,
           "dimensions": [
             "specific_example",
             "candidate_action",
@@ -2508,21 +2395,21 @@
             "outcome"
           ],
           "reachable_competencies_per_role": {
-            "rl_cne": 3,
-            "rl_em": 3,
-            "rl_fin": 3,
-            "rl_pm": 3,
-            "rl_rn": 3,
-            "rl_sales": 3,
-            "rl_swe": 3,
-            "rl_teach": 3
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
           },
-          "required_questions": 4,
-          "required_seconds": 340,
-          "shape": "shape_behavioural"
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_case"
         },
-        "reference": "plan/shape_behavioural",
-        "sha256": "5424b1fcc434b87a1ab7097e0defdfe728d9a27b7838262dc28ec22c7b859923",
+        "reference": "plan/shape_case",
+        "sha256": "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d",
         "version": "2.0.0",
         "violations": 0
       },
@@ -2557,51 +2444,10 @@
         "version": "2.0.0",
         "violations": 0
       },
-      "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019": {
-        "findings": [
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_cne has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Feedback delivery', 'Programme design'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_em has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Technical judgement', 'Conflict handling'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_fin has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Business partnering', 'Controls awareness'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_pm has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Stakeholder management', 'Data reasoning'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_rn has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Escalation & handover', 'Compassionate communication'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_sales has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Objection handling', 'Forecast discipline'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_swe has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Collaboration', 'Technical communication'",
-            "severity": "observation"
-          },
-          {
-            "code": "COMPETENCY_UNREACHABLE",
-            "detail": "role rl_teach has 4 competencies and this plan reaches 2, so every candidate for it is never asked about 'Assessment & feedback', 'Safeguarding awareness'",
-            "severity": "observation"
-          }
-        ],
+      "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9": {
+        "findings": [],
         "measurements": {
-          "budget_fraction": 0.1848,
+          "budget_fraction": 0.308,
           "budget_seconds": 1380,
           "dimensions": [
             "specific_example",
@@ -2611,21 +2457,52 @@
             "outcome"
           ],
           "reachable_competencies_per_role": {
-            "rl_cne": 2,
-            "rl_em": 2,
-            "rl_fin": 2,
-            "rl_pm": 2,
-            "rl_rn": 2,
-            "rl_sales": 2,
-            "rl_swe": 2,
-            "rl_teach": 2
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
           },
-          "required_questions": 3,
-          "required_seconds": 255,
-          "shape": "shape_case"
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_technical"
         },
-        "reference": "plan/shape_case",
-        "sha256": "d186576c16e2f7e89661b249bbcd8497747a8ec8ffefe98c884745db29203019",
+        "reference": "plan/shape_technical",
+        "sha256": "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de": {
+        "findings": [],
+        "measurements": {
+          "budget_fraction": 0.5247,
+          "budget_seconds": 810,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
+          },
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_behavioural"
+        },
+        "reference": "plan/shape_behavioural",
+        "sha256": "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de",
         "version": "2.0.0",
         "violations": 0
       }
@@ -2644,7 +2521,7 @@
     "violations": 0
   },
   "report_schema_version": "1.0",
-  "results_digest": "3ab10dd5b4102af3d0f5747e8fb9f7dab17327a9b0be04ea7b0fa50202df1c4e",
+  "results_digest": "8052a0973ffc89c3c0e7b79ba65995ca3bf79c113cbb203f526363b6e11f56f5",
   "totals": {
     "by_profession": {
       "engineering": {

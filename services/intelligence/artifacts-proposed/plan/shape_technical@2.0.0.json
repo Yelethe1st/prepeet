@@ -25,12 +25,12 @@
         "id": "technical_depth",
         "kind": "coverage",
         "min_questions": 2,
-        "max_questions": 7,
+        "max_questions": 8,
         "max_follow_ups_per_topic": 3,
         "coverage_from_role": {
           "required": true,
           "minimum_opportunities_each": 1,
-          "max_items": 3,
+          "max_items": 4,
           "exploration_dimensions": [
             "specific_example",
             "candidate_action",

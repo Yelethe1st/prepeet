@@ -1,0 +1,169 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The shipped artifacts, checked against the validators contentctl actually
+// wires.
+//
+// This gap had already opened and nothing in the repository could see it.
+// interview.ParsePlan was tightened to require plan schema 2.0 and wired in as
+// the plan validator, while all five shipped plan artifacts stayed at 1.0. The
+// loader's own integration test runs the real directory but passes no
+// validators at all, so it went on passing. The break was only reachable
+// through a deploy.
+//
+// The validator map is built here rather than shared, because content must not
+// import the contexts that read its artifacts (ADR-0005) and the composition
+// root is the one place that may know all of them. That is also why this test
+// lives beside main.go: it is testing this command's composition.
+
+const (
+	publishedDir = "../../../intelligence/artifacts"
+	// proposedDir holds artifacts authored but not yet approved. A plan is a
+	// material change type, so publishing one needs an evaluation report over
+	// its exact bytes and a named approver who is not its author. Neither can
+	// be produced by writing a file.
+	proposedDir = "../../../intelligence/artifacts-proposed"
+)
+
+type shippedArtifact struct {
+	Path          string
+	Type          string          `json:"type"`
+	Reference     string          `json:"reference"`
+	Version       string          `json:"version"`
+	SchemaVersion string          `json:"schema_version"`
+	Body          json.RawMessage `json:"body"`
+}
+
+func artifactsUnder(t *testing.T, root string) []shippedArtifact {
+	t.Helper()
+	var found []shippedArtifact
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".json") {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var artifact shippedArtifact
+		if err := json.Unmarshal(raw, &artifact); err != nil {
+			t.Fatalf("%s does not decode: %v", path, err)
+		}
+		artifact.Path = path
+		found = append(found, artifact)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", root, err)
+	}
+	return found
+}
+
+func TestEveryShippedArtifactSatisfiesTheValidatorContentctlWiresForIt(t *testing.T) {
+	// What a fresh environment does on its first deploy. An artifact its own
+	// validator refuses cannot enter the registry, and the type it belongs to
+	// is then simply absent: no rubric means evaluation cannot run, no plan
+	// means the controller cannot start.
+	//
+	// Superseded schema versions are exempt and are checked separately below.
+	// They stay on disk because a session pins its plan by digest, so the file
+	// is the only readable record of what a historical session ran.
+	validators := artifactValidators()
+	current := currentSchemaVersions()
+
+	for _, artifact := range artifactsUnder(t, publishedDir) {
+		validate, checked := validators[artifact.Type]
+		if !checked {
+			continue
+		}
+		if want, known := current[artifact.Type]; known && artifact.SchemaVersion != want {
+			continue // superseded; see the test below
+		}
+		if err := validate(artifact.Body); err != nil {
+			t.Errorf("%s would fail contentctl and take the artifacts sorted after it with it: %v",
+				artifact.Path, err)
+		}
+	}
+}
+
+func TestASupersededArtifactHasItsReplacementAuthored(t *testing.T) {
+	// The honest statement of where the plan migration stands.
+	//
+	// Five plans ship at schema 1.0 and the validator requires 2.0, so a fresh
+	// registry cannot publish a plan today. The replacements are written and
+	// validated under artifacts-proposed, and what stands between them and the
+	// published tree is an approval a person has to give, not work.
+	//
+	// This test fails if a superseded artifact loses its replacement, which is
+	// the state where the gap stops being a pending approval and becomes an
+	// environment that cannot run interviews with nothing authored to fix it.
+	current := currentSchemaVersions()
+	proposed := map[string]bool{}
+	for _, artifact := range artifactsUnder(t, proposedDir) {
+		proposed[artifact.Reference] = true
+	}
+
+	superseded := 0
+	for _, artifact := range artifactsUnder(t, publishedDir) {
+		want, known := current[artifact.Type]
+		if !known || artifact.SchemaVersion == want {
+			continue
+		}
+		superseded++
+		if !proposed[artifact.Reference] {
+			t.Errorf("%s is schema %s, the current schema is %s, and nothing is authored "+
+				"to replace it: a fresh environment cannot publish %s at all",
+				artifact.Path, artifact.SchemaVersion, want, artifact.Reference)
+		}
+	}
+	t.Logf("%d superseded artifacts, each with an authored replacement awaiting publication approval",
+		superseded)
+}
+
+func TestEveryProposedArtifactPublishesUnderTodaysValidators(t *testing.T) {
+	// An approval is a person's decision, and it should not also be the moment
+	// anybody finds out the file does not parse. Whatever is waiting on a
+	// signature must be publishable the second the signature arrives.
+	validators := artifactValidators()
+	proposals := artifactsUnder(t, proposedDir)
+	if len(proposals) == 0 {
+		t.Skip("nothing is awaiting approval")
+	}
+	for _, artifact := range proposals {
+		validate, checked := validators[artifact.Type]
+		if !checked {
+			continue
+		}
+		if err := validate(artifact.Body); err != nil {
+			t.Errorf("%s is waiting for approval and would not publish: %v", artifact.Path, err)
+		}
+	}
+}
+
+func TestAnArtifactsEnvelopeAgreesWithItsFilename(t *testing.T) {
+	// The filename is what a person reads and the envelope is what publishes.
+	// A file named @2.0.0 carrying version 1.0.0 would publish the old version
+	// under a name that says otherwise, and the registry would be right while
+	// every human reading the tree was wrong.
+	for _, root := range []string{publishedDir, proposedDir} {
+		for _, artifact := range artifactsUnder(t, root) {
+			base := filepath.Base(artifact.Path)
+			if !strings.HasSuffix(base, "@"+artifact.Version+".json") {
+				t.Errorf("%s carries version %q", artifact.Path, artifact.Version)
+			}
+			if artifact.Type == "" || artifact.Reference == "" || artifact.SchemaVersion == "" {
+				t.Errorf("%s is missing type, reference or schema_version", artifact.Path)
+			}
+		}
+	}
+}

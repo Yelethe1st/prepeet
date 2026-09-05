@@ -86,19 +86,33 @@ func (l *Loader) LoadDirectory(ctx context.Context, dir fs.FS) ([]LoadOutcome, e
 	}
 	sort.Strings(files)
 
+	// Every file is attempted, and the failures are collected rather than
+	// returned at the first one.
+	//
+	// Stopping early looked safe and was not. Files are walked in sorted
+	// order, so one unpublishable artifact silently took down every artifact
+	// sorted after it, and the deploy ended with a partial content set that
+	// nothing announced: the run had failed, so nobody read the list of what
+	// had published before it did. A missing rubric found that way surfaces as
+	// an evaluation that cannot run, a long way from the file that caused it.
+	//
+	// A deploy should publish everything it can and name everything it cannot.
 	outcomes := make([]LoadOutcome, 0, len(files))
+	var refused []error
 	for _, path := range files {
 		raw, err := fs.ReadFile(dir, path)
 		if err != nil {
-			return outcomes, fmt.Errorf("content: reading %s: %w", path, err)
+			refused = append(refused, fmt.Errorf("content: reading %s: %w", path, err))
+			continue
 		}
 		outcome, err := l.load(ctx, raw)
 		if err != nil {
-			return outcomes, fmt.Errorf("content: %s: %w", filepath.ToSlash(path), err)
+			refused = append(refused, fmt.Errorf("content: %s: %w", filepath.ToSlash(path), err))
+			continue
 		}
 		outcomes = append(outcomes, outcome)
 	}
-	return outcomes, nil
+	return outcomes, errors.Join(refused...)
 }
 
 // load publishes one envelope, idempotently.
@@ -111,19 +125,27 @@ func (l *Loader) load(ctx context.Context, raw []byte) (LoadOutcome, error) {
 		return LoadOutcome{}, errors.New("the envelope is missing type, reference, version or schema_version")
 	}
 
-	// The validating state's work, before anything is drafted: a file that
-	// does not satisfy its type's reader never enters the registry at all.
-	if validate, known := l.validators[envelope.Type]; known {
-		if err := validate(envelope.Body); err != nil {
-			return LoadOutcome{}, fmt.Errorf("validation refused the body: %w", err)
-		}
-	}
-
 	digest, err := DigestOf(envelope.Body)
 	if err != nil {
 		return LoadOutcome{}, err
 	}
 
+	// Whether this artifact is already in the registry, asked before the body
+	// is validated.
+	//
+	// The order matters and used to be the other way round, which made a
+	// tightened validator break the next deploy of every artifact it had
+	// already accepted. Nothing about those files had changed; the rules had.
+	// Re-validating them is re-litigating a decision the registry already
+	// took, and the only way out would be to migrate every historical
+	// artifact, which for a material type is governance-gated and cannot run
+	// on a deploy's timetable. A tightened validator would hold every deploy
+	// hostage to an approval queue.
+	//
+	// The guarantee that matters is untouched: an artifact that is new, or
+	// whose bytes have moved under a published version, still goes through
+	// validation below. An edited file wearing a published version number is
+	// caught here by its digest, which needs no validator.
 	current, err := l.store.Resolve(ctx, envelope.Reference, "")
 	switch {
 	case err == nil && current.Version == envelope.Version:
@@ -133,6 +155,14 @@ func (l *Loader) load(ctx context.Context, raw []byte) (LoadOutcome, error) {
 		return LoadOutcome{Reference: envelope.Reference, Version: envelope.Version, Action: "unchanged"}, nil
 	case err != nil && !errors.Is(err, ErrNotFound):
 		return LoadOutcome{}, err
+	}
+
+	// The validating state's work, before anything is drafted: a file that
+	// does not satisfy its type's reader never enters the registry at all.
+	if validate, known := l.validators[envelope.Type]; known {
+		if err := validate(envelope.Body); err != nil {
+			return LoadOutcome{}, fmt.Errorf("validation refused the body: %w", err)
+		}
 	}
 
 	draft, err := l.store.CreateDraft(ctx, Draft{

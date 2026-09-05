@@ -401,6 +401,26 @@ func routes(extraction, composition, evidence, evaluationFailure, evaluationComp
 		router.Handle("interview.session_interrupted.v1", grace)
 	}
 
+	// Two events are produced today whose declared consumers do not exist
+	// yet. Stated rather than left out, because the router treats an
+	// unregistered type as an oversight and dead letters it, which is
+	// exactly what happened: a session reaching ready dead lettered its
+	// event ten times and raised a backlog alarm for something nobody had
+	// forgotten to build, only forgotten to say.
+	//
+	// The reasons name what will consume them, so the day either lands the
+	// grep for that ticket finds this line.
+	router.Ignore("interview.session_ready.v1",
+		"its declared consumers are notification and projection: INT-01 does not "+
+			"send on composition, and no read model exists yet. Composition already "+
+			"drives the session's own state machine through the workflow, so nothing "+
+			"is lost by not delivering this one today.")
+	router.Ignore("review.decision_recorded.v1",
+		"its declared consumers are audit and integration: the audit trail is "+
+			"written in the decision's own transaction rather than from this event, "+
+			"and outbound delivery is INT-03. Without this line the first hiring "+
+			"decision anybody records would dead letter.")
+
 	// Further registrations land with the tickets that produce the events:
 	//   INT-03 webhook delivery, PRC-02 processing, SCR-04 screening.
 

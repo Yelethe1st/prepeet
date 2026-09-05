@@ -283,13 +283,14 @@ func TestWhatAnInterviewSpentSurvivesTheRoundTrip(t *testing.T) {
 		for _, spent := range []struct {
 			result        interview.ProposalResult
 			reason        string
-			input, output int
+			input, output *int
 		}{
-			{interview.ProposalAccepted, "", 1200, 20},
-			{interview.ProposalTerminal, interview.RefusalProhibitedContent, 1300, 30},
-			// A provider that reports nothing contributes nothing rather than
-			// making the total unreadable.
-			{interview.ProposalAccepted, "", 0, 0},
+			{interview.ProposalAccepted, "", tokens(1200), tokens(20)},
+			{interview.ProposalTerminal, interview.RefusalProhibitedContent, tokens(1300), tokens(30)},
+			// A provider that reported nothing. It contributes nothing to the
+			// total and one to the count of attempts nobody can account for,
+			// so the total is visibly a floor rather than a total.
+			{interview.ProposalAccepted, "", nil, nil},
 		} {
 			if err := store.RecordOutcome(ctx, session,
 				interview.ActionProposal{
@@ -318,11 +319,20 @@ func TestWhatAnInterviewSpentSurvivesTheRoundTrip(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("reading: %v found=%v", err, found)
 		}
-		if metrics.InputTokens != 2500 {
-			t.Fatalf("input = %d, want 2500 including the refusal", metrics.InputTokens)
+		if metrics.InputTokens == nil || *metrics.InputTokens != 2500 {
+			t.Fatalf("input = %v, want 2500 including the refusal", metrics.InputTokens)
 		}
-		if metrics.OutputTokens != 50 {
-			t.Fatalf("output = %d", metrics.OutputTokens)
+		if metrics.OutputTokens == nil || *metrics.OutputTokens != 50 {
+			t.Fatalf("output = %v", metrics.OutputTokens)
+		}
+		// And the total announces that it is a floor. Without this a reader
+		// takes 2500 for the interview's cost, when one of its three attempts
+		// is entirely unaccounted for.
+		if metrics.ProposalsWithUnknownUsage != 1 {
+			t.Fatalf("unknown = %d", metrics.ProposalsWithUnknownUsage)
+		}
+		if !metrics.UsageIncomplete() {
+			t.Fatal("a total with an unreported attempt behind it reads as complete")
 		}
 	})
 }

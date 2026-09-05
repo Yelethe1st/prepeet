@@ -122,8 +122,11 @@ type ModelProvenance struct {
 	// Zero for a scripted turn, for a fallback the plan supplied, and for a
 	// provider that reports nothing. An estimate summed with real counts would
 	// make the total read as measured.
-	InputTokens  int `json:"input_tokens,omitempty"`
-	OutputTokens int `json:"output_tokens,omitempty"`
+	// Nil means the provider did not report, which is not the same as zero:
+	// a route that reports nothing would otherwise look like the cheapest one
+	// available rather than the one nobody can account for.
+	InputTokens  *int `json:"input_tokens,omitempty"`
+	OutputTokens *int `json:"output_tokens,omitempty"`
 }
 
 // ActionProposal is one typed thing the model proposes to do next.
@@ -654,8 +657,11 @@ func (s *Store) RecordOutcome(ctx context.Context, session Session,
 		// Recorded for a refusal as much as for an acceptance. A refused
 		// proposal cost full price, and a route judged only on the ones it got
 		// right would look cheaper the more often it got things wrong.
-		InputTokens:  int32(proposal.Provenance.InputTokens),
-		OutputTokens: int32(proposal.Provenance.OutputTokens),
+		//
+		// Nullable through: a provider that reported nothing stores NULL, not
+		// zero, so the attempt is visibly unaccounted for rather than free.
+		InputTokens:  nullableTokens(proposal.Provenance.InputTokens),
+		OutputTokens: nullableTokens(proposal.Provenance.OutputTokens),
 	}); err != nil {
 		return fmt.Errorf("interview: recording the outcome: %w", err)
 	}
@@ -681,7 +687,7 @@ func (s *Store) JudgementsFor(ctx context.Context, session Session) ([]ProposalJ
 	for _, row := range rows {
 		judgements = append(judgements, ProposalJudgement{
 			Result: row.Result, ReasonCode: row.ReasonCode,
-			InputTokens: int(row.InputTokens), OutputTokens: int(row.OutputTokens),
+			InputTokens: tokensFrom(row.InputTokens), OutputTokens: tokensFrom(row.OutputTokens),
 		})
 	}
 	return judgements, nil

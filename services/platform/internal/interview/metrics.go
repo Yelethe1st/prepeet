@@ -64,8 +64,12 @@ type ProposalJudgement struct {
 	// on the judgement rather than beside it, because a refused proposal cost
 	// full price and a route that gets refused often is paying for every one:
 	// counting only the accepted ones would make the worse route look cheaper.
-	InputTokens  int
-	OutputTokens int
+	//
+	// Nil means the provider did not report, which is a different fact from
+	// zero. Collapsing the two made a route that reports nothing look like the
+	// cheapest one available, when it is the route nobody can account for.
+	InputTokens  *int
+	OutputTokens *int
 }
 
 // LoopMetrics is one session's measurement.
@@ -146,8 +150,17 @@ type LoopMetrics struct {
 	// refused ones. Tokens rather than money: a price list belongs to a
 	// contract that changes without the interview changing, and a stored
 	// currency figure would be wrong the first time a rate did.
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	//
+	// Nil when no attempt reported usage at all, so an unmeasured interview is
+	// never shown as a free one. Where some attempts reported and others did
+	// not, this is the sum of what was reported, which is a floor rather than
+	// a total, and ProposalsWithUnknownUsage is what says so.
+	InputTokens  *int `json:"input_tokens"`
+	OutputTokens *int `json:"output_tokens"`
+	// ProposalsWithUnknownUsage counts the model attempts whose provider
+	// reported nothing. Zero with a total present means the total is complete;
+	// anything else means it understates the interview by an unknown amount.
+	ProposalsWithUnknownUsage int `json:"proposals_with_unknown_usage"`
 
 	// ModelEndDidNotSeal is the condition the epic asks for by name: the
 	// interviewer asked to end and something else sealed the session. Before
@@ -185,8 +198,19 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 	metrics.RefusalsByReason = map[string]int{}
 	for _, judged := range inputs.Judgements {
 		metrics.ProposalsJudged++
-		metrics.InputTokens += judged.InputTokens
-		metrics.OutputTokens += judged.OutputTokens
+		// Summed only where reported. A missing count contributes nothing to
+		// the total and one to the tally of what is unaccounted for, so the
+		// two questions a reader has, "how much" and "how much of it do we
+		// know", stay answerable separately.
+		if judged.InputTokens == nil && judged.OutputTokens == nil {
+			metrics.ProposalsWithUnknownUsage++
+		}
+		if judged.InputTokens != nil {
+			metrics.InputTokens = addTokens(metrics.InputTokens, *judged.InputTokens)
+		}
+		if judged.OutputTokens != nil {
+			metrics.OutputTokens = addTokens(metrics.OutputTokens, *judged.OutputTokens)
+		}
 		switch judged.Result {
 		case string(ProposalAccepted), string(ProposalNormalized):
 			metrics.ProposalsAccepted++
@@ -340,3 +364,24 @@ func decodeBoundary(payload json.RawMessage) boundary {
 	_ = json.Unmarshal(payload, &decoded)
 	return decoded
 }
+
+// addTokens adds a reported count into a running total that may not exist yet.
+//
+// The first reported count is what turns an absent total into a present one,
+// which is why this is not a plain addition: a total of zero and no total are
+// different answers, and only the second may be shown as "not reported".
+func addTokens(running *int, reported int) *int {
+	if running == nil {
+		total := reported
+		return &total
+	}
+	*running += reported
+	return running
+}
+
+// UsageIncomplete says whether the interview's usage total understates it.
+//
+// True when any model attempt went unreported. A reader seeing a total needs
+// to know whether it is the interview's cost or a floor under it, and a number
+// presented without that distinction gets treated as the first.
+func (m LoopMetrics) UsageIncomplete() bool { return m.ProposalsWithUnknownUsage > 0 }

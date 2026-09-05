@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/Yelethe1st/prepeet/services/platform/internal/interview/db"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/outbox"
@@ -700,8 +701,11 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 		OverranTargetSeconds:     int32(metrics.OverranTargetSeconds),
 		ClosingReserveBreach:     metrics.ClosingReserveBreach,
 		CorrectionsAfterAction:   int32(metrics.CorrectionsAfterAction),
-		InputTokens:              int32(metrics.InputTokens),
-		OutputTokens:             int32(metrics.OutputTokens),
+		InputTokens:              nullableTokens(metrics.InputTokens),
+		OutputTokens:             nullableTokens(metrics.OutputTokens),
+		// The count travels with the totals, because a total without it
+		// cannot be told from a floor under one.
+		ProposalsWithUnknownUsage: int32(metrics.ProposalsWithUnknownUsage),
 	}); err != nil {
 		return
 	}
@@ -739,18 +743,40 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 		SlowestDecisionMS:      row.SlowestDecisionMs,
 		ModelEndDidNotSeal:     row.ModelEndDidNotSeal,
 
-		ProposalsJudged:          int(row.ProposalsJudged),
-		ProposalsAccepted:        int(row.ProposalsAccepted),
-		ProposalsStale:           int(row.ProposalsStale),
-		ProposalsRefused:         int(row.ProposalsRefused),
-		TurnsClosedBySilence:     int(row.TurnsClosedBySilence),
-		TurnsClosedByExplicitEnd: int(row.TurnsClosedByExplicitEnd),
-		BargeIns:                 int(row.BargeIns),
-		Reconnections:            int(row.Reconnections),
-		OverranTargetSeconds:     int(row.OverranTargetSeconds),
-		ClosingReserveBreach:     row.ClosingReserveBreach,
-		CorrectionsAfterAction:   int(row.CorrectionsAfterAction),
-		InputTokens:              int(row.InputTokens),
-		OutputTokens:             int(row.OutputTokens),
+		ProposalsJudged:           int(row.ProposalsJudged),
+		ProposalsAccepted:         int(row.ProposalsAccepted),
+		ProposalsStale:            int(row.ProposalsStale),
+		ProposalsRefused:          int(row.ProposalsRefused),
+		TurnsClosedBySilence:      int(row.TurnsClosedBySilence),
+		TurnsClosedByExplicitEnd:  int(row.TurnsClosedByExplicitEnd),
+		BargeIns:                  int(row.BargeIns),
+		Reconnections:             int(row.Reconnections),
+		OverranTargetSeconds:      int(row.OverranTargetSeconds),
+		ClosingReserveBreach:      row.ClosingReserveBreach,
+		CorrectionsAfterAction:    int(row.CorrectionsAfterAction),
+		InputTokens:               tokensFrom(row.InputTokens),
+		OutputTokens:              tokensFrom(row.OutputTokens),
+		ProposalsWithUnknownUsage: int(row.ProposalsWithUnknownUsage),
 	}, true, nil
+}
+
+// nullableTokens renders a total for storage, keeping absence absent.
+//
+// A nil total writes NULL rather than zero, so an interview no provider
+// reported on is stored as unmeasured rather than as free. Free is a number
+// somebody acts on; unmeasured is a number somebody investigates.
+func nullableTokens(total *int) pgtype.Int4 {
+	if total == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: int32(*total), Valid: true}
+}
+
+// tokensFrom reads a stored total back, keeping absence absent.
+func tokensFrom(stored pgtype.Int4) *int {
+	if !stored.Valid {
+		return nil
+	}
+	total := int(stored.Int32)
+	return &total
 }

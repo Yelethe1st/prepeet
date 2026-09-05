@@ -328,3 +328,161 @@ func TestFindingsReadWorstFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestTheReportAnswersOneOfThreeExplicitStatuses(t *testing.T) {
+	// A boolean cannot carry this. "Not equivalent" and "we could not tell"
+	// lead to opposite actions: the first is a finding to act on, the second
+	// is a measurement to repair, and a reader given only a false would treat
+	// both as the first.
+	for _, testCase := range []struct {
+		name     string
+		sessions []interview.SessionOpportunity
+		want     interview.EquivalenceStatus
+	}{
+		{"nothing to compare", nil, interview.EquivalenceIndeterminate},
+		{"one interview", []interview.SessionOpportunity{
+			opportunity("a", map[string]int{"systems-design": 1, "collaboration": 1}),
+		}, interview.EquivalenceIndeterminate},
+		{"identical interviews", []interview.SessionOpportunity{
+			opportunity("a", map[string]int{"systems-design": 1, "collaboration": 1}),
+			opportunity("b", map[string]int{"systems-design": 1, "collaboration": 1}),
+		}, interview.EquivalenceEquivalent},
+		{"one candidate missed an item", []interview.SessionOpportunity{
+			opportunity("a", map[string]int{"systems-design": 1, "collaboration": 1}),
+			opportunity("b", map[string]int{"systems-design": 1}),
+		}, interview.EquivalenceNotEquivalent},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			report := interview.CompareOpportunity("camp-1", testCase.sessions)
+			if report.Status != testCase.want {
+				t.Fatalf("status = %q, want %q", report.Status, testCase.want)
+			}
+		})
+	}
+}
+
+func TestIncomparablePlansAreIndeterminateRatherThanUnequal(t *testing.T) {
+	// Candidates on different plans were not treated unequally as far as
+	// anybody can tell: nobody has measured them against each other, because
+	// there is nothing to measure them within. Reporting "not equivalent"
+	// would send somebody looking for a defect in a campaign whose real
+	// problem is that its plan changed underneath it.
+	other := opportunity("b", map[string]int{"systems-design": 1, "collaboration": 1})
+	other.PlanDigest = "sha256:different"
+
+	report := interview.CompareOpportunity("camp-1", []interview.SessionOpportunity{
+		opportunity("a", map[string]int{"systems-design": 1, "collaboration": 1}),
+		other,
+	})
+
+	if report.Status != interview.EquivalenceIndeterminate {
+		t.Fatalf("status = %q", report.Status)
+	}
+	if report.Divergences[0].Cause != interview.CauseIncomparablePlans {
+		t.Fatalf("cause = %q", report.Divergences[0].Cause)
+	}
+}
+
+func TestEveryFindingNamesWhoOrWhatCausedIt(t *testing.T) {
+	// The separation the report is read for. A reviewer deciding what to do
+	// about a campaign needs to know whether the system shortchanged somebody,
+	// whether their connection failed, or whether they chose to stop, because
+	// those have three different remedies and only the first is a defect.
+	dropped := opportunity("a", map[string]int{"systems-design": 1})
+	dropped.Unreached = map[string]interview.UnreachedReason{
+		"collaboration": interview.UnreachedInterruption,
+	}
+	declined := opportunity("b", map[string]int{"systems-design": 1})
+	declined.Unreached = map[string]interview.UnreachedReason{
+		"collaboration": interview.UnreachedDeclined,
+	}
+	shortchanged := opportunity("c", map[string]int{"systems-design": 1})
+	whole := opportunity("d", map[string]int{"systems-design": 1, "collaboration": 1})
+
+	report := interview.CompareOpportunity("camp-1", []interview.SessionOpportunity{
+		dropped, declined, shortchanged, whole,
+	})
+
+	causes := map[string]interview.DivergenceCause{}
+	for _, divergence := range report.Divergences {
+		for _, sessionID := range divergence.SessionIDs {
+			causes[sessionID] = divergence.Cause
+		}
+	}
+	if causes["a"] != interview.CauseTechnicalIncident {
+		t.Fatalf("a interrupted session is caused by %q", causes["a"])
+	}
+	if causes["b"] != interview.CauseCandidateDecision {
+		t.Fatalf("a declined item is caused by %q", causes["b"])
+	}
+	if causes["c"] != interview.CauseControllerOrPlan {
+		t.Fatalf("an unexplained shortfall is caused by %q", causes["c"])
+	}
+}
+
+func TestASessionThatCannotBeReadIsReportedRatherThanDropped(t *testing.T) {
+	// Silently dropping an unreadable session makes the campaign look more
+	// equivalent than anybody knows it to be, and the drop is invisible: the
+	// count of compared sessions goes down and nothing says why.
+	//
+	// A campaign whose data cannot be read is not a fair campaign, it is an
+	// unmeasured one, and that has to reach the person reading the report.
+	unreadable := interview.SessionOpportunity{
+		SessionID: "b", CandidateID: "cand-b", Started: true, Unreadable: true,
+	}
+
+	report := interview.CompareOpportunity("camp-1", []interview.SessionOpportunity{
+		opportunity("a", map[string]int{"systems-design": 1, "collaboration": 1}),
+		opportunity("c", map[string]int{"systems-design": 1, "collaboration": 1}),
+		unreadable,
+	})
+
+	found := false
+	for _, divergence := range report.Divergences {
+		if divergence.Cause == interview.CauseMissingData {
+			found = true
+			if len(divergence.SessionIDs) != 1 || divergence.SessionIDs[0] != "b" {
+				t.Fatalf("sessions = %v", divergence.SessionIDs)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("an unreadable session vanished: %+v", report)
+	}
+	// And the campaign cannot be called equivalent while part of it is
+	// unreadable, however equivalent the readable part is.
+	if report.Status == interview.EquivalenceEquivalent {
+		t.Fatal("a campaign with unreadable sessions was reported equivalent")
+	}
+}
+
+func TestEveryDivergenceCarriesAStableReasonCode(t *testing.T) {
+	// The explanation is prose for a person and will be reworded. The code is
+	// what a dashboard groups by and what an alert fires on, so it has to
+	// survive the rewording.
+	dropped := opportunity("a", map[string]int{"systems-design": 1})
+	dropped.Unreached = map[string]interview.UnreachedReason{
+		"collaboration": interview.UnreachedInterruption,
+	}
+	probed := opportunity("b", map[string]int{"systems-design": 1, "collaboration": 1})
+	probed.FollowUpsByItem = map[string]int{"systems-design": 9}
+
+	report := interview.CompareOpportunity("camp-1", []interview.SessionOpportunity{
+		dropped, probed, opportunity("c", map[string]int{"systems-design": 1}),
+	})
+
+	if len(report.Divergences) == 0 {
+		t.Fatal("nothing to check")
+	}
+	for _, divergence := range report.Divergences {
+		if divergence.ReasonCode == "" {
+			t.Errorf("%+v has no reason code", divergence)
+		}
+		if divergence.ReasonCode != strings.ToUpper(divergence.ReasonCode) {
+			t.Errorf("reason code %q is not a stable constant", divergence.ReasonCode)
+		}
+		if divergence.Cause == "" {
+			t.Errorf("%+v names no cause", divergence)
+		}
+	}
+}

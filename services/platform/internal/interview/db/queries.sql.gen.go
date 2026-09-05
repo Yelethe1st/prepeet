@@ -291,45 +291,46 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        coalesce(overran_target_seconds, 0)::int AS overran_target_seconds,
        coalesce(closing_reserve_breach, false)::boolean AS closing_reserve_breach,
        coalesce(corrections_after_action, 0)::int AS corrections_after_action,
-       coalesce(input_tokens, 0)::int AS input_tokens,
-       coalesce(output_tokens, 0)::int AS output_tokens,
+       input_tokens, output_tokens,
+       coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
 `
 
 type GetLoopMetricsRow struct {
-	SessionID                string
-	Mode                     string
-	Shape                    string
-	PlanReference            string
-	PlanDigest               string
-	ModelVersion             string
-	SealedBy                 string
-	QuestionsAsked           int32
-	CandidateTurns           int32
-	CandidateFinalSegments   int32
-	FallbackQuestions        int32
-	Interruptions            int32
-	ActiveSeconds            int32
-	DecisionsMeasured        int32
-	MedianDecisionMs         int64
-	SlowestDecisionMs        int64
-	ModelEndDidNotSeal       bool
-	ProposalsJudged          int32
-	ProposalsAccepted        int32
-	ProposalsStale           int32
-	ProposalsRefused         int32
-	TurnsClosedBySilence     int32
-	TurnsClosedByExplicitEnd int32
-	BargeIns                 int32
-	Reconnections            int32
-	OverranTargetSeconds     int32
-	ClosingReserveBreach     bool
-	CorrectionsAfterAction   int32
-	InputTokens              int32
-	OutputTokens             int32
-	MeasuredAt               time.Time
+	SessionID                 string
+	Mode                      string
+	Shape                     string
+	PlanReference             string
+	PlanDigest                string
+	ModelVersion              string
+	SealedBy                  string
+	QuestionsAsked            int32
+	CandidateTurns            int32
+	CandidateFinalSegments    int32
+	FallbackQuestions         int32
+	Interruptions             int32
+	ActiveSeconds             int32
+	DecisionsMeasured         int32
+	MedianDecisionMs          int64
+	SlowestDecisionMs         int64
+	ModelEndDidNotSeal        bool
+	ProposalsJudged           int32
+	ProposalsAccepted         int32
+	ProposalsStale            int32
+	ProposalsRefused          int32
+	TurnsClosedBySilence      int32
+	TurnsClosedByExplicitEnd  int32
+	BargeIns                  int32
+	Reconnections             int32
+	OverranTargetSeconds      int32
+	ClosingReserveBreach      bool
+	CorrectionsAfterAction    int32
+	InputTokens               pgtype.Int4
+	OutputTokens              pgtype.Int4
+	ProposalsWithUnknownUsage int32
+	MeasuredAt                time.Time
 }
 
 // One session's measurement, for the rollout comparison and for a person
@@ -368,6 +369,7 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.CorrectionsAfterAction,
 		&i.InputTokens,
 		&i.OutputTokens,
+		&i.ProposalsWithUnknownUsage,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1246,9 +1248,7 @@ func (q *Queries) PersistCursor(ctx context.Context, arg PersistCursorParams) (i
 }
 
 const proposalOutcomesFor = `-- name: ProposalOutcomesFor :many
-SELECT result, reason_code,
-       coalesce(input_tokens, 0)::int AS input_tokens,
-       coalesce(output_tokens, 0)::int AS output_tokens
+SELECT result, reason_code, input_tokens, output_tokens
 FROM interview.proposal_outcome
 WHERE session_id = $1::uuid
 ORDER BY judged_at
@@ -1257,13 +1257,14 @@ ORDER BY judged_at
 type ProposalOutcomesForRow struct {
 	Result       string
 	ReasonCode   string
-	InputTokens  int32
-	OutputTokens int32
+	InputTokens  pgtype.Int4
+	OutputTokens pgtype.Int4
 }
 
 // Every judgement for one session, for the measurement written at seal. The
-// counts come back coalesced: a proposal from a provider that reports no usage
-// contributes nothing to the total rather than making the total unreadable.
+// counts come back nullable and are not coalesced: a provider that reported
+// nothing is a different fact from one that reported zero, and collapsing the
+// two makes the route nobody can account for look like the cheapest available.
 func (q *Queries) ProposalOutcomesFor(ctx context.Context, sessionID string) ([]ProposalOutcomesForRow, error) {
 	rows, err := q.db.Query(ctx, proposalOutcomesFor, sessionID)
 	if err != nil {
@@ -1302,26 +1303,30 @@ SET proposals_judged = $1::int,
     overran_target_seconds = $9::int,
     closing_reserve_breach = $10::boolean,
     corrections_after_action = $11::int,
+    -- Nullable through, so an interview no provider reported on keeps no
+    -- total rather than acquiring a total of zero.
     input_tokens = $12::int,
-    output_tokens = $13::int
-WHERE session_id = $14::uuid
+    output_tokens = $13::int,
+    proposals_with_unknown_usage = $14::int
+WHERE session_id = $15::uuid
 `
 
 type RecordLoopQualityParams struct {
-	ProposalsJudged          int32
-	ProposalsAccepted        int32
-	ProposalsStale           int32
-	ProposalsRefused         int32
-	TurnsClosedBySilence     int32
-	TurnsClosedByExplicitEnd int32
-	BargeIns                 int32
-	Reconnections            int32
-	OverranTargetSeconds     int32
-	ClosingReserveBreach     bool
-	CorrectionsAfterAction   int32
-	InputTokens              int32
-	OutputTokens             int32
-	SessionID                string
+	ProposalsJudged           int32
+	ProposalsAccepted         int32
+	ProposalsStale            int32
+	ProposalsRefused          int32
+	TurnsClosedBySilence      int32
+	TurnsClosedByExplicitEnd  int32
+	BargeIns                  int32
+	Reconnections             int32
+	OverranTargetSeconds      int32
+	ClosingReserveBreach      bool
+	CorrectionsAfterAction    int32
+	InputTokens               pgtype.Int4
+	OutputTokens              pgtype.Int4
+	ProposalsWithUnknownUsage int32
+	SessionID                 string
 }
 
 // The controller's own quality for one session, beside the counts already
@@ -1343,6 +1348,7 @@ func (q *Queries) RecordLoopQuality(ctx context.Context, arg RecordLoopQualityPa
 		arg.CorrectionsAfterAction,
 		arg.InputTokens,
 		arg.OutputTokens,
+		arg.ProposalsWithUnknownUsage,
 		arg.SessionID,
 	)
 	return err
@@ -1371,8 +1377,8 @@ type RecordProposalOutcomeParams struct {
 	ReasonCode   string
 	Route        string
 	Model        string
-	InputTokens  int32
-	OutputTokens int32
+	InputTokens  pgtype.Int4
+	OutputTokens pgtype.Int4
 }
 
 // Written for every judged proposal, accepted or not. Keyed on the proposal's

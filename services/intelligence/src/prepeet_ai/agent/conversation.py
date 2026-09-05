@@ -200,8 +200,17 @@ class Conversation:
                     # arriving on its own could not be attributed to a stage,
                     # a route or a refusal, which is every question worth
                     # asking about cost.
-                    "input_tokens": turn.input_tokens,
-                    "output_tokens": turn.output_tokens,
+                    # Omitted entirely where nobody reported, so the platform
+                    # stores absence rather than a zero it would have to
+                    # distinguish from a real one later.
+                    **(
+                        {"input_tokens": turn.input_tokens} if turn.input_tokens is not None else {}
+                    ),
+                    **(
+                        {"output_tokens": turn.output_tokens}
+                        if turn.output_tokens is not None
+                        else {}
+                    ),
                 },
             }
         )

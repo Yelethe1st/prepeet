@@ -78,8 +78,10 @@ class Completion:
     """
 
     text: str
-    input_tokens: int = 0
-    output_tokens: int = 0
+    # None where the provider reported nothing. Never zero: zero is a claim
+    # about cost and this is the absence of one.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 Complete = Callable[[str, list[dict[str, str]]], Awaitable["str | Completion"]]
@@ -93,18 +95,24 @@ is exactly the route that has to keep working.
 """
 
 
-def _counted(value: object) -> int:
-    """One token count, as a number a ledger can add up.
+def _counted(value: object) -> int | None:
+    """One token count, as a number a ledger can add up, or None.
 
     These are summed across an interview and across a campaign. A provider
     answering "1200" as text would either raise inside a live interview or
     silently concatenate, and one answering -1 would quietly reduce a
     campaign's measured spend while still looking plausible.
+
+    Anything unusable answers None rather than zero. A count that could not be
+    read is not a count of nothing, and reporting it as one would hide a
+    provider whose usage reporting has broken behind a number that looks fine.
     """
+    if value is None:
+        return None
     try:
         counted = int(float(value))  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return 0
+        return None
     return max(counted, 0)
 
 
@@ -534,6 +542,8 @@ class ModelInterviewer:
         # Zero rather than an estimate for one that does not: an estimated
         # count summed with real ones would make the total read as measured.
         spent = raw if isinstance(raw, Completion) else Completion(text=str(raw))
+        # A bare string reports nothing, which stays absent rather than
+        # becoming zero.
         reply = spent.text.strip()
         input_tokens = _counted(spent.input_tokens)
         output_tokens = _counted(spent.output_tokens)
@@ -716,8 +726,8 @@ def _anthropic_completer(config: ModelConfig) -> Complete:  # pragma: no cover -
             # getattr rather than attribute access: a reply that arrived and a
             # usage field that moved are different problems, and the second
             # must not cost the candidate the first.
-            input_tokens=getattr(usage, "input_tokens", 0),
-            output_tokens=getattr(usage, "output_tokens", 0),
+            input_tokens=getattr(usage, "input_tokens", None),
+            output_tokens=getattr(usage, "output_tokens", None),
         )
 
     return complete
@@ -746,8 +756,8 @@ def _openai_compatible_completer(config: ModelConfig) -> Complete:  # pragma: no
         # a route reporting nothing rather than a route that failed.
         return Completion(
             text=choice or "",
-            input_tokens=getattr(usage, "prompt_tokens", 0),
-            output_tokens=getattr(usage, "completion_tokens", 0),
+            input_tokens=getattr(usage, "prompt_tokens", None),
+            output_tokens=getattr(usage, "completion_tokens", None),
         )
 
     return complete

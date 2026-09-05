@@ -350,13 +350,16 @@ func TestWhatTheInterviewSpentIsSummedFromWhatEachProposalCost(t *testing.T) {
 	metrics := interview.MeasureLoop(interview.LoopInputs{
 		SessionID: "ses-1", Mode: "screening",
 		Judgements: []interview.ProposalJudgement{
-			{Result: string(interview.ProposalAccepted), InputTokens: 1200, OutputTokens: 20},
-			{Result: string(interview.ProposalAccepted), InputTokens: 1800, OutputTokens: 25},
+			{Result: string(interview.ProposalAccepted), InputTokens: tokens(1200), OutputTokens: tokens(20)},
+			{Result: string(interview.ProposalAccepted), InputTokens: tokens(1800), OutputTokens: tokens(25)},
 		},
 	}, nil)
 
-	if metrics.InputTokens != 3000 || metrics.OutputTokens != 45 {
-		t.Fatalf("spend = %d in, %d out", metrics.InputTokens, metrics.OutputTokens)
+	if metrics.InputTokens == nil || *metrics.InputTokens != 3000 {
+		t.Fatalf("input = %v", metrics.InputTokens)
+	}
+	if metrics.OutputTokens == nil || *metrics.OutputTokens != 45 {
+		t.Fatalf("output = %v", metrics.OutputTokens)
 	}
 }
 
@@ -368,23 +371,23 @@ func TestARefusedProposalStillCostsWhatItCost(t *testing.T) {
 	metrics := interview.MeasureLoop(interview.LoopInputs{
 		SessionID: "ses-1", Mode: "screening",
 		Judgements: []interview.ProposalJudgement{
-			{Result: string(interview.ProposalAccepted), InputTokens: 1000, OutputTokens: 20},
+			{Result: string(interview.ProposalAccepted), InputTokens: tokens(1000), OutputTokens: tokens(20)},
 			{
 				Result: string(interview.ProposalTerminal), ReasonCode: interview.RefusalProhibitedContent,
-				InputTokens: 1000, OutputTokens: 30,
+				InputTokens: tokens(1000), OutputTokens: tokens(30),
 			},
 			{
 				Result: string(interview.ProposalStaleRecompute), ReasonCode: interview.RefusalStaleCursor,
-				InputTokens: 1000, OutputTokens: 15,
+				InputTokens: tokens(1000), OutputTokens: tokens(15),
 			},
 		},
 	}, nil)
 
-	if metrics.InputTokens != 3000 {
-		t.Fatalf("input = %d; a refusal was billed as free", metrics.InputTokens)
+	if metrics.InputTokens == nil || *metrics.InputTokens != 3000 {
+		t.Fatalf("input = %v; a refusal was billed as free", metrics.InputTokens)
 	}
-	if metrics.OutputTokens != 65 {
-		t.Fatalf("output = %d", metrics.OutputTokens)
+	if metrics.OutputTokens == nil || *metrics.OutputTokens != 65 {
+		t.Fatalf("output = %v", metrics.OutputTokens)
 	}
 	// And the refusals are still counted as refusals, so cost per accepted
 	// action is computable rather than merely cost per session.
@@ -393,10 +396,10 @@ func TestARefusedProposalStillCostsWhatItCost(t *testing.T) {
 	}
 }
 
-func TestASessionThatSpentNothingReportsZeroRatherThanNothing(t *testing.T) {
-	// A scripted interview, or one behind a provider that reports no usage.
-	// Zero is the honest answer and it has to be distinguishable from a
-	// measurement that failed, which is what the count of judgements is for.
+func TestASessionWhoseProviderReportedNothingSaysSoRatherThanReportingZero(t *testing.T) {
+	// A provider that reports no usage. Zero would be a lie: the attempt was
+	// made and it cost something, and the only honest answer is that nobody
+	// knows how much. The count of unaccounted attempts carries that.
 	metrics := interview.MeasureLoop(interview.LoopInputs{
 		SessionID: "ses-1", Mode: "practice",
 		Judgements: []interview.ProposalJudgement{
@@ -404,10 +407,114 @@ func TestASessionThatSpentNothingReportsZeroRatherThanNothing(t *testing.T) {
 		},
 	}, nil)
 
-	if metrics.InputTokens != 0 || metrics.OutputTokens != 0 {
-		t.Fatalf("spend = %+v", metrics)
+	// Unreported rather than zero, which is the whole point of the pair.
+	if metrics.InputTokens != nil || metrics.OutputTokens != nil {
+		t.Fatalf("an unreported attempt became a number: %v %v",
+			metrics.InputTokens, metrics.OutputTokens)
+	}
+	if metrics.ProposalsWithUnknownUsage != 1 {
+		t.Fatalf("unknown = %d", metrics.ProposalsWithUnknownUsage)
 	}
 	if metrics.ProposalsJudged != 1 {
 		t.Fatalf("judged = %d", metrics.ProposalsJudged)
 	}
 }
+
+func TestUnknownUsageIsNotZeroUsage(t *testing.T) {
+	// The distinction a coalesce to zero destroys. "This provider did not tell
+	// us what it spent" and "this cost nothing" are different facts, and only
+	// the second is a number somebody should act on.
+	//
+	// A route reporting no usage looked, under the first version of this, like
+	// the cheapest route available. That is the exact wrong conclusion: it is
+	// the route nobody can account for.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice",
+		Judgements: []interview.ProposalJudgement{
+			{Result: string(interview.ProposalAccepted)},
+			{Result: string(interview.ProposalAccepted)},
+		},
+	}, nil)
+
+	if metrics.InputTokens != nil || metrics.OutputTokens != nil {
+		t.Fatalf("unreported usage became a number: %v %v",
+			metrics.InputTokens, metrics.OutputTokens)
+	}
+	if metrics.ProposalsWithUnknownUsage != 2 {
+		t.Fatalf("unknown = %d", metrics.ProposalsWithUnknownUsage)
+	}
+}
+
+func TestAPartlyReportedInterviewSumsWhatItKnowsAndSaysWhatItDoesNot(t *testing.T) {
+	// The common case once a fallback route is in play. Two proposals reported
+	// usage and one did not, so the total is a floor rather than a total, and
+	// the count of unreported attempts is what says so.
+	//
+	// Dropping the known ones would throw away real measurement; presenting
+	// the sum as complete would understate the interview by an unknown amount.
+	// Both numbers together are the only honest answer.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "screening",
+		Judgements: []interview.ProposalJudgement{
+			{Result: string(interview.ProposalAccepted), InputTokens: tokens(1000), OutputTokens: tokens(20)},
+			{Result: string(interview.ProposalTerminal), InputTokens: tokens(500), OutputTokens: tokens(10)},
+			{Result: string(interview.ProposalAccepted)},
+		},
+	}, nil)
+
+	if metrics.InputTokens == nil || *metrics.InputTokens != 1500 {
+		t.Fatalf("input = %v", metrics.InputTokens)
+	}
+	if metrics.OutputTokens == nil || *metrics.OutputTokens != 30 {
+		t.Fatalf("output = %v", metrics.OutputTokens)
+	}
+	if metrics.ProposalsWithUnknownUsage != 1 {
+		t.Fatalf("unknown = %d; the total reads as complete", metrics.ProposalsWithUnknownUsage)
+	}
+	if !metrics.UsageIncomplete() {
+		t.Fatal("a partial total does not announce itself as partial")
+	}
+}
+
+func TestAFullyReportedInterviewSaysSoExplicitly(t *testing.T) {
+	// The other half: a total that can be trusted has to be distinguishable
+	// from one that happens to have no gaps recorded.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice",
+		Judgements: []interview.ProposalJudgement{
+			{Result: string(interview.ProposalAccepted), InputTokens: tokens(900), OutputTokens: tokens(15)},
+		},
+	}, nil)
+
+	if metrics.UsageIncomplete() {
+		t.Fatal("a fully reported interview claims to be partial")
+	}
+	if metrics.InputTokens == nil || *metrics.InputTokens != 900 {
+		t.Fatalf("input = %v", metrics.InputTokens)
+	}
+}
+
+func TestAnInterviewThatMadeNoModelCallsHasNoUsageRatherThanZero(t *testing.T) {
+	// A scripted interview spent nothing on a model because it called none.
+	// That is genuinely different from a model interview whose provider went
+	// unreported, and both are different from an interview that cost zero,
+	// which does not happen.
+	metrics := interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice",
+	}, nil)
+
+	if metrics.InputTokens != nil {
+		t.Fatalf("input = %v", metrics.InputTokens)
+	}
+	if metrics.ProposalsWithUnknownUsage != 0 {
+		t.Fatalf("unknown = %d; no attempt was made, so none is unaccounted for",
+			metrics.ProposalsWithUnknownUsage)
+	}
+	if metrics.UsageIncomplete() {
+		t.Fatal("an interview with no model calls has an incomplete usage record")
+	}
+}
+
+// tokens is a reported count. Absence is nil, which is the distinction every
+// test in this area exists to protect.
+func tokens(n int) *int { return &n }

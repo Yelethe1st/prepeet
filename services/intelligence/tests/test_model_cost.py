@@ -74,17 +74,20 @@ class TestCapturingWhatAReplyCost:
 
         assert turn is not None
         assert turn.text == "What did you weigh?"
-        # Zero rather than a guess. An estimated token count would be summed
-        # with real ones and the total would read as measured.
-        assert turn.input_tokens == 0
-        assert turn.output_tokens == 0
+        # Absent rather than zero. Zero is a claim that the attempt cost
+        # nothing, and this is the absence of a claim: the route that reports
+        # nothing must not look like the cheapest one available.
+        assert turn.input_tokens is None
+        assert turn.output_tokens is None
 
-    def test_a_fallback_question_cost_nothing_and_says_so(self) -> None:
-        """A question the plan supplied did not go to a provider.
+    def test_a_fallback_question_reports_no_usage_at_all(self) -> None:
+        """A question the plan supplied never reached a provider.
 
         Counting a fallback as though it had been generated would make an
-        outage look cheap and a healthy interview look expensive by
-        comparison, which is the opposite of what the number is for.
+        outage look cheap and a healthy interview look expensive beside it.
+        Absent rather than zero, and the turn's model_version carries the
+        fallback marker, so "no provider was called" stays distinguishable
+        from "a provider was called and said nothing".
         """
 
         async def broken(system: str, messages: list) -> str:
@@ -94,8 +97,8 @@ class TestCapturingWhatAReplyCost:
 
         assert turn is not None
         assert "fallback" in turn.model_version
-        assert turn.input_tokens == 0
-        assert turn.output_tokens == 0
+        assert turn.input_tokens is None
+        assert turn.output_tokens is None
 
     def test_the_counts_are_whole_numbers_a_ledger_can_add_up(self) -> None:
         """A provider answering a float or a string does not corrupt the sum.
@@ -116,11 +119,14 @@ class TestCapturingWhatAReplyCost:
         assert turn.output_tokens == 18
         assert isinstance(turn.output_tokens, int)
 
-    def test_a_negative_count_is_refused_rather_than_summed(self) -> None:
+    def test_a_negative_count_is_floored_rather_than_summed(self) -> None:
         """Nothing costs less than nothing.
 
-        A provider bug that reported -1 would quietly reduce a campaign's
-        measured spend, and the number would still look plausible.
+        A provider bug reporting -1 would quietly reduce a campaign's measured
+        spend and the number would still look plausible. Floored to zero rather
+        than dropped: the attempt was reported on, so it is accounted for, and
+        treating a broken count as no count would move it into the tally of
+        attempts nobody reported, which is a different problem.
         """
 
         async def complete(system: str, messages: list) -> Completion:
@@ -131,3 +137,23 @@ class TestCapturingWhatAReplyCost:
         assert turn is not None
         assert turn.input_tokens == 0
         assert turn.output_tokens == 0
+
+
+class TestUnreadableCountsAreAbsentRatherThanZero:
+    """A count that could not be read is not a count of nothing."""
+
+    def test_a_count_that_is_not_a_number_is_absent(self) -> None:
+        """Absent, so the attempt lands in the unaccounted tally.
+
+        Zero would hide a provider whose usage reporting has broken behind a
+        number that looks entirely fine.
+        """
+
+        async def complete(system: str, messages: list) -> Completion:
+            return Completion(text="Go on.", input_tokens="unknown", output_tokens=None)
+
+        turn = asyncio.run(interviewer(complete).opening())
+
+        assert turn is not None
+        assert turn.input_tokens is None
+        assert turn.output_tokens is None

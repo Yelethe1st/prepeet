@@ -1,6 +1,7 @@
 package interview_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -24,6 +25,7 @@ import (
 func aProfile() interview.ModelCapabilityProfile {
 	return interview.ModelCapabilityProfile{
 		ProfileVersion: interview.CapabilityProfileVersion,
+		Provider:       "local",
 		RouteID:        "local-vllm-a",
 		ModelRevision:  "sha256:pinned",
 		Features: map[string]interview.FeatureSupport{
@@ -33,6 +35,7 @@ func aProfile() interview.ModelCapabilityProfile {
 			interview.FeaturePromptCaching:           interview.FeatureUnsupported,
 			interview.FeatureToolCalling:             interview.FeatureDisabled,
 			interview.FeatureLogProbabilities:        interview.FeatureUnsupported,
+			interview.FeatureUsageReporting:          interview.FeatureSupported,
 		},
 		Limits: interview.CapabilityLimits{
 			ContextTokens: 32768, MaxOutputTokens: 900,
@@ -40,6 +43,36 @@ func aProfile() interview.ModelCapabilityProfile {
 		},
 		Languages:         []string{"en"},
 		ProcessingRegions: []string{"local"},
+		ApprovedModes:     []string{"practice"},
+		LocalCapacity: interview.LocalCapacity{
+			AcceleratorMemoryGB: 24, ConcurrentSessions: 2,
+		},
+	}
+}
+
+// qualifiedProfile is a cloud route that passes verification, for the tests
+// that break one thing about it at a time.
+func qualifiedProfile() interview.ModelCapabilityProfile {
+	return interview.ModelCapabilityProfile{
+		ProfileVersion: interview.CapabilityProfileVersion,
+		Provider:       "anthropic",
+		RouteID:        "interviewer-primary",
+		ModelRevision:  "claude-x-20260101",
+		Features: map[string]interview.FeatureSupport{
+			interview.FeatureSchemaConstrainedOutput: interview.FeatureNative,
+			interview.FeatureCancellation:            interview.FeatureSupported,
+			interview.FeatureStreamingText:           interview.FeatureSupported,
+			interview.FeaturePromptCaching:           interview.FeatureUnsupported,
+			interview.FeatureToolCalling:             interview.FeatureSupported,
+			interview.FeatureLogProbabilities:        interview.FeatureUnsupported,
+			interview.FeatureUsageReporting:          interview.FeatureNative,
+		},
+		Limits: interview.CapabilityLimits{
+			ContextTokens: 100_000, MaxOutputTokens: 900,
+			RequestsPerConversation: 1, DeadlineMS: 1_200,
+		},
+		Languages:         []string{"en-GB"},
+		ProcessingRegions: []string{"eu-west-2"},
 		ApprovedModes:     []string{"practice"},
 	}
 }
@@ -221,5 +254,157 @@ func TestInjectionResistanceIsOneOfTheChecks(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no injection check among %v", interview.QualificationChecks())
+	}
+}
+
+func TestARouteThatCannotMeetAStageFailsWithATypedMismatch(t *testing.T) {
+	// A plain error is not enough here. The caller has to decide between three
+	// different responses, and the difference between them is what a candidate
+	// experiences: an unapproved mode means refuse the session before anybody
+	// joins, a missing feature may be degradable, and an exceeded context
+	// limit means send less rather than fail.
+	//
+	// A string somebody parses is how those become the same response.
+	profile := qualifiedProfile()
+
+	for _, testCase := range []struct {
+		name string
+		need interview.StageRequirements
+		want interview.MismatchReason
+	}{
+		{
+			"screening on a practice-only route",
+			interview.StageRequirements{Mode: "screening", Language: "en-GB"},
+			interview.MismatchModeNotApproved,
+		},
+		{
+			"a language nobody qualified it in",
+			interview.StageRequirements{Mode: "practice", Language: "cy-GB"},
+			interview.MismatchLanguageNotQualified,
+		},
+		{
+			"a feature the route does not have",
+			interview.StageRequirements{
+				Mode: "practice", Language: "en-GB",
+				Required: []string{interview.FeaturePromptCaching},
+			},
+			interview.MismatchFeatureMissing,
+		},
+		{
+			"more context than the route holds",
+			interview.StageRequirements{Mode: "practice", Language: "en-GB", ContextTokens: 400_000},
+			interview.MismatchContextTooSmall,
+		},
+		{
+			"slower than the stage allows",
+			interview.StageRequirements{Mode: "practice", Language: "en-GB", DeadlineMS: 500},
+			interview.MismatchTooSlow,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := interview.QualifyRoute(profile, testCase.need)
+			if err == nil {
+				t.Fatal("an incompatible route qualified")
+			}
+			var mismatch *interview.CapabilityMismatch
+			if !errors.As(err, &mismatch) {
+				t.Fatalf("the refusal is not a typed mismatch: %v", err)
+			}
+			if mismatch.Reason != testCase.want {
+				t.Fatalf("reason = %q, want %q", mismatch.Reason, testCase.want)
+			}
+			// The route is named on every one of them, because a deployment
+			// with three routes gets one of these and has to know which.
+			if mismatch.RouteID != "interviewer-primary" {
+				t.Fatalf("route = %q", mismatch.RouteID)
+			}
+			if mismatch.Error() == "" {
+				t.Fatal("the mismatch renders as nothing")
+			}
+		})
+	}
+}
+
+func TestAProfileMustSayWhetherItReportsUsage(t *testing.T) {
+	// Usage reporting is a core feature rather than a nice-to-have, because a
+	// route that does not report leaves every interview it runs unaccounted
+	// for, and the cost measurement quietly becomes a floor nobody labelled.
+	//
+	// Unstated is refused rather than assumed either way: assuming it reports
+	// makes the gap invisible, and assuming it does not disables accounting a
+	// deployment may actually have.
+	profile := qualifiedProfile()
+	delete(profile.Features, interview.FeatureUsageReporting)
+
+	if err := interview.VerifyProfile(profile); err == nil {
+		t.Fatal("a profile silent about usage reporting was accepted")
+	}
+}
+
+func TestALocalRouteMustStateWhatItNeedsToRun(t *testing.T) {
+	// A local model that needs more memory than the box has does not fail at
+	// configuration time, it fails at the moment a candidate is waiting. The
+	// requirement is stated so a deployment can be checked before that.
+	profile := qualifiedProfile()
+	profile.Provider = "local"
+	profile.LocalCapacity = interview.LocalCapacity{}
+
+	if err := interview.VerifyProfile(profile); err == nil {
+		t.Fatal("a local route with no stated capacity was accepted")
+	}
+
+	profile.LocalCapacity = interview.LocalCapacity{
+		AcceleratorMemoryGB: 24, ConcurrentSessions: 2,
+	}
+	if err := interview.VerifyProfile(profile); err != nil {
+		t.Fatalf("a local route stating its needs was refused: %v", err)
+	}
+}
+
+func TestACloudRouteStatingLocalCapacityIsRefused(t *testing.T) {
+	// Not pedantry. A profile that carries both reads as a route somebody can
+	// run either way, and a deployment would size a box for a model that never
+	// runs on it while sending candidate audio to a third party.
+	profile := qualifiedProfile()
+	profile.LocalCapacity = interview.LocalCapacity{AcceleratorMemoryGB: 24}
+
+	if err := interview.VerifyProfile(profile); err == nil {
+		t.Fatal("a cloud route claiming local hardware needs was accepted")
+	}
+}
+
+func TestAProfileMustNameItsProviderSeparatelyFromItsRoute(t *testing.T) {
+	// The route id is ours and the provider is theirs. Two routes can run the
+	// same provider and one route's provider can change underneath it, which
+	// is exactly the drift the model revision exists to catch: without the
+	// provider named, a revision string alone cannot say whose it is.
+	profile := qualifiedProfile()
+	profile.Provider = ""
+
+	if err := interview.VerifyProfile(profile); err == nil {
+		t.Fatal("a profile with no provider was accepted")
+	}
+}
+
+func TestARevisionThatMovedUnderneathTheProfileIsRefused(t *testing.T) {
+	// The silent provider change. A profile qualified against one revision and
+	// running another is a route nobody has measured, wearing the approval of
+	// one that was.
+	profile := qualifiedProfile()
+
+	if err := interview.CheckRevision(profile, "claude-x-20260101"); err != nil {
+		t.Fatalf("the qualified revision was refused: %v", err)
+	}
+
+	err := interview.CheckRevision(profile, "claude-x-20260401")
+	if err == nil {
+		t.Fatal("a route running an unqualified revision was accepted")
+	}
+	var mismatch *interview.CapabilityMismatch
+	if !errors.As(err, &mismatch) {
+		t.Fatalf("revision drift is not a typed mismatch: %v", err)
+	}
+	if mismatch.Reason != interview.MismatchRevisionDrift {
+		t.Fatalf("reason = %q", mismatch.Reason)
 	}
 }

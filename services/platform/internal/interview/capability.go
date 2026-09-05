@@ -58,6 +58,11 @@ const (
 	FeatureLogProbabilities        = "log_probabilities"
 	FeatureDeterministicSeed       = "deterministic_seed"
 	FeatureAudioNative             = "audio_native"
+	// FeatureUsageReporting is whether the provider says what a call cost. A
+	// core feature rather than a nicety: a route that does not report leaves
+	// every interview it runs unaccounted for, and the cost measurement
+	// quietly becomes a floor nobody labelled as one.
+	FeatureUsageReporting = "usage_reporting"
 )
 
 // coreFeatures must be stated by every profile.
@@ -69,6 +74,7 @@ const (
 var coreFeatures = []string{
 	FeatureSchemaConstrainedOutput, FeatureCancellation, FeatureStreamingText,
 	FeaturePromptCaching, FeatureToolCalling, FeatureLogProbabilities,
+	FeatureUsageReporting,
 }
 
 var knownFeatures = map[string]bool{
@@ -76,7 +82,74 @@ var knownFeatures = map[string]bool{
 	FeatureStreamingText: true, FeaturePromptCaching: true,
 	FeatureToolCalling: true, FeatureProviderHistory: true,
 	FeatureLogProbabilities: true, FeatureDeterministicSeed: true,
-	FeatureAudioNative: true,
+	FeatureAudioNative: true, FeatureUsageReporting: true,
+}
+
+// MismatchReason is why a route cannot serve a stage.
+//
+// Typed rather than a string somebody parses, because the caller has three
+// different responses to choose between and the difference is what a candidate
+// experiences. An unapproved mode means refuse the session before anybody
+// joins; a missing feature may be degradable; an exceeded context limit means
+// send less rather than fail. Collapsing them into one error makes all three
+// the same response, which in practice is the worst of them.
+type MismatchReason string
+
+const (
+	// MismatchModeNotApproved is a route used for something it was not
+	// approved for. Practice approval never implies screening approval.
+	MismatchModeNotApproved MismatchReason = "mode_not_approved"
+	// MismatchLanguageNotQualified is a language nobody measured the route in.
+	MismatchLanguageNotQualified MismatchReason = "language_not_qualified"
+	// MismatchFeatureMissing is a capability the stage needs and the route
+	// does not have.
+	MismatchFeatureMissing MismatchReason = "feature_missing"
+	// MismatchContextTooSmall is more context than the route holds.
+	MismatchContextTooSmall MismatchReason = "context_too_small"
+	// MismatchTooSlow is a route whose own deadline exceeds the stage's.
+	MismatchTooSlow MismatchReason = "too_slow"
+	// MismatchRevisionDrift is a route running a model revision the profile
+	// was not qualified against: an unmeasured route wearing the approval of
+	// one that was measured.
+	MismatchRevisionDrift MismatchReason = "revision_drift"
+	// MismatchProfileInvalid is a profile that cannot be trusted to describe
+	// anything, which is a configuration fault rather than a route fault.
+	MismatchProfileInvalid MismatchReason = "profile_invalid"
+)
+
+// CapabilityMismatch is a route refused for a named reason.
+type CapabilityMismatch struct {
+	Reason  MismatchReason
+	RouteID string
+	// Detail is for the operator reading a startup refusal, in the terms they
+	// will fix it in. It never reaches a candidate.
+	Detail string
+}
+
+func (m *CapabilityMismatch) Error() string {
+	return fmt.Sprintf("interview: route %q cannot serve this stage (%s): %s",
+		m.RouteID, m.Reason, m.Detail)
+}
+
+// mismatch builds a typed refusal.
+func mismatch(routeID string, reason MismatchReason, format string, args ...any) error {
+	return &CapabilityMismatch{
+		Reason: reason, RouteID: routeID, Detail: fmt.Sprintf(format, args...),
+	}
+}
+
+// LocalCapacity is what a locally hosted route needs of the machine it runs
+// on.
+//
+// Stated so a deployment can be checked before an interview rather than at the
+// moment a candidate is waiting: a model that needs more accelerator memory
+// than the box has does not fail at configuration time, it fails mid-question.
+type LocalCapacity struct {
+	AcceleratorMemoryGB int `json:"accelerator_memory_gb"`
+	// ConcurrentSessions is how many interviews one instance can carry. The
+	// number admission control needs, and the one nobody knows until somebody
+	// measures it.
+	ConcurrentSessions int `json:"concurrent_sessions"`
 }
 
 // CapabilityLimits are the route's hard numbers.
@@ -89,18 +162,28 @@ type CapabilityLimits struct {
 
 // ModelCapabilityProfile is what one deployed route publishes about itself.
 type ModelCapabilityProfile struct {
-	ProfileVersion string                    `json:"profile_version"`
-	RouteID        string                    `json:"route_id"`
-	ModelRevision  string                    `json:"model_revision"`
-	Features       map[string]FeatureSupport `json:"features"`
-	Limits         CapabilityLimits          `json:"limits"`
-	Languages      []string                  `json:"languages"`
+	ProfileVersion string `json:"profile_version"`
+	// Provider is theirs and RouteID is ours. Two routes can run one provider
+	// and a route's provider can change underneath it, so a model revision
+	// alone cannot say whose revision it is.
+	Provider      string                    `json:"provider"`
+	RouteID       string                    `json:"route_id"`
+	ModelRevision string                    `json:"model_revision"`
+	Features      map[string]FeatureSupport `json:"features"`
+	Limits        CapabilityLimits          `json:"limits"`
+	Languages     []string                  `json:"languages"`
 	// ProcessingRegions and ApprovedModes are where the data may go and what
 	// the route may be used for. Practice approval never implies screening
 	// approval: screening decides whether somebody gets a job, and a route
 	// that behaves well in practice has not been measured for that.
 	ProcessingRegions []string `json:"processing_regions"`
 	ApprovedModes     []string `json:"approved_modes"`
+	// LocalCapacity is stated by a locally hosted route and by nothing else. A
+	// profile carrying both a cloud provider and hardware needs reads as a
+	// route somebody can run either way, and a deployment would size a box for
+	// a model that never runs on it while sending candidate audio to a third
+	// party.
+	LocalCapacity LocalCapacity `json:"local_capacity,omitempty"`
 }
 
 // StageRequirements is what one cognitive stage needs of a route.
@@ -121,6 +204,10 @@ func VerifyProfile(profile ModelCapabilityProfile) error {
 	if profile.RouteID == "" {
 		return fmt.Errorf("interview: a capability profile with no route id describes nothing")
 	}
+	if profile.Provider == "" {
+		return mismatch(profile.RouteID, MismatchProfileInvalid,
+			"the profile names no provider, so a model revision cannot say whose it is")
+	}
 	if profile.ModelRevision == "" {
 		return fmt.Errorf(
 			"interview: route %q publishes no model revision, so a silent provider change would be invisible",
@@ -134,6 +221,9 @@ func VerifyProfile(profile ModelCapabilityProfile) error {
 	}
 	if profile.Limits.ContextTokens <= 0 {
 		return fmt.Errorf("interview: route %q states no context limit", profile.RouteID)
+	}
+	if err := verifyCapacity(profile); err != nil {
+		return err
 	}
 
 	for feature, support := range profile.Features {
@@ -166,31 +256,67 @@ func QualifyRoute(profile ModelCapabilityProfile, need StageRequirements) error 
 		return err
 	}
 	if !contains(profile.ApprovedModes, need.Mode) {
-		return fmt.Errorf("interview: route %q is approved for %v and not for %s",
-			profile.RouteID, profile.ApprovedModes, need.Mode)
+		return mismatch(profile.RouteID, MismatchModeNotApproved,
+			"approved for %v and not for %s", profile.ApprovedModes, need.Mode)
 	}
 	if need.Language != "" && !contains(profile.Languages, need.Language) {
-		return fmt.Errorf("interview: route %q is qualified in %v and not in %q",
-			profile.RouteID, profile.Languages, need.Language)
+		return mismatch(profile.RouteID, MismatchLanguageNotQualified,
+			"qualified in %v and not in %q", profile.Languages, need.Language)
 	}
 	for _, feature := range need.Required {
 		switch profile.Features[feature] {
 		case FeatureNative, FeatureSupported:
 		default:
-			return fmt.Errorf(
-				"interview: this stage needs %q and route %q reports it as %q",
-				feature, profile.RouteID, profile.Features[feature])
+			return mismatch(profile.RouteID, MismatchFeatureMissing,
+				"this stage needs %q and the route reports it as %q",
+				feature, profile.Features[feature])
 		}
 	}
 	if need.ContextTokens > profile.Limits.ContextTokens {
-		return fmt.Errorf("interview: this stage needs %d context tokens and route %q holds %d",
-			need.ContextTokens, profile.RouteID, profile.Limits.ContextTokens)
+		return mismatch(profile.RouteID, MismatchContextTooSmall,
+			"this stage needs %d context tokens and the route holds %d",
+			need.ContextTokens, profile.Limits.ContextTokens)
 	}
 	if need.DeadlineMS > 0 && profile.Limits.DeadlineMS > need.DeadlineMS {
-		return fmt.Errorf("interview: this stage allows %dms and route %q needs %dms",
-			need.DeadlineMS, profile.RouteID, profile.Limits.DeadlineMS)
+		return mismatch(profile.RouteID, MismatchTooSlow,
+			"this stage allows %dms and the route needs %dms",
+			need.DeadlineMS, profile.Limits.DeadlineMS)
 	}
 	return nil
+}
+
+// verifyCapacity checks that a route states hardware needs exactly when it has
+// them.
+func verifyCapacity(profile ModelCapabilityProfile) error {
+	local := profile.Provider == "local"
+	stated := profile.LocalCapacity.AcceleratorMemoryGB > 0 ||
+		profile.LocalCapacity.ConcurrentSessions > 0
+	switch {
+	case local && !stated:
+		return mismatch(profile.RouteID, MismatchProfileInvalid,
+			"a local route that does not state its capacity fails at the moment a "+
+				"candidate is waiting rather than at configuration time")
+	case !local && stated:
+		return mismatch(profile.RouteID, MismatchProfileInvalid,
+			"a %s route claims local hardware needs, which reads as a route somebody "+
+				"can run either way", profile.Provider)
+	}
+	return nil
+}
+
+// CheckRevision refuses a route running a model revision nobody qualified.
+//
+// The silent provider change, which is the failure this whole profile exists
+// for: a hosted model moves underneath a name and the route keeps the approval
+// measured against something else. Cheap to check and impossible to notice
+// without checking.
+func CheckRevision(profile ModelCapabilityProfile, running string) error {
+	if running == profile.ModelRevision {
+		return nil
+	}
+	return mismatch(profile.RouteID, MismatchRevisionDrift,
+		"qualified against revision %q and running %q, so this route is unmeasured",
+		profile.ModelRevision, running)
 }
 
 // Degradation is what to do when a route lacks a feature.

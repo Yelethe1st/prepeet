@@ -397,3 +397,106 @@ func uniqueReference() string {
 	value := id.New().String()
 	return "plan/acme-" + value[len(value)-12:]
 }
+
+func TestWhatACampaignMayPinComesFromTheRealRegistry(t *testing.T) {
+	// The adapter joins two things neither of which is its own: recruiting
+	// owns which kinds a campaign must pin and why each is on the list, and
+	// the registry owns what exists. Getting either wrong is invisible until a
+	// recruiter cannot open a campaign.
+	publishPlan(t, "2.30.0")
+	seedAgentCandidate(t)
+	ctx := context.Background()
+	adapter := newRecruitingAdapter(recruiting.NewStore(usagePool), content.NewStore(usagePool))
+
+	kinds, err := adapter.PinnableArtifacts(ctx, usageTenant)
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+
+	// Every kind a campaign must pin, in the domain's own order. A surface
+	// carrying its own copy of this list would eventually offer four of five
+	// and produce a refusal at the last step of the flow.
+	want := recruiting.RequiredArtifactKinds()
+	if len(kinds) != len(want) {
+		t.Fatalf("%d kinds, want %d", len(kinds), len(want))
+	}
+	for index, kind := range kinds {
+		if kind.Type != want[index] {
+			t.Fatalf("kind %d = %q, want %q", index, kind.Type, want[index])
+		}
+	}
+
+	// The plan just published is offered, with the digest a campaign freezes.
+	var plans []api.PinnableOption
+	for _, kind := range kinds {
+		if kind.Type == "plan" {
+			plans = kind.Options
+		}
+	}
+	if len(plans) == 0 {
+		t.Fatal("no plan is pinnable after publishing one")
+	}
+	for _, option := range plans {
+		if option.Digest == "" || option.Reference == "" {
+			t.Fatalf("option = %+v", option)
+		}
+	}
+}
+
+func TestAKindWithNothingPublishedIsStillAnswered(t *testing.T) {
+	// A campaign that cannot open needs to say which artifact is missing. A
+	// kind omitted from the answer leaves a recruiter looking for a control
+	// that was never there, or worse, concluding they had chosen everything.
+	seedAgentCandidate(t)
+	ctx := context.Background()
+	adapter := newRecruitingAdapter(recruiting.NewStore(usagePool), content.NewStore(usagePool))
+
+	kinds, err := adapter.PinnableArtifacts(ctx, usageTenant)
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+
+	named := map[string]bool{}
+	for _, kind := range kinds {
+		named[kind.Type] = true
+	}
+	for _, kind := range recruiting.RequiredArtifactKinds() {
+		if !named[kind] {
+			t.Fatalf("%q is required and was not answered at all", kind)
+		}
+	}
+}
+
+func TestAnUnpublishedArtifactIsNeverOffered(t *testing.T) {
+	// Opening resolves every reference and refuses anything not published.
+	// Offering a draft would produce a refusal at the last step of a flow
+	// somebody had already finished, naming an artifact they had been shown
+	// and invited to choose.
+	seedAgentCandidate(t)
+	seedBriefAuthors(t)
+	publishCatalogue(t, "9.30.0", "Senior Backend Engineer")
+	ctx := context.Background()
+
+	// A plan drafted and left unpublished.
+	drafted, err := planLibrary().DraftPlan(ctx, usageTenant, briefAuthor, api.PlanDraft{
+		Reference: uniqueReference(), Version: "1.0.0", SchemaVersion: "2.0",
+		Body: tenantPlanBody(4),
+	})
+	if err != nil {
+		t.Fatalf("drafting: %v", err)
+	}
+
+	adapter := newRecruitingAdapter(recruiting.NewStore(usagePool), content.NewStore(usagePool))
+	kinds, err := adapter.PinnableArtifacts(ctx, usageTenant)
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+
+	for _, kind := range kinds {
+		for _, option := range kind.Options {
+			if option.Reference == drafted.Reference {
+				t.Fatalf("an unpublished plan was offered for pinning: %+v", option)
+			}
+		}
+	}
+}

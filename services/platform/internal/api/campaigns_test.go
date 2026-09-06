@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,6 +41,9 @@ type stubRecruiting struct {
 	detailErr error
 	openErr   error
 	grantErr  error
+
+	pinnable    []api.PinnableKind
+	pinnableErr error
 
 	sawTenant string
 	sawUser   string
@@ -97,10 +101,22 @@ func draftCampaign() api.Campaign {
 }
 
 func serveCampaigns(t *testing.T, stub *stubRecruiting) http.Handler {
+	return serveCampaignsHolding(t, stub, authz.CampaignRead)
+}
+
+// serveCampaignsHolding builds the surface for a caller holding exactly the
+// named capabilities.
+//
+// Separate from serveCampaigns rather than widening it: every other test here
+// asserts what a reader can do, and granting them more would quietly stop
+// those tests proving it.
+func serveCampaignsHolding(
+	t *testing.T, stub *stubRecruiting, capabilities ...authz.Capability,
+) http.Handler {
 	t.Helper()
 	identity := &fakeIdentity{
 		principal: api.Principal{UserID: progressionUser, ActiveTenantID: campaignTenant},
-		allowed:   []authz.Capability{authz.CampaignRead},
+		allowed:   capabilities,
 	}
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
@@ -324,5 +340,140 @@ func TestCampaignsRefuseWithoutASession(t *testing.T) {
 
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("no session answered %d", recorder.Code)
+	}
+}
+
+// PinnableArtifacts answers what a campaign may freeze.
+//
+// Defaulted to the real required kinds with no options, because most tests do
+// not exercise pinning and a stub that answered nothing at all would let a
+// handler quietly stop asking for one of the five.
+func (s *stubRecruiting) PinnableArtifacts(
+	_ context.Context, tenantID string,
+) ([]api.PinnableKind, error) {
+	s.sawTenant = tenantID
+	if s.pinnableErr != nil {
+		return nil, s.pinnableErr
+	}
+	if s.pinnable != nil {
+		return s.pinnable, nil
+	}
+	return []api.PinnableKind{
+		{Type: "rubric"}, {Type: "calibration"}, {Type: "persona"},
+		{Type: "plan"}, {Type: "catalogue"},
+	}, nil
+}
+
+// What a campaign may pin.
+//
+// Five kinds, each on the list because an interview cannot run without it.
+// Discovering a missing one at the first candidate's invitation is too late,
+// which is why the read exists at all and why it answers about every kind
+// rather than only the ones that have something.
+
+func TestEveryRequiredKindIsAnsweredEvenWithNothingToOffer(t *testing.T) {
+	// A campaign that cannot open needs to say which artifact is missing. A
+	// kind omitted from the answer would leave a recruiter looking for a
+	// control that was never there, and looking is the charitable outcome:
+	// the other is concluding they had chosen everything.
+	rec := &stubRecruiting{pinnable: []api.PinnableKind{
+		{Type: "rubric", Options: []api.PinnableOption{
+			{Reference: "rubric/default", Version: "1.1.0", Digest: "sha256:a", Template: true},
+		}},
+		{Type: "calibration"},
+		{Type: "persona"},
+		{Type: "plan"},
+		{Type: "catalogue"},
+	}}
+	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+
+	status, body := campaignRequest(t, handler, http.MethodGet,
+		"/api/v1/campaigns/pinnable", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %v", status, body)
+	}
+
+	required, _ := body["required"].([]any)
+	if len(required) != 5 {
+		t.Fatalf("%d kinds answered, want every one a campaign must pin", len(required))
+	}
+	empty := 0
+	for _, entry := range required {
+		kind, _ := entry.(map[string]any)
+		options, _ := kind["options"].([]any)
+		if len(options) == 0 {
+			empty++
+		}
+	}
+	if empty != 4 {
+		t.Fatalf("%d kinds answered with nothing; the empty ones must still be listed", empty)
+	}
+}
+
+func TestAPinnableOptionCarriesTheDigestThatWillBeFrozen(t *testing.T) {
+	// Shown so a recruiter can check afterwards that what ran is what they
+	// chose. A reference alone cannot answer that: it is stable across
+	// versions, which is the whole reason a campaign pins a digest.
+	rec := &stubRecruiting{pinnable: []api.PinnableKind{
+		{Type: "plan", Options: []api.PinnableOption{
+			{Reference: "plan/acme", Version: "2.0.0", Digest: "sha256:abc", Template: false},
+		}},
+	}}
+	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+
+	_, body := campaignRequest(t, handler, http.MethodGet,
+		"/api/v1/campaigns/pinnable", "")
+
+	required, _ := body["required"].([]any)
+	kind, _ := required[0].(map[string]any)
+	options, _ := kind["options"].([]any)
+	option, _ := options[0].(map[string]any)
+
+	if option["digest"] != "sha256:abc" {
+		t.Fatalf("digest = %v", option["digest"])
+	}
+	if option["template"] != false {
+		t.Fatalf("a workspace's own plan was marked a template: %v", option)
+	}
+}
+
+func TestThePinnableReadIsScopedToTheCallersOwnWorkspace(t *testing.T) {
+	rec := &stubRecruiting{}
+	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+
+	if status, body := campaignRequest(t, handler, http.MethodGet,
+		"/api/v1/campaigns/pinnable", ""); status != http.StatusOK {
+		t.Fatalf("status = %d: %v", status, body)
+	}
+	if rec.sawTenant != campaignTenant {
+		t.Fatalf("read for tenant %q, want the caller's own", rec.sawTenant)
+	}
+}
+
+func TestAFailedPinnableReadIsAnErrorRatherThanAnEmptyList(t *testing.T) {
+	// An empty list reads as "nothing is published", which sends a recruiter
+	// to go and publish artifacts that already exist.
+	rec := &stubRecruiting{pinnableErr: errors.New("the registry is unreachable")}
+	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+
+	status, _ := campaignRequest(t, handler, http.MethodGet,
+		"/api/v1/campaigns/pinnable", "")
+
+	if status == http.StatusOK {
+		t.Fatal("a failed read was served as an empty library")
+	}
+}
+
+func TestReadingWhatMayBePinnedNeedsAuthorityToChangeACampaign(t *testing.T) {
+	// Choosing what a campaign freezes is a change rather than a read, and the
+	// list itself is worth guarding: it enumerates a workspace's rubrics,
+	// personas and interview plans, which together describe how it hires.
+	handler := serveCampaigns(t, &stubRecruiting{})
+
+	status, _ := campaignRequest(t, handler, http.MethodGet,
+		"/api/v1/campaigns/pinnable", "")
+
+	if status == http.StatusOK {
+		t.Fatal("a reader enumerated what a campaign may pin")
 	}
 }

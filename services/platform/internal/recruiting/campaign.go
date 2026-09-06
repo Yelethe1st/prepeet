@@ -214,3 +214,15 @@ func (s *Service) ResolveOpening(ctx context.Context, campaign Campaign, request
 
 	return Opening{Determination: determination, Pins: pins}, nil
 }
+
+// RequiredArtifactKinds are the kinds a campaign must pin, in the order it
+// needs them.
+//
+// Exported because a recruiter has to be offered them one at a time, and a
+// surface that carried its own copy of this list would eventually offer four
+// of five and produce a refusal at the last step.
+func RequiredArtifactKinds() []string {
+	kinds := make([]string, len(requiredArtifacts))
+	copy(kinds, requiredArtifacts)
+	return kinds
+}

@@ -83,6 +83,11 @@ type Recruiting interface {
 	// admitted by CampaignForRecruiter.
 	Open(ctx context.Context, campaign Campaign, pins []PinChoice) (Campaign, error)
 	GrantAccess(ctx context.Context, tenantID, campaignID, userID, grantedBy string) error
+	// PinnableArtifacts answers what a campaign may freeze, per kind it must
+	// freeze. Published versions only: opening resolves each reference and
+	// refuses anything else, so offering a draft would produce a refusal at
+	// the last step of a flow somebody had already finished.
+	PinnableArtifacts(ctx context.Context, tenantID string) ([]PinnableKind, error)
 }
 
 // campaignHandlers serves SCR-01's surface.
@@ -291,4 +296,63 @@ func campaignUUID(id string) openapi_types.UUID {
 	var out openapi_types.UUID
 	_ = out.UnmarshalText([]byte(id))
 	return out
+}
+
+// PinnableKind is one artifact kind a campaign must pin, with what is
+// available.
+type PinnableKind struct {
+	Type    string
+	Options []PinnableOption
+}
+
+// PinnableOption is one published artifact a campaign may pin.
+type PinnableOption struct {
+	Reference string
+	Version   string
+	Digest    string
+	Template  bool
+}
+
+// ListPinnableArtifacts answers what a campaign may freeze.
+//
+// Every required kind is returned, including the ones with nothing available.
+// A campaign that cannot open needs to say which artifact is missing, and a
+// kind that vanished from the response would leave a recruiter looking for a
+// control that was never there.
+func (h *campaignHandlers) ListPinnableArtifacts(
+	ctx context.Context, _ prepeetapi.ListPinnableArtifactsRequestObject,
+) (prepeetapi.ListPinnableArtifactsResponseObject, error) {
+	principal, refused := h.caller(ctx)
+	if refused != nil {
+		return *refused, nil
+	}
+	kinds, err := h.campaigns.PinnableArtifacts(ctx, principal.ActiveTenantID)
+	if err != nil {
+		return h.authentication.failed(ctx, err), nil
+	}
+
+	body := prepeetapi.PinnableArtifacts{
+		Required: make([]prepeetapi.PinnableKind, 0, len(kinds)),
+	}
+	for _, kind := range kinds {
+		row := prepeetapi.PinnableKind{
+			Type:    kind.Type,
+			Options: make([]prepeetapi.PinnableOption, 0, len(kind.Options)),
+		}
+		for _, option := range kind.Options {
+			row.Options = append(row.Options, prepeetapi.PinnableOption{
+				Reference: option.Reference, Version: option.Version,
+				Digest: option.Digest, Template: option.Template,
+			})
+		}
+		body.Required = append(body.Required, row)
+	}
+	return prepeetapi.ListPinnableArtifacts200JSONResponse{
+		Body:    body,
+		Headers: prepeetapi.ListPinnableArtifacts200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
+func (f failure) VisitListPinnableArtifactsResponse(w http.ResponseWriter) error {
+	return f.write(w)
 }

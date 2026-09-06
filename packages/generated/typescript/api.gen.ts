@@ -769,6 +769,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/campaigns/pinnable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a campaign may pin, per artifact kind it must pin
+         * @description A campaign freezes five things before it opens: the rubric it is judged
+         *     by, the calibration behind that, the persona who conducts it, the plan
+         *     that decides what is asked, and the catalogue the role and persona are
+         *     read from. Each is here because an interview cannot run without it, and
+         *     discovering a missing one at the first candidate's invitation is too
+         *     late.
+         *
+         *     Only published versions are offered, because opening resolves each
+         *     reference and refuses anything else. Offering a draft would produce a
+         *     refusal at the last step of a flow somebody had already finished.
+         *
+         *     A kind with nothing to offer is returned with an empty list rather than
+         *     omitted. A campaign that cannot open needs to say which artifact is
+         *     missing, and a kind that simply vanished would leave a recruiter
+         *     looking for a control that was never there.
+         */
+        get: operations["listPinnableArtifacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/campaigns/{campaignId}": {
         parameters: {
             query?: never;
@@ -3089,6 +3123,37 @@ export interface components {
              */
             detail: string;
         };
+        PinnableArtifacts: {
+            /**
+             * @description One entry per artifact kind a campaign must pin, in the order the
+             *     domain requires them.
+             */
+            required: components["schemas"]["PinnableKind"][];
+        };
+        PinnableKind: {
+            /** @description The artifact kind, as a pin names it. */
+            type: string;
+            /**
+             * @description The published versions available, newest first. Empty where
+             *     nothing is published, which is why the kind is still listed.
+             */
+            options: components["schemas"]["PinnableOption"][];
+        };
+        PinnableOption: {
+            /** @description What a pin names. Stable across versions of one artifact. */
+            reference: string;
+            version: string;
+            /**
+             * @description What the campaign will freeze. Shown so a recruiter can check
+             *     afterwards that what ran is what they chose.
+             */
+            digest: string;
+            /**
+             * @description A platform artifact rather than one this workspace authored. Both
+             *     are pinnable; which is which is worth knowing.
+             */
+            template: boolean;
+        };
         CampaignRoster: {
             /**
              * @description How many completed screenings await a human review, the
@@ -5339,6 +5404,29 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listPinnableArtifacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The kinds a campaign must pin, each with what is available. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinnableArtifacts"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
         };

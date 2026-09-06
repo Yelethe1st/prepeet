@@ -26,6 +26,10 @@ import (
 type recruitingAdapter struct {
 	store   *recruiting.Store
 	service *recruiting.Service
+	// registry answers what a campaign may pin. The service resolves one
+	// reference at a time and cannot enumerate, which is a different question
+	// and the one a recruiter choosing has to ask first.
+	registry *content.Store
 }
 
 // apiCampaign maps the domain campaign onto the surface's vocabulary.
@@ -59,7 +63,8 @@ func campaignError(err error) error {
 
 func newRecruitingAdapter(store *recruiting.Store, artifacts *content.Store) recruitingAdapter {
 	return recruitingAdapter{
-		store: store,
+		store:    store,
+		registry: artifacts,
 		service: recruiting.NewService(
 			publishedArtifacts{registry: artifacts},
 			determinationSource{store: store},
@@ -174,4 +179,45 @@ func (d determinationSource) LatestDetermination(ctx context.Context, jurisdicti
 		return recruiting.Determination{}, fmt.Errorf("reading the determination for %s: %w", jurisdiction, err)
 	}
 	return determination, nil
+}
+
+// PinnableArtifacts answers what a campaign may freeze, per kind it must
+// freeze.
+//
+// The required kinds come from recruiting, which owns the list and states why
+// each is on it. The options come from the registry, which owns what exists.
+// Neither is this adapter's to decide; joining them is.
+//
+// Published only, because opening resolves every reference and refuses
+// anything else. Offering a draft would produce a refusal at the last step of
+// a flow somebody had already finished, naming an artifact they had been shown
+// and invited to choose.
+func (a recruitingAdapter) PinnableArtifacts(
+	ctx context.Context, tenantID string,
+) ([]api.PinnableKind, error) {
+	kinds := make([]api.PinnableKind, 0, len(recruiting.RequiredArtifactKinds()))
+	for _, kind := range recruiting.RequiredArtifactKinds() {
+		artifacts, err := a.registry.ListByType(ctx, kind, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("listing %s artifacts: %w", kind, err)
+		}
+		// Every required kind is returned even when nothing is available. A
+		// campaign that cannot open needs to say which artifact is missing,
+		// and a kind omitted from the answer would read as one nobody needs.
+		row := api.PinnableKind{Type: kind}
+		for _, artifact := range artifacts {
+			if artifact.Status != content.StatusPublished {
+				continue
+			}
+			row.Options = append(row.Options, api.PinnableOption{
+				Reference: artifact.Reference, Version: artifact.Version,
+				Digest: artifact.Digest,
+				// A platform artifact carries no tenant. Both kinds are
+				// pinnable and which is which is worth knowing.
+				Template: artifact.TenantID == "",
+			})
+		}
+		kinds = append(kinds, row)
+	}
+	return kinds, nil
 }

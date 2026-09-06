@@ -145,3 +145,33 @@ class Timeline(Protocol):
         candidate said outside the record.
         """
         ...
+
+
+class ControllerTimeline(Timeline, Protocol):
+    """The extra surface a controlled session needs.
+
+    Separate from Timeline because the controller rolls out per boundary, and
+    a session whose platform serves no projection is still an interview
+    somebody is sitting in: it runs on Timeline alone.
+
+    Named as a protocol rather than left as three unrelated methods a
+    conversation reaches for by attribute, because the implicit version is
+    how `context` came to be missing from the client while every test passed.
+    A client that implements two of these and not the third is a controlled
+    session running with one of its guarantees quietly absent, and this
+    declares the set so that absence is a type error.
+    """
+
+    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        """Submit one typed proposal; the answer authorizes speech or refuses."""
+        ...
+
+    async def report_speech(
+        self, directive_id: str, event: str, heard_text: str = ""
+    ) -> dict[str, object]:
+        """Claim a directive before speaking, and report how the speech ended."""
+        ...
+
+    async def context(self) -> dict[str, object]:
+        """Re-read the projection, so a proposal binds to the state as it is."""
+        ...

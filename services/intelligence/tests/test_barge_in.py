@@ -133,6 +133,35 @@ class TestReadingThePolicyFromTheController:
         )
         assert decision.interrupt is False
 
+    def test_a_policy_whose_thresholds_are_unreadable_is_not_a_zero_policy(self) -> None:
+        """The dangerous shape of malformed input.
+
+        Coercing an unreadable threshold to zero produces a policy that is
+        armed and fires on the first sound the microphone picks up, which is
+        strictly worse than the missing-policy case that this class already
+        defends: the candidate hears the interviewer stop constantly, and the
+        record says a policy was applied. An unreadable policy is nobody's
+        decision, exactly like an absent one, and lands in the same place.
+        """
+        policy = BargeInPolicy.from_context(
+            {
+                "barge_in": {
+                    "version": "barge-in-1",
+                    "mode": "stop",
+                    "minimum_speech_ms": None,
+                    "minimum_energy": "loud",
+                    "protected_opening_ms": 700,
+                }
+            }
+        )
+
+        assert policy.mode == "disabled", "a malformed policy stayed armed"
+        decision = decide(
+            policy,
+            SpeechObservation(spoken_for_ms=1, energy=0.001, interviewer_speaking_for_ms=9_000),
+        )
+        assert decision.interrupt is False
+
     def test_push_to_talk_still_works_with_no_policy(self) -> None:
         """A deliberate press is not a threshold, so it needs no thresholds.
 

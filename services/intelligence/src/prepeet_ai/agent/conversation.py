@@ -18,9 +18,11 @@ import logging
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import cast
 
 from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.ports import (
+    ControllerTimeline,
     Interviewer,
     SpeechToText,
     Spoken,
@@ -70,8 +72,13 @@ PROPOSAL_SCHEMA_VERSION = "action-proposal-2"
 against one shape and judged against another is being tested on something it
 was never given."""
 
+RESULT_STALE = "refused_stale_recompute"
+"""The one refusal that asks the agent to do something rather than to stop.
+Go separates recomputable from terminal precisely so this branch exists: the
+model was not wrong, the world moved while it was thinking."""
 
-def _heard(authorized: str, spoken: object) -> tuple[str, int, bool]:
+
+def _heard(authorized: str, spoken: int | Spoken) -> tuple[str, int, bool]:
     """What reached the candidate, how long it played, and whether it was cut.
 
     An adapter with no cancellation support answers a plain duration, which is
@@ -159,8 +166,79 @@ class Conversation:
         did), controlled and accepted (speak the authorized words),
         controlled and refused (say nothing). A refusal that fell back to
         "speak anyway" would make the validator decorative.
+
+        The whole controller surface is required, not just `propose`. A client
+        that can propose but cannot re-read the projection would bind every
+        proposal after the first to a state the session has left, so it would
+        be refused into permanent silence: running uncontrolled is the better
+        of those two, and running half-controlled is not on offer.
         """
-        return bool(self._context) and hasattr(self._timeline, "propose")
+        return bool(self._context) and all(
+            hasattr(self._timeline, method) for method in ("propose", "report_speech", "context")
+        )
+
+    @property
+    def _controller(self) -> ControllerTimeline:
+        """The timeline as its controller surface. Only valid when _controlled."""
+        return cast(ControllerTimeline, self._timeline)
+
+    async def _refresh_context(self) -> None:
+        """Re-read the projection, so proposals are bound to the state as it is.
+
+        A proposal echoes the cursor and digest it was computed from, and the
+        session leaves that state the moment anything folds - including the
+        interviewer's own accepted directive. An agent holding the projection
+        it joined with is therefore correct for exactly one turn: every
+        proposal after the opening describes a state the session has left, is
+        refused stale, and reaches the candidate as silence. The interview
+        asks one question and then sits there.
+
+        A refresh that fails leaves the previous projection in place, and that
+        is the important half. `_controlled` is "there is a context", so
+        replacing it with the empty answer of a failed read would silently
+        demote a controlled session to an uncontrolled one, and the next thing
+        the candidate heard would be a model's words that nothing had
+        authorized. A stale projection costs a refused proposal; an absent one
+        costs the guarantee the controller exists for.
+        """
+        fetched = await self._controller.context()
+        if fetched:
+            self._context = dict(fetched)
+
+    def _proposal(self, turn: Turn) -> dict[str, object]:
+        """The typed proposal for this turn, bound to the current projection."""
+        return {
+            "schema_version": PROPOSAL_SCHEMA_VERSION,
+            "proposal_id": str(uuid.uuid4()),
+            "connection_epoch": self._context.get("connection_epoch", 0),
+            "based_on_cursor": self._context.get("based_on_cursor", 0),
+            "expected_state_digest": self._context.get("expected_state_digest", ""),
+            "action": turn.action,
+            "stage_id": self._context.get("stage_id", ""),
+            "content": turn.text,
+            "reason_code": turn.reason_code,
+            "source_segment_ids": list(turn.source_segment_ids),
+            # The reading that justified this question travels with it.
+            # A proposal arriving without the interpretation behind it is
+            # one Go cannot bound by its uncertainty, so a model unsure
+            # what it heard could follow up as though it were certain.
+            **({"interpretation": turn.interpretation} if turn.interpretation else {}),
+            "model_provenance": {
+                "route": "interviewer-primary",
+                "model": turn.model_version,
+                # What this turn cost, travelling with the proposal that
+                # spent it. Sent here rather than reported separately so
+                # the spend is bound to the decision it bought: a total
+                # arriving on its own could not be attributed to a stage,
+                # a route or a refusal, which is every question worth
+                # asking about cost.
+                # Omitted entirely where nobody reported, so the platform
+                # stores absence rather than a zero it would have to
+                # distinguish from a real one later.
+                **({"input_tokens": turn.input_tokens} if turn.input_tokens is not None else {}),
+                **({"output_tokens": turn.output_tokens} if turn.output_tokens is not None else {}),
+            },
+        }
 
     async def _authorize(self, turn: Turn) -> dict[str, object] | None:
         """Submit the turn as a proposal and answer the directive, if any.
@@ -173,50 +251,31 @@ class Conversation:
         interviewer may say. The alternative is treating plain text as a
         command, which is a control signal a model can emit by accident into
         a live interview.
+
+        A stale refusal is answered by doing what it asks: reading the state
+        again and proposing against that. Resubmitting the same words is
+        sound here because of what can and cannot move the fold during this
+        call - the agent's own segments and boundaries are posted after a
+        directive is accepted, and the candidate's are posted by the loop
+        that called this, so neither is in flight. What remains is a pause, a
+        reconnect or another worker, none of which changes what there is to
+        ask. A second stale refusal means the session is moving faster than
+        the agent can propose into, and silence is then the honest outcome
+        rather than a third guess.
         """
-        outcome = await self._timeline.propose(
-            {
-                "schema_version": PROPOSAL_SCHEMA_VERSION,
-                "proposal_id": str(uuid.uuid4()),
-                "connection_epoch": self._context.get("connection_epoch", 0),
-                "based_on_cursor": self._context.get("based_on_cursor", 0),
-                "expected_state_digest": self._context.get("expected_state_digest", ""),
-                "action": turn.action,
-                "stage_id": self._context.get("stage_id", ""),
-                "content": turn.text,
-                "reason_code": turn.reason_code,
-                "source_segment_ids": list(turn.source_segment_ids),
-                # The reading that justified this question travels with it.
-                # A proposal arriving without the interpretation behind it is
-                # one Go cannot bound by its uncertainty, so a model unsure
-                # what it heard could follow up as though it were certain.
-                **({"interpretation": turn.interpretation} if turn.interpretation else {}),
-                "model_provenance": {
-                    "route": "interviewer-primary",
-                    "model": turn.model_version,
-                    # What this turn cost, travelling with the proposal that
-                    # spent it. Sent here rather than reported separately so
-                    # the spend is bound to the decision it bought: a total
-                    # arriving on its own could not be attributed to a stage,
-                    # a route or a refusal, which is every question worth
-                    # asking about cost.
-                    # Omitted entirely where nobody reported, so the platform
-                    # stores absence rather than a zero it would have to
-                    # distinguish from a real one later.
-                    **(
-                        {"input_tokens": turn.input_tokens} if turn.input_tokens is not None else {}
-                    ),
-                    **(
-                        {"output_tokens": turn.output_tokens}
-                        if turn.output_tokens is not None
-                        else {}
-                    ),
-                },
-            }
-        )
+        await self._refresh_context()
+        outcome = await self._controller.propose(self._proposal(turn))
         directive = outcome.get("directive")
         if isinstance(directive, dict):
             return directive
+
+        if outcome.get("result") == RESULT_STALE:
+            await self._refresh_context()
+            outcome = await self._controller.propose(self._proposal(turn))
+            directive = outcome.get("directive")
+            if isinstance(directive, dict):
+                return directive
+
         logger.info(
             "proposal refused; nothing spoken",
             extra={
@@ -248,7 +307,7 @@ class Conversation:
             turn = replace(turn, text=authorized)
         directive_id = str(directive.get("directive_id")) if directive else ""
         if directive_id:
-            claim = await self._timeline.report_speech(directive_id, "started")
+            claim = await self._controller.report_speech(directive_id, "started")
             if claim.get("claimed") is False:
                 # Another worker has it. Speaking anyway is how a candidate
                 # hears the same question twice.
@@ -282,7 +341,7 @@ class Conversation:
             ]
         )
         if directive_id:
-            await self._timeline.report_speech(
+            await self._controller.report_speech(
                 directive_id, "interrupted" if interrupted else "completed", heard
             )
 

@@ -470,13 +470,14 @@ def _state_lines(context: dict[str, object] | None) -> tuple[str, ...]:
         lines.append(f"- This stage has room for {remaining} more questions.")
     if follow_ups := context.get("follow_ups_per_topic"):
         lines.append(f"- At most {follow_ups} follow-ups on any one topic.")
-    if isinstance(context.get("remaining_ms"), int):
-        minutes = int(context["remaining_ms"]) // 60_000
-        lines.append(f"- About {minutes} minutes of asking time left.")
+    remaining_ms = context.get("remaining_ms")
+    if isinstance(remaining_ms, int):
+        lines.append(f"- About {remaining_ms // 60_000} minutes of asking time left.")
 
+    coverage = context.get("coverage")
     owed = [
         str(item.get("id"))
-        for item in context.get("coverage", [])
+        for item in (coverage if isinstance(coverage, list) else [])
         if isinstance(item, dict) and item.get("status") == "not_started"
     ]
     if owed:
@@ -484,7 +485,8 @@ def _state_lines(context: dict[str, object] | None) -> tuple[str, ...]:
     if nxt := context.get("next_required"):
         lines.append(f"- Reach {nxt} next unless the candidate's answer makes that jarring.")
 
-    if asked := context.get("recent_questions"):
+    asked = context.get("recent_questions")
+    if isinstance(asked, list) and asked:
         lines.append("- Already asked, so do not repeat: " + " | ".join(str(q) for q in asked))
 
     rules = context.get("rules")

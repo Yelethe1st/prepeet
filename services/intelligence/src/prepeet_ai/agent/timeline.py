@@ -81,6 +81,22 @@ class PlatformTimeline:
         """
         return await asyncio.to_thread(self._propose_blocking, proposal)
 
+    async def context(self) -> dict[str, object]:
+        """Re-read the controller's projection as it now stands.
+
+        The same read the worker makes at room-join, offered on the timeline
+        so the conversation can repeat it. It has to be repeatable: the
+        cursor and digest a proposal echoes are only meaningful while they
+        describe the session's current state, and every folded event leaves
+        that state - including the interviewer's own accepted directive.
+
+        An unreadable projection answers empty, as at join, and the caller
+        keeps the one it has. Returning empty here must never be read as "no
+        controller"; that distinction is the caller's to protect and
+        `Conversation._refresh_context` is where it is.
+        """
+        return await fetch_context(self._target)
+
     async def report_speech(
         self, directive_id: str, event: str, heard_text: str = ""
     ) -> dict[str, object]:

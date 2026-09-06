@@ -33,6 +33,23 @@ DUCK = "duck"
 DISABLED = "disabled"
 
 
+def _numbers(document: dict[str, object], keys: tuple[str, ...]) -> tuple[float, ...] | None:
+    """Every named value as a number, or None if any one of them is not.
+
+    All or nothing, because a policy half-read is a policy applying some
+    operator's thresholds and some of this function's guesses, and nobody
+    could say afterwards which was which.
+    """
+    read: list[float] = []
+    for key in keys:
+        value = document.get(key)
+        # bool is an int in Python, and a threshold of True is not a threshold.
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        read.append(float(value))
+    return tuple(read)
+
+
 @dataclass(frozen=True)
 class BargeInPolicy:
     """When and how the candidate may cut the interviewer off.
@@ -50,19 +67,45 @@ class BargeInPolicy:
     from_accommodation: bool
 
     @classmethod
-    def from_wire(cls, document: dict) -> BargeInPolicy:
-        """Read a policy from its JSON form."""
+    def disabled(cls) -> BargeInPolicy:
+        """The policy for a session nobody decided interruption for."""
+        return cls(
+            version="",
+            mode=DISABLED,
+            minimum_speech_ms=0,
+            minimum_energy=0.0,
+            protected_opening_ms=0,
+            from_accommodation=False,
+        )
+
+    @classmethod
+    def from_wire(cls, document: dict[str, object]) -> BargeInPolicy:
+        """Read a policy from its JSON form, or refuse to arm on a bad one.
+
+        A threshold that is not a number is not a zero. Coercing it to one
+        produces a policy that is armed and fires on the first sound the
+        microphone hears, so the candidate is cut off constantly and the
+        record says a policy was applied. An unreadable policy is nobody's
+        decision in exactly the way an absent one is, and lands in the same
+        place: disabled, with push-to-talk still working.
+        """
+        thresholds = _numbers(
+            document, ("minimum_speech_ms", "minimum_energy", "protected_opening_ms")
+        )
+        if thresholds is None:
+            return cls.disabled()
+        speech, energy, opening = thresholds
         return cls(
             version=str(document.get("version", "")),
             mode=str(document.get("mode", DISABLED)),
-            minimum_speech_ms=int(document.get("minimum_speech_ms", 0)),
-            minimum_energy=float(document.get("minimum_energy", 0.0)),
-            protected_opening_ms=int(document.get("protected_opening_ms", 0)),
+            minimum_speech_ms=int(speech),
+            minimum_energy=energy,
+            protected_opening_ms=int(opening),
             from_accommodation=bool(document.get("from_accommodation", False)),
         )
 
     @classmethod
-    def from_context(cls, context: dict) -> BargeInPolicy:
+    def from_context(cls, context: dict[str, object]) -> BargeInPolicy:
         """Read the policy out of the controller's projection.
 
         A projection carrying none leaves interruption switched off rather than
@@ -77,14 +120,7 @@ class BargeInPolicy:
         """
         carried = context.get("barge_in")
         if not isinstance(carried, dict) or not carried.get("version"):
-            return cls(
-                version="",
-                mode=DISABLED,
-                minimum_speech_ms=0,
-                minimum_energy=0.0,
-                protected_opening_ms=0,
-                from_accommodation=False,
-            )
+            return cls.disabled()
         return cls.from_wire(carried)
 
     def with_mode(self, mode: str, from_accommodation: bool = False) -> BargeInPolicy:
@@ -293,7 +329,7 @@ def _rms(frame: bytes, samples: int) -> float:
     total = 0.0
     for value in values:
         total += float(value) * float(value)
-    return (total / samples) ** 0.5 / 32_768.0
+    return float((total / samples) ** 0.5 / 32_768.0)
 
 
 class AudioChunk(Protocol):

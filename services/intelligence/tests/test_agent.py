@@ -110,6 +110,15 @@ class FakeTimeline:
         self.proposals.append(proposal)
         return self._outcome
 
+    async def context(self) -> dict[str, object]:
+        """Serve the same projection every time.
+
+        A session whose state never moves, which is what the single-turn
+        tests below are about: they assert what authorization does, and the
+        staleness they would otherwise trip over is FakeController's subject.
+        """
+        return dict(LIVE_CONTEXT)
+
     async def report_speech(
         self, directive_id: str, event: str, heard_text: str = ""
     ) -> dict[str, object]:
@@ -280,6 +289,205 @@ def _controlled(outcome: dict[str, object], answers: list[str]) -> tuple[FakeTTS
     )
     asyncio.run(conversation.run())
     return tts, timeline
+
+
+class FakeController(FakeTimeline):
+    """A platform that folds what it is told and refuses stale proposals.
+
+    The fake that matters, and the one whose absence hid a defect that would
+    have silenced every controlled interview after its opening question.
+
+    A timeline answering one canned outcome cannot distinguish an agent
+    tracking the session's state from an agent frozen at room-join, because
+    for exactly one turn the two are identical, and one turn is all the
+    scripted tests ever ran. This one advances a cursor as Go's fold does and
+    refuses on the same comparison `checkIdentity` makes, so a proposal
+    computed against a state the session has left is refused here for the
+    reason it would be refused in production.
+    """
+
+    def __init__(self, cursor: int = 4) -> None:
+        """Start at a cursor, as a session mid-interview would be."""
+        super().__init__(ACCEPTED)
+        self.cursor = cursor
+        self.refused_stale = 0
+
+    def _digest(self) -> str:
+        # Any function of the cursor will do. The point is that it moves when
+        # the state moves, so an agent replaying a remembered digest is caught
+        # by the digest check even if it somehow guessed the cursor.
+        return f"sha256:state-{self.cursor}"
+
+    async def post(self, events: list[dict[str, object]]) -> None:
+        """Fold the batch, advancing the cursor per event as the server does."""
+        await super().post(events)
+        self.cursor += len(events)
+
+    async def context(self) -> dict[str, object]:
+        """Serve the projection as it stands now."""
+        return {
+            **LIVE_CONTEXT,
+            "based_on_cursor": self.cursor,
+            "expected_state_digest": self._digest(),
+        }
+
+    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        """Judge the proposal against the state as it now stands."""
+        self.proposals.append(proposal)
+        if (
+            proposal["based_on_cursor"] != self.cursor
+            or proposal["expected_state_digest"] != self._digest()
+        ):
+            self.refused_stale += 1
+            return {"result": "refused_stale_recompute", "reason_code": "STALE_CURSOR"}
+        # Accepting a directive is itself a folded event.
+        self.cursor += 1
+        return ACCEPTED
+
+
+class FakeRacingController(FakeController):
+    """A platform something else writes to, once, while a proposal is in flight.
+
+    The narrow case refreshing cannot close: the agent reads a state that is
+    true, and it stops being true before the proposal arrives.
+    """
+
+    def __init__(self) -> None:
+        """Fold one foreign event during the first proposal, then behave."""
+        super().__init__()
+        self.raced = False
+
+    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        """Let a pause land between the agent's read and its proposal."""
+        if not self.raced:
+            self.raced = True
+            self.cursor += 1
+        return await super().propose(proposal)
+
+
+def _controlled_multi_turn(answers: list[str]) -> tuple[FakeTTS, FakeController]:
+    """Run a controlled interview long enough for the state to move under it."""
+    clock = FakeClock()
+    tts = FakeTTS(clock)
+    timeline = FakeController()
+    conversation = Conversation(
+        interviewer=ScriptedInterviewer(
+            "Welcome. Tell me about yourself.",
+            ["What did you build last year?", "What would you change?"],
+        ),
+        stt=FakeSTT(clock, answers),
+        tts=tts,
+        timeline=timeline,
+        clock=clock,
+        context=asyncio.run(timeline.context()),
+    )
+    asyncio.run(conversation.run())
+    return tts, timeline
+
+
+class TestAControlledInterviewKeepsSpeakingPastItsOpening:
+    """The state moves under a live conversation, and the agent moves with it.
+
+    Every proposal is bound to the cursor and digest it was computed from, so
+    an agent that remembers the projection it joined with is correct exactly
+    once. Speaking the opening advances the fold; from then on every proposal
+    it makes describes a state the session has left, is refused stale, and
+    reaches the candidate as silence. The interview would ask one question and
+    then sit there.
+    """
+
+    def test_every_question_is_spoken_and_none_is_refused_as_stale(self) -> None:
+        """Three questions asked means three questions reached the candidate."""
+        tts, timeline = _controlled_multi_turn(["I build things.", "Not much."])
+
+        assert timeline.refused_stale == 0, (
+            f"{timeline.refused_stale} proposals were computed against a state "
+            "the session had already left"
+        )
+        assert len(tts.spoken) == 3, f"the interview went quiet after {len(tts.spoken)}"
+
+    def test_each_proposal_carries_the_cursor_the_session_is_actually_at(self) -> None:
+        """The binding is only worth having if it tracks something."""
+        _, timeline = _controlled_multi_turn(["I build things.", "Not much."])
+
+        cursors = [proposal["based_on_cursor"] for proposal in timeline.proposals]
+        assert cursors == sorted(set(cursors)), (
+            f"the agent reused or went back on a cursor: {cursors}"
+        )
+
+    def test_a_stale_refusal_is_answered_by_reading_the_state_again(self) -> None:
+        """What `refused_stale_recompute` exists to ask for.
+
+        Refreshing before proposing removes the systematic staleness but not
+        the race: a pause, a reconnect or another worker can fold something
+        between the read and the proposal landing. Go separates recomputable
+        refusals from terminal ones so that this case is recovered rather
+        than dropped, and an agent that logged it and moved on would turn
+        every such race into a question the candidate never hears.
+        """
+        clock = FakeClock()
+        tts = FakeTTS(clock)
+        timeline = FakeRacingController()
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("Welcome.", []),
+            stt=FakeSTT(clock, []),
+            tts=tts,
+            timeline=timeline,
+            clock=clock,
+            context=asyncio.run(timeline.context()),
+        )
+        asyncio.run(conversation.run())
+
+        assert timeline.refused_stale == 1, "the race did not happen"
+        assert len(timeline.proposals) == 2, "the agent did not recompute"
+        assert tts.spoken, "a recoverable refusal was dropped and nothing was said"
+
+    def test_the_client_the_worker_actually_builds_can_serve_the_refresh(self) -> None:
+        """The fake having the method proves nothing about production.
+
+        `_refresh_context` asks the timeline whether it can re-read, and a
+        client without the method answers no and refreshes nothing. Every
+        test above would still pass while the deployed agent went silent
+        after its opening question, which is the shape of defect this whole
+        class exists to catch. Assert against the class the worker wires.
+        """
+        from prepeet_ai.agent.timeline import PlatformTimeline
+
+        for method in ("post", "propose", "report_speech", "context", "end"):
+            assert callable(getattr(PlatformTimeline, method, None)), (
+                f"the production timeline cannot {method}, so the agent will "
+                "silently run without it"
+            )
+
+    def test_a_projection_that_cannot_be_read_leaves_the_session_controlled(self) -> None:
+        """The dangerous half of refreshing.
+
+        `_controlled` is "there is a context". If a failed read overwrote the
+        projection with its empty answer, the session would quietly stop
+        being controlled and the next thing the candidate heard would be a
+        model's words that nothing had authorized. A stale projection costs a
+        refused proposal; an absent one costs the guarantee.
+        """
+        clock = FakeClock()
+        tts = FakeTTS(clock)
+        timeline = FakeController()
+
+        async def unreadable() -> dict[str, object]:
+            return {}
+
+        timeline.context = unreadable  # type: ignore[method-assign]
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("Welcome.", ["And then?"]),
+            stt=FakeSTT(clock, ["I build things."]),
+            tts=tts,
+            timeline=timeline,
+            clock=clock,
+            context=LIVE_CONTEXT,
+        )
+        asyncio.run(conversation.run())
+
+        assert timeline.proposals, "the session stopped proposing altogether"
+        assert tts.spoken == [], f"unauthorized words reached the candidate: {tts.spoken}"
 
 
 class TestNothingIsSpokenWithoutAnAcceptedDirective:

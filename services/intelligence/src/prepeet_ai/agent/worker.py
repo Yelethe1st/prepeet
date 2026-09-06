@@ -12,7 +12,22 @@ from __future__ import annotations
 
 import logging
 import os
+from dataclasses import dataclass
 from typing import Any
+
+
+@dataclass(frozen=True)
+class _TimedChunk:
+    """One synthesized frame and the play time measured from the frame itself.
+
+    Satisfies the AudioChunk protocol the interruption arithmetic reads, so
+    the agent owns the shape it depends on rather than borrowing a field on a
+    provider's object.
+    """
+
+    frame: Any
+    duration_ms: int
+
 
 logger = logging.getLogger(__name__)
 
@@ -260,12 +275,20 @@ def _live_providers(  # pragma: no cover
             # audio the candidate hears, so it is what "how much did they hear"
             # has to be counted in: a stall between frames is not speech
             # somebody listened to.
-            chunk.duration_ms = int(frame.samples_per_channel * 1_000 / max(frame.sample_rate, 1))
-            yield chunk
+            #
+            # Carried on our own chunk rather than written onto the vendor's.
+            # Mutating a provider's object makes the agent's own contract
+            # depend on that object staying open to it, and the attribute the
+            # interruption arithmetic reads would then disappear in a plugin
+            # upgrade rather than at a type check.
+            yield _TimedChunk(
+                frame=frame,
+                duration_ms=int(frame.samples_per_channel * 1_000 / max(frame.sample_rate, 1)),
+            )
 
     speaker = InterviewerSpeech(synthesize=synthesize, play=Output(), policy=barge_in)
 
-    @room.on("track_unmuted")
+    @room.on("track_unmuted")  # type: ignore[untyped-decorator]
     def _on_unmuted(publication: Any, participant: Any) -> None:
         """An unmute during a question is the deliberate press.
 

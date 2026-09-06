@@ -86,6 +86,24 @@ export const CAPABILITIES = [
   // Reading invitations for a campaign the recruiter is assigned to.
   "invitation.read",
 
+  // Drafting an interview plan. Unpublished drafts change nothing, and
+  // the library refuses a draft that would treat two roles unequally
+  // before it is written at all.
+  "plan.draft",
+
+  // Publishing a plan changes what every future candidate on it is
+  // asked, which is a larger change than the rubric they are judged by:
+  // a rubric reads answers, a plan decides whether an answer is ever
+  // given. Recent authentication, for the same reason rubric publication
+  // needs it.
+  "plan.publish",
+
+  // Reading the tenant's interview plans and the platform's templates.
+  // Every membership role holds it, because "what will this campaign
+  // ask" is a question a viewer whose whole role is oversight has to be
+  // able to answer without being able to change the answer.
+  "plan.read",
+
   // Aggregate platform analytics. Platform authority, which is separate
   // from tenant authority rather than a superset of it.
   "platform.analytics_read",
@@ -212,6 +230,9 @@ export const BUNDLES = {
     "rubric.read",
     "rubric.draft",
     "rubric.publish",
+    "plan.read",
+    "plan.draft",
+    "plan.publish",
     "tenant.member_manage",
     "tenant.settings_read",
     "tenant.settings_manage",
@@ -242,6 +263,7 @@ export const BUNDLES = {
     "appeal.manage",
     "tenant.member_read",
     "rubric.read",
+    "plan.read",
   ],
   owner: [
     "campaign.read",
@@ -256,6 +278,9 @@ export const BUNDLES = {
     "rubric.read",
     "rubric.draft",
     "rubric.publish",
+    "plan.read",
+    "plan.draft",
+    "plan.publish",
     "tenant.member_manage",
     "tenant.settings_read",
     "tenant.settings_manage",
@@ -274,6 +299,7 @@ export const BUNDLES = {
     "appeal.raise",
     "tenant.member_read",
     "rubric.read",
+    "plan.read",
   ],
   viewer: [
     "tenant.settings_read",
@@ -282,6 +308,7 @@ export const BUNDLES = {
     "evaluation.read_screen",
     "tenant.member_read",
     "rubric.read",
+    "plan.read",
   ],
 } as const satisfies Record<Role, readonly Capability[]>;
 
@@ -320,6 +347,9 @@ export const CAPABILITY_REASONS = {
   "evaluation.review": "Recording a human review of an evaluation. Step-up, because it changes how a candidate is assessed.",
   "invitation.manage": "Issuing or revoking an invitation affects a candidate's access, so it is scoped to the campaign rather than to the tenant.",
   "invitation.read": "Reading invitations for a campaign the recruiter is assigned to.",
+  "plan.draft": "Drafting an interview plan. Unpublished drafts change nothing, and the library refuses a draft that would treat two roles unequally before it is written at all.",
+  "plan.publish": "Publishing a plan changes what every future candidate on it is asked, which is a larger change than the rubric they are judged by: a rubric reads answers, a plan decides whether an answer is ever given. Recent authentication, for the same reason rubric publication needs it.",
+  "plan.read": "Reading the tenant's interview plans and the platform's templates. Every membership role holds it, because \"what will this campaign ask\" is a question a viewer whose whole role is oversight has to be able to answer without being able to change the answer.",
   "platform.analytics_read": "Aggregate platform analytics. Platform authority, which is separate from tenant authority rather than a superset of it.",
   "platform.audit_read": "Reading the audit trail, which is itself an auditable act.",
   "platform.operations_execute": "Running an operational action. Privileged: it needs an active elevation carrying a reason and a ticket.",

@@ -1451,6 +1451,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenant/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The workspace's interview plans, and the platform's templates
+         * @description A plan decides what a candidate is asked: which competencies get an
+         *     opportunity, how many questions a stage may spend, how long the
+         *     interview runs, and what the interviewer says when the provider does
+         *     not answer.
+         *
+         *     Both the workspace's own plans and the platform's templates are
+         *     returned, because the templates are what a new workspace starts from
+         *     and hiding them would leave the library empty for exactly the people
+         *     who most need something to copy. Which is which is marked rather than
+         *     implied, and a template is nobody's to change.
+         *
+         *     Read by every membership role. "What will this campaign ask" is a
+         *     question somebody whose whole role is oversight has to be able to
+         *     answer without being able to change the answer.
+         */
+        get: operations["listWorkspacePlans"];
+        put?: never;
+        /**
+         * Draft a new version of an interview plan
+         * @description There is no edit. A change to a published plan is a fresh draft of the
+         *     same reference at a new version, which is what keeps "what was this
+         *     candidate asked" answerable after the plan has moved on.
+         *
+         *     The body is reviewed before anything is written, and a plan that would
+         *     treat candidates unequally is refused here rather than at publication.
+         *     The registry removes nothing past a draft, so refusing later would
+         *     leave a permanent row describing an interview nobody should run.
+         *
+         *     A refusal carries the findings that caused it. An author told only
+         *     that their plan was refused would have to guess, and the thing they
+         *     would guess wrong about is which of several roles they shortchanged.
+         */
+        post: operations["draftWorkspacePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/plans/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What sitting this plan would be like, without writing anything
+         * @description The authoring screen's own call. An author changing a number wants the
+         *     consequence before committing to it, and a draft written for every
+         *     keystroke would fill the version history with versions nobody meant to
+         *     keep.
+         *
+         *     A plan that would be refused is reported rather than refused here:
+         *     typing towards a valid plan passes through invalid states, and a
+         *     preview that errored on each of them would be a preview nobody could
+         *     use. `blocked` says what drafting would do.
+         */
+        post: operations["reviewWorkspacePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/plans/{planId}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a plan along its lifecycle
+         * @description Submit, approve, publish or retire. One endpoint because they are one
+         *     lifecycle and a caller that had four would have to know the order;
+         *     the server knows it and refuses a step out of turn.
+         *
+         *     Approval reviews the stored body again rather than trusting the
+         *     review taken at drafting. The catalogue moves: a plan that reached
+         *     every competency of every role last week may not reach them against a
+         *     role somebody has since added one to, and approving on a stale review
+         *     would publish that.
+         *
+         *     Publishing moves only the pointer. Nothing already running changes,
+         *     because a session pins a digest.
+         */
+        post: operations["advanceWorkspacePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenant/settings": {
         parameters: {
             query?: never;
@@ -2872,6 +2979,115 @@ export interface components {
              *     the interview. Never characterises the candidate.
              */
             explanation: string;
+        };
+        PlanLibrary: {
+            plans: components["schemas"]["PlanVersion"][];
+        };
+        /**
+         * @description One version of one interview plan. Immutable once published: a change
+         *     is a new version, never an edit.
+         */
+        PlanVersion: {
+            /** Format: uuid */
+            plan_id: string;
+            /** @description What a campaign names. Shared by every version of one plan. */
+            reference: string;
+            version: string;
+            /**
+             * @description What a session pins. Publishing a later version leaves an already
+             *     pinned digest resolving to byte-identical content forever.
+             */
+            digest: string;
+            /** @enum {string} */
+            status: "draft" | "validating" | "approved" | "published" | "deprecated";
+            /**
+             * @description A platform plan, readable from every workspace and nobody's to
+             *     change. What a new workspace copies from.
+             */
+            template: boolean;
+            /** @description The plan document itself, at the schema its version declares. */
+            body?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            drafted_by: string;
+            /** Format: date-time */
+            drafted_at: string;
+            /** Format: uuid */
+            published_by?: string;
+            /** Format: date-time */
+            published_at?: string;
+            review?: components["schemas"]["PlanReview"];
+        };
+        PlanDraftRequest: {
+            /**
+             * @description The name a campaign will use. Reusing an existing reference is how
+             *     a plan is revised; a new one starts a new plan.
+             */
+            reference: string;
+            version: string;
+            schema_version: string;
+            body: {
+                [key: string]: unknown;
+            };
+        };
+        PlanBodyRequest: {
+            body: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description What sitting this plan would be like, computed against the roles it
+         *     will actually be run for. Fairness is not a property of the document:
+         *     a stage taking three competencies is right for a role holding three
+         *     and leaves a gap in every interview for a role holding four.
+         */
+        PlanReview: {
+            /** @description The rules this plan was judged under. */
+            version: string;
+            /**
+             * @description Whether drafting or approving this body would be refused. A
+             *     preview reports it; the write refuses on it.
+             */
+            blocked: boolean;
+            /**
+             * @description The roles the review was computed against. The same plan reviewed
+             *     against a different catalogue is a different answer, so a review
+             *     that did not say which roles it bound could not be checked later.
+             */
+            roles_bound: string[];
+            /**
+             * @description How many of each role's competencies this plan can reach. Usually
+             *     the number an author is trying to change.
+             */
+            reachable_per_role?: {
+                [key: string]: number;
+            };
+            /**
+             * @description How much of the interview's time the required questions consume. A
+             *     number to watch move rather than a boolean that hides a trend.
+             */
+            budget_fraction?: number;
+            /** @description Worst first. */
+            findings: components["schemas"]["PlanFinding"][];
+        };
+        PlanFinding: {
+            /** @description Stable across rewording of the detail. */
+            code: string;
+            /**
+             * @description A violation is a plan that would harm somebody who sat it, and
+             *     publication refuses. An observation is a choice the author should
+             *     see and may keep: a plan is time-bounded and covering everything
+             *     may not fit, and deciding that for somebody would be deciding how
+             *     their interview goes from a distance.
+             * @enum {string}
+             */
+            severity: "violation" | "observation";
+            /**
+             * @description Written for the person authoring the plan, in terms of the
+             *     interview rather than of the document.
+             */
+            detail: string;
         };
         CampaignRoster: {
             /**
@@ -6186,6 +6402,119 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listWorkspacePlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The library, newest version of each reference first. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanLibrary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    draftWorkspacePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description The draft, with what sitting it would be like. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanVersion"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    reviewWorkspacePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanBodyRequest"];
+            };
+        };
+        responses: {
+            /** @description What this plan would do to the candidates who sit it. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanReview"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    advanceWorkspacePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    step: "submit" | "approve" | "publish" | "retire";
+                };
+            };
+        };
+        responses: {
+            /** @description The plan at its new step. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanVersion"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     getTenantSettings: {

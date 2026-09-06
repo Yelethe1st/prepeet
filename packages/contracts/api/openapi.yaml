@@ -2474,6 +2474,164 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /tenant/plans:
+    get:
+      tags: [tenant]
+      operationId: listWorkspacePlans
+      x-prepeet-capability: plan.read
+      summary: The workspace's interview plans, and the platform's templates
+      description: |
+        A plan decides what a candidate is asked: which competencies get an
+        opportunity, how many questions a stage may spend, how long the
+        interview runs, and what the interviewer says when the provider does
+        not answer.
+
+        Both the workspace's own plans and the platform's templates are
+        returned, because the templates are what a new workspace starts from
+        and hiding them would leave the library empty for exactly the people
+        who most need something to copy. Which is which is marked rather than
+        implied, and a template is nobody's to change.
+
+        Read by every membership role. "What will this campaign ask" is a
+        question somebody whose whole role is oversight has to be able to
+        answer without being able to change the answer.
+      responses:
+        "200":
+          description: The library, newest version of each reference first.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanLibrary"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+    post:
+      tags: [tenant]
+      operationId: draftWorkspacePlan
+      x-prepeet-capability: plan.draft
+      summary: Draft a new version of an interview plan
+      description: |
+        There is no edit. A change to a published plan is a fresh draft of the
+        same reference at a new version, which is what keeps "what was this
+        candidate asked" answerable after the plan has moved on.
+
+        The body is reviewed before anything is written, and a plan that would
+        treat candidates unequally is refused here rather than at publication.
+        The registry removes nothing past a draft, so refusing later would
+        leave a permanent row describing an interview nobody should run.
+
+        A refusal carries the findings that caused it. An author told only
+        that their plan was refused would have to guess, and the thing they
+        would guess wrong about is which of several roles they shortchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanDraftRequest"
+      responses:
+        "201":
+          description: The draft, with what sitting it would be like.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanVersion"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /tenant/plans/review:
+    post:
+      tags: [tenant]
+      operationId: reviewWorkspacePlan
+      x-prepeet-capability: plan.draft
+      summary: What sitting this plan would be like, without writing anything
+      description: |
+        The authoring screen's own call. An author changing a number wants the
+        consequence before committing to it, and a draft written for every
+        keystroke would fill the version history with versions nobody meant to
+        keep.
+
+        A plan that would be refused is reported rather than refused here:
+        typing towards a valid plan passes through invalid states, and a
+        preview that errored on each of them would be a preview nobody could
+        use. `blocked` says what drafting would do.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanBodyRequest"
+      responses:
+        "200":
+          description: What this plan would do to the candidates who sit it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanReview"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /tenant/plans/{planId}/lifecycle:
+    post:
+      tags: [tenant]
+      operationId: advanceWorkspacePlan
+      x-prepeet-capability: plan.publish
+      summary: Move a plan along its lifecycle
+      description: |
+        Submit, approve, publish or retire. One endpoint because they are one
+        lifecycle and a caller that had four would have to know the order;
+        the server knows it and refuses a step out of turn.
+
+        Approval reviews the stored body again rather than trusting the
+        review taken at drafting. The catalogue moves: a plan that reached
+        every competency of every role last week may not reach them against a
+        role somebody has since added one to, and approving on a stale review
+        would publish that.
+
+        Publishing moves only the pointer. Nothing already running changes,
+        because a session pins a digest.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [step]
+              properties:
+                step:
+                  type: string
+                  enum: [submit, approve, publish, retire]
+      responses:
+        "200":
+          description: The plan at its new step.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanVersion"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /tenant/settings:
     get:
       tags: [tenant]
@@ -4686,6 +4844,138 @@ components:
           description: |
             Written for the person deciding what to do about it, in terms of
             the interview. Never characterises the candidate.
+
+    PlanLibrary:
+      type: object
+      required: [plans]
+      properties:
+        plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanVersion"
+
+    PlanVersion:
+      type: object
+      description: |
+        One version of one interview plan. Immutable once published: a change
+        is a new version, never an edit.
+      required:
+        [plan_id, reference, version, digest, status, template, drafted_by, drafted_at]
+      properties:
+        plan_id: { type: string, format: uuid }
+        reference:
+          type: string
+          description: What a campaign names. Shared by every version of one plan.
+        version: { type: string }
+        digest:
+          type: string
+          description: |
+            What a session pins. Publishing a later version leaves an already
+            pinned digest resolving to byte-identical content forever.
+        status:
+          type: string
+          enum: [draft, validating, approved, published, deprecated]
+        template:
+          type: boolean
+          description: |
+            A platform plan, readable from every workspace and nobody's to
+            change. What a new workspace copies from.
+        body:
+          type: object
+          additionalProperties: true
+          description: The plan document itself, at the schema its version declares.
+        drafted_by: { type: string, format: uuid }
+        drafted_at: { type: string, format: date-time }
+        published_by: { type: string, format: uuid }
+        published_at: { type: string, format: date-time }
+        review:
+          $ref: "#/components/schemas/PlanReview"
+
+    PlanDraftRequest:
+      type: object
+      required: [reference, version, schema_version, body]
+      properties:
+        reference:
+          type: string
+          description: |
+            The name a campaign will use. Reusing an existing reference is how
+            a plan is revised; a new one starts a new plan.
+        version: { type: string }
+        schema_version: { type: string }
+        body:
+          type: object
+          additionalProperties: true
+
+    PlanBodyRequest:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: object
+          additionalProperties: true
+
+    PlanReview:
+      type: object
+      description: |
+        What sitting this plan would be like, computed against the roles it
+        will actually be run for. Fairness is not a property of the document:
+        a stage taking three competencies is right for a role holding three
+        and leaves a gap in every interview for a role holding four.
+      required: [version, blocked, roles_bound, findings]
+      properties:
+        version:
+          type: string
+          description: The rules this plan was judged under.
+        blocked:
+          type: boolean
+          description: |
+            Whether drafting or approving this body would be refused. A
+            preview reports it; the write refuses on it.
+        roles_bound:
+          type: array
+          description: |
+            The roles the review was computed against. The same plan reviewed
+            against a different catalogue is a different answer, so a review
+            that did not say which roles it bound could not be checked later.
+          items: { type: string }
+        reachable_per_role:
+          type: object
+          additionalProperties: { type: integer }
+          description: |
+            How many of each role's competencies this plan can reach. Usually
+            the number an author is trying to change.
+        budget_fraction:
+          type: number
+          description: |
+            How much of the interview's time the required questions consume. A
+            number to watch move rather than a boolean that hides a trend.
+        findings:
+          type: array
+          description: Worst first.
+          items:
+            $ref: "#/components/schemas/PlanFinding"
+
+    PlanFinding:
+      type: object
+      required: [code, severity, detail]
+      properties:
+        code:
+          type: string
+          description: Stable across rewording of the detail.
+        severity:
+          type: string
+          enum: [violation, observation]
+          description: |
+            A violation is a plan that would harm somebody who sat it, and
+            publication refuses. An observation is a choice the author should
+            see and may keep: a plan is time-bounded and covering everything
+            may not fit, and deciding that for somebody would be deciding how
+            their interview goes from a distance.
+        detail:
+          type: string
+          description: |
+            Written for the person authoring the plan, in terms of the
+            interview rather than of the document.
 
     CampaignRoster:
       type: object

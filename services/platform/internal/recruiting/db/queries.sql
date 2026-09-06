@@ -30,6 +30,23 @@ FROM recruiting.campaign_pin
 WHERE campaign_id = $1
 ORDER BY artifact_type;
 
+-- name: CampaignsPinning :many
+-- Which campaigns are still relying on one artifact reference.
+--
+-- The reverse of PinsForCampaign, and the read that stands between an
+-- administrator and retiring a plan a running campaign needs. Open campaigns
+-- only: a closed one has already produced whatever it was going to, and a
+-- draft has pinned nothing that anybody is sitting.
+--
+-- Names rather than identifiers, because it goes into a refusal and a refusal
+-- an administrator can act on has to say what to go and look at.
+SELECT DISTINCT c.name
+FROM recruiting.campaign_pin p
+JOIN recruiting.campaign c ON c.id = p.campaign_id
+WHERE p.reference = sqlc.arg(reference)::text
+  AND c.status = 'open'
+ORDER BY c.name;
+
 -- name: OpenCampaign :one
 -- Opening is a guarded transition, not a field update. The WHERE clause carries
 -- the guard so that two concurrent opens cannot both succeed: the second finds

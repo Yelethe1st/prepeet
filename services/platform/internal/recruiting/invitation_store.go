@@ -461,3 +461,30 @@ func outcomeFrom(valid bool, value string) InvitationOutcome {
 	}
 	return InvitationOutcome(value)
 }
+
+// CampaignsPinning names the open campaigns still relying on one artifact.
+//
+// The read that stands between an administrator and retiring a plan a running
+// campaign needs. Open campaigns only: a closed one has already produced
+// whatever it was going to, and a draft has pinned nothing anybody is sitting.
+//
+// Tenant-scoped like every other read here, so one workspace's refusal never
+// names another's campaigns.
+func (s *Store) CampaignsPinning(ctx context.Context, tenantID, reference string) ([]string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("recruiting: beginning the pin read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scope(ctx, tx, tenantID); err != nil {
+		return nil, err
+	}
+	names, err := db.New(tx).CampaignsPinning(ctx, reference)
+	if err != nil {
+		return nil, fmt.Errorf("recruiting: reading campaigns pinning %s: %w", reference, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("recruiting: committing the pin read: %w", err)
+	}
+	return names, nil
+}

@@ -194,6 +194,30 @@ capabilities:
     reason: >-
       Reading the tenant's rubric library.
 
+  - name: plan.draft
+    tenant: true
+    reason: >-
+      Drafting an interview plan. Unpublished drafts change nothing, and the
+      library refuses a draft that would treat two roles unequally before it
+      is written at all.
+
+  - name: plan.publish
+    tenant: true
+    step_up: true
+    reason: >-
+      Publishing a plan changes what every future candidate on it is asked,
+      which is a larger change than the rubric they are judged by: a rubric
+      reads answers, a plan decides whether an answer is ever given. Recent
+      authentication, for the same reason rubric publication needs it.
+
+  - name: plan.read
+    tenant: true
+    reason: >-
+      Reading the tenant's interview plans and the platform's templates. Every
+      membership role holds it, because "what will this campaign ask" is a
+      question a viewer whose whole role is oversight has to be able to
+      answer without being able to change the answer.
+
   - name: tenant.billing_read
     tenant: true
     reason: >-
@@ -376,6 +400,7 @@ roles:
       - appeal.raise
       - tenant.member_read
       - rubric.read
+      - plan.read
 
   - name: hiring_manager
     membership: true
@@ -395,6 +420,7 @@ roles:
       - appeal.manage
       - tenant.member_read
       - rubric.read
+      - plan.read
 
   - name: viewer
     membership: true
@@ -409,6 +435,7 @@ roles:
       - evaluation.read_screen
       - tenant.member_read
       - rubric.read
+      - plan.read
 
   - name: admin
     membership: true
@@ -431,6 +458,9 @@ roles:
       - rubric.read
       - rubric.draft
       - rubric.publish
+      - plan.read
+      - plan.draft
+      - plan.publish
       - tenant.member_manage
       - tenant.settings_read
       - tenant.settings_manage
@@ -457,6 +487,9 @@ roles:
       - rubric.read
       - rubric.draft
       - rubric.publish
+      - plan.read
+      - plan.draft
+      - plan.publish
       - tenant.member_manage
       - tenant.settings_read
       - tenant.settings_manage

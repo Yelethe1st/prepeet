@@ -196,6 +196,15 @@ func main() {
 		ReInvitations:           invitations,
 		Roster: newRosterAdapter(recruiting.NewStore(pool),
 			interview.NewStore(pool), evaluation.NewStore(pool)),
+		// The workspace's interview plan library. Three things meet here and
+		// only here: the registry that versions artifacts, the library that
+		// decides what a workspace may do with one, and the reviewer that
+		// knows what sitting a plan would be like.
+		Plans: newPlanLibraryAdapter(tenantadmin.NewPlanLibrary(
+			newArtifactRegistry(content.NewStore(pool)),
+			newPlanReviewer(catalog.NewService(registrySource{registry: content.NewStore(pool)})),
+			newPlanUsage(recruiting.NewStore(pool)),
+		)),
 		Equivalence: newEquivalenceAdapter(interviewAdapter{
 			catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
 			sessions:  interview.NewStore(pool),

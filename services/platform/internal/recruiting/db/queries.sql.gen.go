@@ -409,6 +409,44 @@ func (q *Queries) CampaignsForRecruiter(ctx context.Context, userID string) ([]R
 	return items, nil
 }
 
+const campaignsPinning = `-- name: CampaignsPinning :many
+SELECT DISTINCT c.name
+FROM recruiting.campaign_pin p
+JOIN recruiting.campaign c ON c.id = p.campaign_id
+WHERE p.reference = $1::text
+  AND c.status = 'open'
+ORDER BY c.name
+`
+
+// Which campaigns are still relying on one artifact reference.
+//
+// The reverse of PinsForCampaign, and the read that stands between an
+// administrator and retiring a plan a running campaign needs. Open campaigns
+// only: a closed one has already produced whatever it was going to, and a
+// draft has pinned nothing that anybody is sitting.
+//
+// Names rather than identifiers, because it goes into a refusal and a refusal
+// an administrator can act on has to say what to go and look at.
+func (q *Queries) CampaignsPinning(ctx context.Context, reference string) ([]string, error) {
+	rows, err := q.db.Query(ctx, campaignsPinning, reference)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const campaignsUsingArtifact = `-- name: CampaignsUsingArtifact :many
 SELECT c.name
 FROM recruiting.campaign c

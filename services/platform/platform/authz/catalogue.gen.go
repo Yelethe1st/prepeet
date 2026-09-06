@@ -84,6 +84,24 @@ const (
 	// Reading invitations for a campaign the recruiter is assigned to.
 	InvitationRead Capability = "invitation.read"
 
+	// Drafting an interview plan. Unpublished drafts change nothing, and
+	// the library refuses a draft that would treat two roles unequally
+	// before it is written at all.
+	PlanDraft Capability = "plan.draft"
+
+	// Publishing a plan changes what every future candidate on it is
+	// asked, which is a larger change than the rubric they are judged by:
+	// a rubric reads answers, a plan decides whether an answer is ever
+	// given. Recent authentication, for the same reason rubric publication
+	// needs it.
+	PlanPublish Capability = "plan.publish"
+
+	// Reading the tenant's interview plans and the platform's templates.
+	// Every membership role holds it, because "what will this campaign
+	// ask" is a question a viewer whose whole role is oversight has to be
+	// able to answer without being able to change the answer.
+	PlanRead Capability = "plan.read"
+
 	// Aggregate platform analytics. Platform authority, which is separate
 	// from tenant authority rather than a superset of it.
 	PlatformAnalyticsRead Capability = "platform.analytics_read"
@@ -186,6 +204,9 @@ var catalogue = map[Capability]Requirement{
 	EvaluationReview:              {Tenant: true, Scope: ScopeCampaign},
 	InvitationManage:              {Tenant: true},
 	InvitationRead:                {Tenant: true},
+	PlanDraft:                     {Tenant: true},
+	PlanPublish:                   {Tenant: true, StepUp: true},
+	PlanRead:                      {Tenant: true},
 	PlatformAnalyticsRead:         {Platform: true},
 	PlatformAuditRead:             {Platform: true, Privileged: true},
 	PlatformOperationsExecute:     {Platform: true, Privileged: true},
@@ -262,6 +283,9 @@ var bundles = map[Role][]Capability{
 		EvaluationReview,
 		InvitationManage,
 		InvitationRead,
+		PlanDraft,
+		PlanPublish,
+		PlanRead,
 		RubricDraft,
 		RubricPublish,
 		RubricRead,
@@ -293,6 +317,7 @@ var bundles = map[Role][]Capability{
 		EvaluationReview,
 		InvitationManage,
 		InvitationRead,
+		PlanRead,
 		RubricRead,
 		TenantMemberRead,
 		TenantSettingsRead,
@@ -306,6 +331,9 @@ var bundles = map[Role][]Capability{
 		EvaluationReview,
 		InvitationManage,
 		InvitationRead,
+		PlanDraft,
+		PlanPublish,
+		PlanRead,
 		RubricDraft,
 		RubricPublish,
 		RubricRead,
@@ -325,6 +353,7 @@ var bundles = map[Role][]Capability{
 		EvaluationReview,
 		InvitationManage,
 		InvitationRead,
+		PlanRead,
 		RubricRead,
 		TenantMemberRead,
 		TenantSettingsRead,
@@ -333,6 +362,7 @@ var bundles = map[Role][]Capability{
 		CampaignRead,
 		EvaluationReadScreen,
 		InvitationRead,
+		PlanRead,
 		RubricRead,
 		TenantMemberRead,
 		TenantSettingsRead,

@@ -64,6 +64,10 @@ type ServerConfig struct {
 	// interviews, their pinned plans and the content registry, and only cmd
 	// may see all three.
 	Equivalence EquivalenceReads
+	// Plans is the workspace's interview plan library, composed in cmd
+	// because the library, the registry and the context that judges plan
+	// bodies meet there and nowhere else.
+	Plans PlanLibraryReads
 	// Reviews serves REV-02's evidence-first review, composed in cmd from
 	// interview, evaluation and recruiting.
 	Reviews ScreeningReviews
@@ -205,6 +209,10 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 		campaigns:      cfg.Recruiting,
 		roster:         cfg.Roster,
 	}
+	handlers.planHandlers = planHandlers{
+		authentication: &handlers.authentication,
+		plans:          cfg.Plans,
+	}
 	handlers.equivalenceHandlers = equivalenceHandlers{
 		authentication: &handlers.authentication,
 		campaigns:      cfg.Recruiting,
@@ -335,6 +343,7 @@ type server struct {
 	campaignHandlers
 	invitationHandlers
 	rosterHandlers
+	planHandlers
 	equivalenceHandlers
 	reviewHandlers
 	decisionHandlers

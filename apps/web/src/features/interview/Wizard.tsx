@@ -22,6 +22,7 @@ import {
   personasFor,
   shapesFor,
   stepFor,
+  MAX_JOB_DESCRIPTION,
   stepProblem,
   trimSelection,
   type Catalogue,
@@ -198,6 +199,13 @@ export function Wizard({
       shape: selection.shape ?? "",
       minutes: selection.minutes ?? 0,
       persona: selection.persona ?? "",
+      // Omitted rather than sent empty. An absent description and a blank one
+      // are the same thing to a person and different things in a stored
+      // config, and the second would record that this interview had been
+      // grounded in nothing.
+      ...(selection.jobDescription?.trim()
+        ? { job_description: selection.jobDescription.trim() }
+        : {}),
       recording: {
         preference: recording,
         consent_version: consentDocument.version,
@@ -237,6 +245,9 @@ export function Wizard({
           <LengthStep catalogue={data} selection={selection} choose={choose} />
         ) : null}
         {step === 5 ? (
+          <JobStep selection={selection} choose={choose} />
+        ) : null}
+        {step === 6 ? (
           <ReviewStep
             catalogue={data}
             selection={selection}
@@ -583,5 +594,57 @@ function ReviewStep({
         </div>
       </fieldset>
     </div>
+  );
+}
+
+
+/**
+ * The job this rehearsal is preparing for.
+ *
+ * Optional, and the copy says so first: most people will skip it, and a step
+ * that reads as required would turn a two-minute rehearsal into a form for
+ * exactly the people most likely to be short of time.
+ *
+ * What it does is deliberately narrow and stated plainly. It changes the order
+ * the interview reaches for things and never what it covers, so nobody has to
+ * wonder whether pasting an advert quietly narrowed their practice. Saying
+ * that here is cheaper than the support conversation where somebody asks why
+ * they were not asked about something.
+ */
+function JobStep({
+  selection,
+  choose,
+}: {
+  selection: Selection;
+  choose: (patch: Partial<Selection>) => void;
+}) {
+  const description = selection.jobDescription ?? "";
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-base font-semibold">
+        The job you are preparing for
+      </legend>
+      <p className="text-sm text-fg-2">
+        Optional. Paste the advert or description and the interviewer will ask
+        about what that job emphasises first. It does not change which
+        competencies are covered, so nothing is left out if you skip this or if
+        the description does not match.
+      </p>
+      <label className="block space-y-1">
+        <span className="text-sm text-fg-2">Job description</span>
+        <textarea
+          className="w-full rounded-md border border-border-strong bg-surface p-3 text-sm"
+          rows={8}
+          value={description}
+          maxLength={MAX_JOB_DESCRIPTION}
+          placeholder="Paste the advert here, or leave this empty."
+          onChange={(event) => choose({ jobDescription: event.target.value })}
+        />
+      </label>
+      <p className="text-2xs text-fg-3">
+        Kept with this session so the interview stays explicable later. It is
+        never shown to anybody else.
+      </p>
+    </fieldset>
   );
 }

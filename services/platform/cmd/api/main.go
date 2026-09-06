@@ -223,6 +223,10 @@ func main() {
 			// accommodation, so a reconnection resolves the same pacing the
 			// interview started with.
 			accommodations: recruiting.NewStore(pool),
+			// A practice interview is grounded in the person's own documents.
+			// The same reader the profile uses, so a fact they corrected is
+			// the fact the interviewer asks about.
+			candidates: candidate.NewDocuments(candidateStore, uploads, outbox.New(pool)),
 		},
 		Environment: cfg.Environment,
 		AgentToken:  cfg.AgentToken,

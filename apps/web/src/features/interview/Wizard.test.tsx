@@ -221,6 +221,9 @@ describe("review and creation", () => {
     await user.click(screen.getByRole("button", { name: /continue/i }));
     await user.click(await screen.findByRole("radio", { name: /40 minutes/i }));
     await user.click(screen.getByRole("button", { name: /continue/i }));
+    // The job description, skipped: it is optional and most people will.
+    await screen.findByRole("group", { name: /job you are preparing for/i });
+    await user.click(screen.getByRole("button", { name: /continue/i }));
     await screen.findByRole("heading", { name: /review/i });
   }
 
@@ -376,5 +379,57 @@ describe("review and creation", () => {
     expect(
       screen.getByRole("radio", { name: /technical deep-dive/i }),
     ).toBeChecked();
+  });
+});
+
+describe("the job description", () => {
+  /**
+   * The step exists and skipping it is a normal path, not an edge case. Most
+   * people will skip it, and the wizard has to feel the same for them.
+   */
+  it("can be skipped, and the interview is still creatable", async () => {
+    renderWizard({
+      step: 5,
+      selection: {
+        role: "rl_swe",
+        shape: "shape_behavioural",
+        persona: "per_ama",
+        minutes: "25",
+      },
+    });
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByRole("group", { name: /job you are preparing for/i }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    // Review, reached without typing anything.
+    expect(
+      await screen.findByRole("button", { name: /start/i }),
+    ).toBeInTheDocument();
+  });
+
+  /**
+   * The narrowing worry, answered on the screen rather than in a help centre.
+   * Somebody pasting an advert needs to know it will not quietly remove
+   * competencies from their practice, because if it did they would have no
+   * way to find out what they were not asked.
+   */
+  it("says what a description does and does not do", async () => {
+    renderWizard({
+      step: 5,
+      selection: {
+        role: "rl_swe",
+        shape: "shape_behavioural",
+        persona: "per_ama",
+        minutes: "25",
+      },
+    });
+
+    expect(await screen.findByText(/optional/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/does not change which competencies are covered/i),
+    ).toBeInTheDocument();
   });
 });

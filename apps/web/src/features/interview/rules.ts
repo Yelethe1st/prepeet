@@ -30,7 +30,21 @@ export interface Selection {
   shape?: string;
   persona?: string;
   minutes?: number;
+  /**
+   * The advert this rehearsal is preparing for. Optional, and most sessions
+   * will not carry one: practice without a description is the interview the
+   * plan describes, which is what practice has always been.
+   */
+  jobDescription?: string;
 }
+
+/**
+ * The longest description the server accepts.
+ *
+ * Checked here as well so somebody who pasted an entire careers page finds
+ * out before they press start rather than losing the form to a refusal.
+ */
+export const MAX_JOB_DESCRIPTION = 20_000;
 
 /** The steps, in order. The index in this list plus one is the step number. */
 export const STEPS = [
@@ -38,6 +52,7 @@ export const STEPS = [
   "Interview shape",
   "Interviewer",
   "Length",
+  "The job you are preparing for",
   "Review and start",
 ] as const;
 
@@ -128,6 +143,15 @@ export function stepProblem(
         ? null
         : "That interview shape does not run at that length.";
     }
+    case 5: {
+      // Optional. Requiring it would turn a two-minute rehearsal into a
+      // form-filling exercise for exactly the people most likely to be short
+      // of time.
+      const description = selection.jobDescription ?? "";
+      return description.length > MAX_JOB_DESCRIPTION
+        ? "That description is too long. Paste a shorter version, or the part describing what the role needs."
+        : null;
+    }
     default:
       return null;
   }
@@ -176,7 +200,11 @@ export function stepFor(field: string): number {
       return 3;
     case "minutes":
       return 4;
-    default:
+    case "job_description":
       return 5;
+    default:
+      // Review, which is where a refusal naming a field this wizard does not
+      // have belongs: the person can see everything they chose at once.
+      return 6;
   }
 }

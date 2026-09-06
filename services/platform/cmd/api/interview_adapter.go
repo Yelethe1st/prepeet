@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/billing"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/candidate"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
@@ -38,6 +40,11 @@ type interviewAdapter struct {
 	// is where extended thinking time comes from. Read rather than held, so
 	// it survives a reconnection and a restart by construction.
 	accommodations *recruiting.Store
+	// candidates answers what a person's own documents said about them, which
+	// grounds a practice interview in the work they have actually done. Nil
+	// where grounding is not wired, and a nil reader leaves a session
+	// ungrounded rather than failing it.
+	candidates *candidate.Documents
 }
 
 // DeliveryBaseline draws the caller's ranges from their own practice
@@ -831,13 +838,22 @@ func (a interviewAdapter) CreatePractice(ctx context.Context, userID string, sel
 			"The consent text has changed since it was shown. Review the current text and choose again.")
 	}
 
-	config, err := json.Marshal(map[string]any{
+	// The advert rides the session config, which is what composition pins and
+	// what a replay resolves. Stored rather than looked up later because a
+	// person may edit or delete the description afterwards, and a rehearsal
+	// has to stay explicable: a reviewer asking why a question was asked needs
+	// the words the interview was actually prepared against.
+	settings := map[string]any{
 		"discipline": selection.Discipline,
 		"role":       selection.Role,
 		"shape":      selection.Shape,
 		"minutes":    selection.Minutes,
 		"persona":    selection.Persona,
-	})
+	}
+	if selection.JobDescription != "" {
+		settings["job_description"] = selection.JobDescription
+	}
+	config, err := json.Marshal(settings)
 	if err != nil {
 		return api.InterviewSession{}, fmt.Errorf("encoding the selection: %w", err)
 	}
@@ -1314,7 +1330,8 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 
 	pacing, bargeIn := a.interactionPolicy(ctx, session)
 	context := interview.Project(interview.ProjectionInputs{
-		Runtime: runtime, State: state, Mode: session.Mode,
+		Grounding: a.groundingFor(ctx, session),
+		Runtime:   runtime, State: state, Mode: session.Mode,
 		Coverage: coverageFrom(plan, events), Timing: timing,
 		RecentQuestions: questionsAsked(events),
 		Turns:           interview.AssembleTurns(speechSignals(events, pacing), pacing),
@@ -2128,4 +2145,85 @@ func selectionErrors(catalogue catalog.Catalogue, selection api.InterviewSelecti
 		})
 	}
 	return &api.ValidationError{Fields: fields}
+}
+
+// groundingFor assembles what a practice session may be grounded in.
+//
+// Two sources, both already stored with provenance and neither previously
+// read by anything: the advert the person pinned when they created the
+// session, and the facts extraction read out of their own documents.
+//
+// A failure to read either leaves the session ungrounded rather than failing
+// it. A rehearsal that is less informed than it could have been is a worse
+// rehearsal; a rehearsal that would not start because a document store was
+// briefly unavailable is no rehearsal at all.
+func (a interviewAdapter) groundingFor(
+	ctx context.Context, session interview.Session,
+) interview.Grounding {
+	inputs := interview.GroundingInputs{Mode: session.Mode}
+	if session.Mode != "practice" {
+		// Built anyway, so the projection carries the stated reason rather
+		// than a silent absence somebody would read as a failure.
+		return interview.BuildGrounding(inputs)
+	}
+
+	var config struct {
+		JobDescription string `json:"job_description"`
+	}
+	if err := json.Unmarshal(session.Config, &config); err == nil &&
+		strings.TrimSpace(config.JobDescription) != "" {
+		inputs.JobRequirements = jobLines(config.JobDescription)
+	}
+
+	if a.candidates != nil {
+		facts, err := a.candidates.EffectiveFacts(ctx, session.CandidateID)
+		if err == nil {
+			inputs.Facts = groundingFacts(facts)
+		}
+	}
+	return interview.BuildGrounding(inputs)
+}
+
+// jobLines splits an advert into the sentences a model is shown.
+//
+// Lines rather than a wall of text, and the whole description is not sent: the
+// model is told what the job asks for, not given an advert to read. Bounded by
+// BuildGrounding, so a very long description contributes its opening rather
+// than crowding out the conversation.
+func jobLines(description string) []string {
+	var lines []string
+	for _, line := range strings.Split(description, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimLeft(line, "-*• \t"))
+		// Short lines are headings and page furniture, and a heading offered
+		// as something the job asks for reads as a requirement nobody wrote.
+		if len(trimmed) < 12 {
+			continue
+		}
+		lines = append(lines, trimmed)
+	}
+	return lines
+}
+
+// groundingFacts maps the candidate context's facts onto the interview's.
+//
+// The correction travels with the reading it corrects rather than replacing
+// it here, because which one to use is the interview's rule to apply and not
+// this adapter's to decide.
+func groundingFacts(facts []candidate.EffectiveFact) []interview.GroundingFact {
+	grounded := make([]interview.GroundingFact, 0, len(facts))
+	for _, fact := range facts {
+		var value string
+		if err := json.Unmarshal(fact.Value, &value); err != nil {
+			// A structured fact renders as its JSON, which is worse than
+			// nothing to say aloud, so it is skipped rather than read out.
+			continue
+		}
+		grounded = append(grounded, interview.GroundingFact{
+			Kind: fact.Kind, Value: value,
+			// EffectiveFact already resolves the correction, so the value is
+			// the person's own where they gave one.
+			Confidence: 1,
+		})
+	}
+	return grounded
 }

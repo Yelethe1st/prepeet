@@ -401,9 +401,55 @@ def system_prompt(
     )
     return "\n".join(
         line
-        for line in (*lines, *_state_lines(context), *_cognitive_lines(context, segments))
+        for line in (
+            *lines,
+            *_state_lines(context),
+            *_grounding_lines(context),
+            *_cognitive_lines(context, segments),
+        )
         if line
     )
+
+
+def _grounding_lines(context: dict[str, object] | None) -> tuple[str, ...]:
+    """The job being prepared for and the work the person has done.
+
+    Practice only, and Go decides that: a screening projection carries a reason
+    instead of material, and this renders nothing for it. The agent never
+    reinstates what the controller refused.
+
+    The rules are emitted before the material and the material is not emitted
+    without them. A prompt that listed somebody's CV and omitted the
+    prohibition would be inviting the model to check their story against it,
+    and the failure is specific: the model reads a claim, hears an answer that
+    does not obviously match, and asks the candidate to account for the
+    difference. The candidate is then defending a sentence a text extractor
+    wrote about them.
+    """
+    if not isinstance(context, dict):
+        return ()
+    grounding = context.get("grounding")
+    if not isinstance(grounding, dict):
+        return ()
+
+    rules = [str(rule) for rule in grounding.get("rules", []) if str(rule).strip()]
+    about = [str(item) for item in grounding.get("may_ask_about", []) if str(item).strip()]
+    asks = [str(item) for item in grounding.get("job_asks_for", []) if str(item).strip()]
+    if not rules or not (about or asks):
+        # Material with no rules is a bug upstream, and rendering it anyway
+        # would turn that bug into a prompt with no prohibition in it. Rules
+        # with no material say nothing worth the tokens.
+        return ()
+
+    lines = ["About this candidate and the job they are preparing for:"]
+    lines.extend(f"- {rule}" for rule in rules)
+    if asks:
+        lines.append("The job description emphasises:")
+        lines.extend(f"- {item}" for item in asks)
+    if about:
+        lines.append("You may raise any of these by name:")
+        lines.extend(f"- {item}" for item in about)
+    return tuple(lines)
 
 
 def _state_lines(context: dict[str, object] | None) -> tuple[str, ...]:

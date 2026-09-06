@@ -99,14 +99,30 @@ func seedBriefAuthors(t *testing.T) {
 // and a bundle shaped any other way would prove something else.
 func briefSession(t *testing.T, mode string, pins []map[string]string) interview.Session {
 	t.Helper()
+	return briefSessionWith(t, mode, pins, nil)
+}
+
+// briefSessionWith composes a session carrying extra configuration.
+//
+// The config is written at creation and never after: a trigger makes
+// interview.sessions.config immutable, which is what pins a practice
+// interview's job description to the words it was actually prepared against.
+// A test that edited it afterwards would be testing a path production does not
+// have.
+func briefSessionWith(
+	t *testing.T, mode string, pins []map[string]string, extra map[string]any,
+) interview.Session {
+	t.Helper()
 	seedAgentCandidate(t)
 	ctx := context.Background()
 	store := interview.NewStore(usagePool)
 	actor := interview.Actor{ID: agentCandidate, Type: "user"}
 
-	config, err := json.Marshal(map[string]any{
-		"role": "rl_swe", "persona": "per_ama", "minutes": 25,
-	})
+	settings := map[string]any{"role": "rl_swe", "persona": "per_ama", "minutes": 25}
+	for key, value := range extra {
+		settings[key] = value
+	}
+	config, err := json.Marshal(settings)
 	if err != nil {
 		t.Fatalf("encoding the config: %v", err)
 	}

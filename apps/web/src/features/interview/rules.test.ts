@@ -185,8 +185,51 @@ describe("addressing", () => {
     expect(stepFor("minutes")).toBe(4);
   });
 
-  it("has five steps, review last", () => {
-    expect(STEPS).toHaveLength(5);
-    expect(STEPS[4]).toMatch(/review/i);
+  it("ends on review, whatever the steps before it are", () => {
+    // The count is not the property. Review being last is: every step before
+    // it is a choice, and review is where the person sees all of them
+    // together before anything is created.
+    expect(STEPS[STEPS.length - 1]).toMatch(/review/i);
+    expect(STEPS.length).toBeGreaterThan(1);
+  });
+});
+
+describe("the job description step", () => {
+  /**
+   * Optional on purpose. Practice without a description is the interview the
+   * plan describes, and a required field here would turn a two-minute
+   * rehearsal into a form-filling exercise for exactly the people most likely
+   * to be short of time.
+   */
+  it("lets somebody continue without one", () => {
+    expect(stepProblem(catalogue, chosen, 5)).toBeNull();
+  });
+
+  it("accepts a description", () => {
+    expect(
+      stepProblem(
+        catalogue,
+        { ...chosen, jobDescription: "We need someone who has run migrations." },
+        5,
+      ),
+    ).toBeNull();
+  });
+
+  /**
+   * The server enforces the same bound, so saying it here means somebody who
+   * pasted a careers page finds out before they press start.
+   */
+  it("refuses a description longer than the server accepts", () => {
+    expect(
+      stepProblem(catalogue, { ...chosen, jobDescription: "x".repeat(20_001) }, 5),
+    ).toMatch(/too long/i);
+  });
+
+  it("keeps review last and sends unknown refusals there", () => {
+    expect(STEPS[STEPS.length - 1]).toBe("Review and start");
+    expect(stepFor("job_description")).toBe(5);
+    // A refusal naming a field this wizard does not have belongs on review,
+    // where the person can see everything they chose at once.
+    expect(stepFor("recording.consent_version")).toBe(STEPS.length);
   });
 });

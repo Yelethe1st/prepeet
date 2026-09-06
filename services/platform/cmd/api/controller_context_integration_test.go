@@ -543,3 +543,91 @@ func TestPushToTalkTurnsOffAutomaticInterruption(t *testing.T) {
 		t.Fatalf("the agent cannot tell this is a need rather than a style: %v", accommodated)
 	}
 }
+
+func TestAPracticeSessionIsGroundedInItsOwnJobDescription(t *testing.T) {
+	// The advert rides the session config, so a replay months later resolves
+	// the words the interview was actually prepared against rather than
+	// whatever the person's saved description says by then.
+	planDigest := publishPlan(t, "2.11.0")
+	catalogueDigest := publishCatalogue(t, "9.11.0", "Senior Backend Engineer")
+
+	ctx := context.Background()
+	// Written at creation, because a trigger makes the config immutable
+	// afterwards. That immutability is the point: a replay months later
+	// resolves the words the interview was actually prepared against rather
+	// than whatever the person's saved description says by then.
+	session := briefSessionWith(t, "practice", []map[string]string{
+		{"artifact_type": "plan", "digest": planDigest},
+		{"artifact_type": "catalogue", "digest": catalogueDigest},
+	}, map[string]any{
+		"job_description": "We need someone who has run large database migrations\n" +
+			"and can explain the trade-offs to a non-technical audience.",
+	})
+
+	registry := content.NewStore(usagePool)
+	store := interview.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+	}
+
+	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+
+	grounding, ok := document["grounding"].(map[string]any)
+	if !ok {
+		t.Fatalf("grounding = %v", document["grounding"])
+	}
+	asks, _ := grounding["job_asks_for"].([]any)
+	if len(asks) == 0 {
+		t.Fatalf("the job description reached nothing: %v", grounding)
+	}
+	// The rules travel with the material they bound, never separately.
+	rules, _ := grounding["rules"].([]any)
+	if len(rules) == 0 {
+		t.Fatal("grounded material arrived without the rules that bound it")
+	}
+}
+
+func TestAScreeningSessionIsNeverGroundedHoweverMuchIsStored(t *testing.T) {
+	// The practice-only rule, at the surface a screening agent actually reads.
+	// A screening interview shaped by one candidate's documents is not the
+	// same interview as another candidate's, and screening candidates are
+	// compared to each other.
+	planDigest := publishPlan(t, "2.12.0")
+	catalogueDigest := publishCatalogue(t, "9.12.0", "Senior Backend Engineer")
+
+	ctx := context.Background()
+	session := briefSessionWith(t, "screening", []map[string]string{
+		{"artifact_type": "plan", "digest": planDigest},
+		{"artifact_type": "catalogue", "digest": catalogueDigest},
+	}, map[string]any{
+		"job_description": "We need someone who has run large database migrations.",
+	})
+
+	registry := content.NewStore(usagePool)
+	store := interview.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+	}
+
+	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+
+	grounding, _ := document["grounding"].(map[string]any)
+	if asks, _ := grounding["job_asks_for"].([]any); len(asks) != 0 {
+		t.Fatalf("a screening interview was steered by job text: %v", asks)
+	}
+	if about, _ := grounding["may_ask_about"].([]any); len(about) != 0 {
+		t.Fatalf("a screening interview was grounded in documents: %v", about)
+	}
+	// And says why, so the absence is a refusal rather than a failure.
+	if reason, _ := grounding["reason"].(string); reason == "" {
+		t.Fatalf("the refusal to ground is silent: %v", grounding)
+	}
+}

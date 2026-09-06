@@ -3626,6 +3626,22 @@ export interface components {
             shape: string;
             minutes: number;
             persona: string;
+            /**
+             * @description The advert or description of the job this practice interview is
+             *     preparing for. Optional: an interview without one is the interview
+             *     the plan describes, which is what practice has always been.
+             *
+             *     It reorders what the interview reaches for first and never changes
+             *     what it covers, so a description that matches nothing produces the
+             *     plan's own order rather than an arbitrary one. Competencies come
+             *     from the catalogue role in either case, because those are the ones
+             *     the rubric can evaluate against.
+             *
+             *     Practice only. A screening interview steered by job text would mean
+             *     two candidates for one role sat different interviews, which is the
+             *     inequality campaign equivalence exists to catch.
+             */
+            job_description?: string;
             recording: components["schemas"]["RecordingConsent"];
         };
         /**

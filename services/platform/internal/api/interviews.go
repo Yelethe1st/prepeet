@@ -8,6 +8,7 @@ import (
 	"fmt"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -578,7 +579,11 @@ type InterviewSelection struct {
 	Shape      string
 	Minutes    int
 	Persona    string
-	Recording  RecordingConsent
+	// JobDescription is the advert this practice interview prepares for, and
+	// is empty for most sessions. It reorders what the interview reaches for
+	// first and never changes what it covers.
+	JobDescription string
+	Recording      RecordingConsent
 }
 
 // RecordingConsent is what the session keeps and which text said so.
@@ -674,11 +679,12 @@ func (i *interviews) CreateInterview(ctx context.Context, request prepeetapi.Cre
 	}
 
 	created, err := i.flows.CreatePractice(ctx, principal.UserID, InterviewSelection{
-		Discipline: request.Body.Discipline,
-		Role:       request.Body.Role,
-		Shape:      request.Body.Shape,
-		Minutes:    request.Body.Minutes,
-		Persona:    request.Body.Persona,
+		Discipline:     request.Body.Discipline,
+		Role:           request.Body.Role,
+		Shape:          request.Body.Shape,
+		Minutes:        request.Body.Minutes,
+		Persona:        request.Body.Persona,
+		JobDescription: jobDescriptionFrom(request.Body.JobDescription),
 		Recording: RecordingConsent{
 			Preference:     preference,
 			ConsentVersion: request.Body.Recording.ConsentVersion,
@@ -1932,3 +1938,15 @@ func (f failure) VisitSubmitActionProposalResponse(w http.ResponseWriter) error 
 func (f failure) VisitReportDirectiveSpeechResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitGetInterviewBriefResponse(w http.ResponseWriter) error     { return f.write(w) }
 func (f failure) VisitCompleteInterviewResponse(w http.ResponseWriter) error     { return f.write(w) }
+
+// jobDescriptionFrom reads the optional advert off a create request.
+//
+// Whitespace-only is absence rather than a description of nothing: a paste box
+// somebody clicked into and left would otherwise ground an interview in a
+// blank string and record that it had been grounded.
+func jobDescriptionFrom(supplied *string) string {
+	if supplied == nil {
+		return ""
+	}
+	return strings.TrimSpace(*supplied)
+}

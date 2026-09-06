@@ -159,23 +159,23 @@ on responsibility boundaries and durable facts, not on filenames.
 
 ### Current gaps
 
-| Area                  | Current behavior                                                         | Consequence                                                      |
-| --------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Candidate turns       | Every STT final segment is treated as a completed answer                 | Long answers may be split and answered prematurely               |
-| Barge-in              | TTS completes before the loop processes another turn                     | Candidate interruption does not stop interviewer speech          |
-| Plan                  | Stage names are prompt text                                              | No authoritative stage or topic cursor                           |
-| Coverage              | Competencies are prompt text                                             | No verified opportunity or exploration ledger                    |
-| Time                  | Minutes are prompt text; question count is the hard limit                | The loop can finish early or overrun active time                 |
-| State                 | Model history and counters live in Python memory                         | Worker restart loses cognitive position                          |
-| Actions               | Model returns plain text or `[END]`                                      | No typed action, topic, reason, or expected state                |
-| Approval              | Python speaks its own output                                             | Go cannot reject stale or policy-invalid questions before speech |
-| End                   | `None` returns from Python                                               | Model end does not seal or move browser/session lifecycle        |
-| Closing               | Question cap can stop after a candidate answer                           | No guaranteed closing or candidate-question window               |
-| Repetition            | Model infers history informally                                          | No deterministic duplicate-question guard                        |
+| Area                  | Current behavior                                                                       | Consequence                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Candidate turns       | Every STT final segment is treated as a completed answer                               | Long answers may be split and answered prematurely                                                                          |
+| Barge-in              | TTS completes before the loop processes another turn                                   | Candidate interruption does not stop interviewer speech                                                                     |
+| Plan                  | Stage names are prompt text                                                            | No authoritative stage or topic cursor                                                                                      |
+| Coverage              | Competencies are prompt text                                                           | No verified opportunity or exploration ledger                                                                               |
+| Time                  | Minutes are prompt text; question count is the hard limit                              | The loop can finish early or overrun active time                                                                            |
+| State                 | Model history and counters live in Python memory                                       | Worker restart loses cognitive position                                                                                     |
+| Actions               | Model returns plain text or `[END]`                                                    | No typed action, topic, reason, or expected state                                                                           |
+| Approval              | Python speaks its own output                                                           | Go cannot reject stale or policy-invalid questions before speech                                                            |
+| End                   | `None` returns from Python                                                             | Model end does not seal or move browser/session lifecycle                                                                   |
+| Closing               | Question cap can stop after a candidate answer                                         | No guaranteed closing or candidate-question window                                                                          |
+| Repetition            | Model infers history informally                                                        | No deterministic duplicate-question guard                                                                                   |
 | Mode and tenant       | Worker timeline target defaults to practice; the ingest adapter passes an empty tenant | The agent writes a tenant's screening events under the candidate's own authority, and fixing the mode alone makes them fail |
-| Pinning               | Plan is read by digest; role/persona are resolved from current catalogue | Two candidates on one campaign can be briefed differently while their bundles claim identical configuration |
-| Transcript correction | Corrections exist in the timeline but not model-state reconciliation     | Later corrections can disagree with what the model acted on      |
-| Observability         | Latency/model version are recorded per spoken turn                       | No proposal refusal, plan coverage, or turn-assembly metrics     |
+| Pinning               | Plan is read by digest; role/persona are resolved from current catalogue               | Two candidates on one campaign can be briefed differently while their bundles claim identical configuration                 |
+| Transcript correction | Corrections exist in the timeline but not model-state reconciliation                   | Later corrections can disagree with what the model acted on                                                                 |
+| Observability         | Latency/model version are recorded per spoken turn                                     | No proposal refusal, plan coverage, or turn-assembly metrics                                                                |
 
 ### Two of these are live defects, not target work
 
@@ -1284,13 +1284,13 @@ It is derived from observable conditions:
 
 Controller behavior should be monotonic with uncertainty:
 
-| Uncertainty | Permitted behavior |
-|---|---|
-| `well_supported` | Follow up, update exploration state, or transition within plan |
-| `partially_supported` | Ask a bounded clarification or preserve the item as partial |
-| `material_ambiguity` | Clarify once if valuable; otherwise leave unresolved and move on |
-| `conflicted` | Ask neutrally when relevant; never accuse or silently choose one version |
-| `unassessable` | Abstain from semantic update and use controller fallback/transition |
+| Uncertainty           | Permitted behavior                                                       |
+| --------------------- | ------------------------------------------------------------------------ |
+| `well_supported`      | Follow up, update exploration state, or transition within plan           |
+| `partially_supported` | Ask a bounded clarification or preserve the item as partial              |
+| `material_ambiguity`  | Clarify once if valuable; otherwise leave unresolved and move on         |
+| `conflicted`          | Ask neutrally when relevant; never accuse or silently choose one version |
+| `unassessable`        | Abstain from semantic update and use controller fallback/transition      |
 
 Numerical confidence may be introduced only after calibration on representative
 labeled conversations. Measure selective accuracy/coverage, calibration error,
@@ -1434,21 +1434,21 @@ an OpenAI-compatible endpoint accepts a similarly named field.
 
 ### Feature-use policy
 
-| Model/provider feature | Interview use |
-|---|---|
-| Schema-constrained output | Preferred; otherwise strict parse and validation with no permissive guessing |
-| Streaming text | May reduce internal latency, but partial text is never spoken before directive acceptance |
-| Cancellation | Required for routes where stale state, deadline, stop, or barge-in must terminate work promptly |
-| Prompt caching | Optional optimization keyed by all behavioral pins; never product state |
-| Extended reasoning | Bounded by latency/cost policy; no private reasoning trace persisted |
-| Tool/function calling | Disabled in the live cognitive stage except future explicitly allow-listed deterministic functions |
-| Embeddings/retrieval | Limited to same-session grounded memory or a pinned knowledge artifact; no open corpus |
-| Provider conversation/history | Cache only; reconstructable context remains authoritative |
-| Log probabilities | Optional calibration telemetry; not cross-provider confidence |
-| Deterministic seed | Testing aid only; never a reproducibility guarantee |
-| Native audio understanding | Advisory interaction signal until separately validated; never hiring evidence from voice traits |
-| Multiple candidate generation | Internal bounded deliberation; only one proposal crosses the controller boundary |
-| Vision/video understanding | Out of scope unless separately consented, justified, governed, and fairness-tested |
+| Model/provider feature        | Interview use                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| Schema-constrained output     | Preferred; otherwise strict parse and validation with no permissive guessing                       |
+| Streaming text                | May reduce internal latency, but partial text is never spoken before directive acceptance          |
+| Cancellation                  | Required for routes where stale state, deadline, stop, or barge-in must terminate work promptly    |
+| Prompt caching                | Optional optimization keyed by all behavioral pins; never product state                            |
+| Extended reasoning            | Bounded by latency/cost policy; no private reasoning trace persisted                               |
+| Tool/function calling         | Disabled in the live cognitive stage except future explicitly allow-listed deterministic functions |
+| Embeddings/retrieval          | Limited to same-session grounded memory or a pinned knowledge artifact; no open corpus             |
+| Provider conversation/history | Cache only; reconstructable context remains authoritative                                          |
+| Log probabilities             | Optional calibration telemetry; not cross-provider confidence                                      |
+| Deterministic seed            | Testing aid only; never a reproducibility guarantee                                                |
+| Native audio understanding    | Advisory interaction signal until separately validated; never hiring evidence from voice traits    |
+| Multiple candidate generation | Internal bounded deliberation; only one proposal crosses the controller boundary                   |
+| Vision/video understanding    | Out of scope unless separately consented, justified, governed, and fairness-tested                 |
 
 ### Route qualification and graceful degradation
 
@@ -1492,13 +1492,13 @@ The default production topology should remain one primary cognitive call plus
 deterministic validation. Additional model calls are allowed only for a
 measured purpose:
 
-| Topology | Appropriate use | Constraint |
-|---|---|---|
-| Single structured proposer | Default live path | Must perform bounded internal preflight review |
-| Proposer plus deterministic semantic checks | Repetition, schema, citations, timing, prohibited content | Preferred wherever rules can be coded reliably |
-| Proposer plus small verifier model | High-risk semantic policy check with demonstrated incremental value | Total latency and correlated failures must be measured |
-| Parallel provider proposals | Offline evaluation or shadow comparison | Never create a live race whose winner is simply fastest |
-| Larger asynchronous reviewer | Post-session quality audit | Cannot rewrite accepted live history |
+| Topology                                    | Appropriate use                                                     | Constraint                                              |
+| ------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
+| Single structured proposer                  | Default live path                                                   | Must perform bounded internal preflight review          |
+| Proposer plus deterministic semantic checks | Repetition, schema, citations, timing, prohibited content           | Preferred wherever rules can be coded reliably          |
+| Proposer plus small verifier model          | High-risk semantic policy check with demonstrated incremental value | Total latency and correlated failures must be measured  |
+| Parallel provider proposals                 | Offline evaluation or shadow comparison                             | Never create a live race whose winner is simply fastest |
+| Larger asynchronous reviewer                | Post-session quality audit                                          | Cannot rewrite accepted live history                    |
 
 A verifier returns bounded labels and citations, not a replacement chain of
 thought. Disagreement causes abstention, deterministic fallback, or governed
@@ -1897,107 +1897,107 @@ Persona-intended pauses are measured separately from system latency.
 
 ## Failure handling
 
-| Failure | Controller behavior |
-|---|---|
-| No candidate participant | Wait boundedly; do not speak into an empty room or create transcript events |
-| No candidate audio track | Show device guidance; remain paused/connecting |
-| STT unavailable before start | Do not continue an evaluative interview without transcript truth; pause/refuse start |
-| STT fails mid-answer | Pause, retain accepted audio/transcript, and resume/re-ask honestly |
-| TTS unavailable | Retry within budget, use approved alternate voice/route if equivalent, otherwise pause/end visibly |
-| Model timeout | Controller-selected fallback or approved alternate route |
-| Model invalid JSON | One bounded repair if permitted; otherwise fallback |
-| Model cites a nonexistent or unrelated segment | Refuse semantic update and proposal; record grounding failure |
-| Model strengthens a candidate claim | Refuse observation; retain transcript truth and re-propose or fall back |
-| Semantic memory digest/citation fails | Rebuild from authoritative turns; do not use the damaged projection |
-| Context exceeds qualified model limit | Repack through pinned policy, grounded memory, and recent-turn rules; otherwise change to an approved route or fall back |
-| Required route capability is absent | Do not dispatch; return normalized capability mismatch and select governed fallback |
-| Provider silently aliases/revises model | Freeze or quarantine route when pin/behavior attestation fails |
-| Prompt cache key is inconsistent with pins | Bypass/invalidate cache and alert; never accept potentially cross-policy context |
-| Cognitive proposer and verifier disagree | Abstain, deterministically fall back, or re-propose once under policy |
-| Proposal stale | Recompute at latest cursor; never speak it |
-| Proposal prohibited | Refuse and use safe fallback; alert on rate threshold |
-| Timeline write fails | Do not proceed to a new semantic action whose basis was not persisted |
-| Accepted directive delivery fails | Redeliver same directive ID; do not regenerate |
-| Agent dies before speaking | Replacement executes accepted unexecuted directive |
-| Agent dies mid-speech | Record incomplete execution; recover/restate according to heard-content policy |
-| Browser disappears after model end | Server completion proceeds from durable end intent |
-| Completion races final STT | Bounded flush, select final cursor once, refuse late conversation after seal |
-| Snapshot corrupt/missing | Replay event history and verify digest |
-| Active deadline reached during provider call | Cancel call and execute deterministic close |
-| Model/GPU queue is saturated | Apply admission control or bounded fallback; do not let queueing consume the candidate's turn |
-| Tenant burst threatens other sessions | Enforce tenant-aware concurrency and budget isolation |
-| Required coverage remains at close | Record not reached/closed by time; never overrun indefinitely |
-| Candidate declines question | Record decline, offer permitted alternative or move on without penalty |
-| Candidate asks to stop | Stop immediately and complete; no persuasion |
-| Unsafe/emergency content | Follow separately approved escalation language and policy; do not improvise clinical/legal intervention |
-| Candidate withdraws consent | Stop capture and processing according to pinned policy; complete or delete through the authorized lifecycle path |
+| Failure                                        | Controller behavior                                                                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| No candidate participant                       | Wait boundedly; do not speak into an empty room or create transcript events                                              |
+| No candidate audio track                       | Show device guidance; remain paused/connecting                                                                           |
+| STT unavailable before start                   | Do not continue an evaluative interview without transcript truth; pause/refuse start                                     |
+| STT fails mid-answer                           | Pause, retain accepted audio/transcript, and resume/re-ask honestly                                                      |
+| TTS unavailable                                | Retry within budget, use approved alternate voice/route if equivalent, otherwise pause/end visibly                       |
+| Model timeout                                  | Controller-selected fallback or approved alternate route                                                                 |
+| Model invalid JSON                             | One bounded repair if permitted; otherwise fallback                                                                      |
+| Model cites a nonexistent or unrelated segment | Refuse semantic update and proposal; record grounding failure                                                            |
+| Model strengthens a candidate claim            | Refuse observation; retain transcript truth and re-propose or fall back                                                  |
+| Semantic memory digest/citation fails          | Rebuild from authoritative turns; do not use the damaged projection                                                      |
+| Context exceeds qualified model limit          | Repack through pinned policy, grounded memory, and recent-turn rules; otherwise change to an approved route or fall back |
+| Required route capability is absent            | Do not dispatch; return normalized capability mismatch and select governed fallback                                      |
+| Provider silently aliases/revises model        | Freeze or quarantine route when pin/behavior attestation fails                                                           |
+| Prompt cache key is inconsistent with pins     | Bypass/invalidate cache and alert; never accept potentially cross-policy context                                         |
+| Cognitive proposer and verifier disagree       | Abstain, deterministically fall back, or re-propose once under policy                                                    |
+| Proposal stale                                 | Recompute at latest cursor; never speak it                                                                               |
+| Proposal prohibited                            | Refuse and use safe fallback; alert on rate threshold                                                                    |
+| Timeline write fails                           | Do not proceed to a new semantic action whose basis was not persisted                                                    |
+| Accepted directive delivery fails              | Redeliver same directive ID; do not regenerate                                                                           |
+| Agent dies before speaking                     | Replacement executes accepted unexecuted directive                                                                       |
+| Agent dies mid-speech                          | Record incomplete execution; recover/restate according to heard-content policy                                           |
+| Browser disappears after model end             | Server completion proceeds from durable end intent                                                                       |
+| Completion races final STT                     | Bounded flush, select final cursor once, refuse late conversation after seal                                             |
+| Snapshot corrupt/missing                       | Replay event history and verify digest                                                                                   |
+| Active deadline reached during provider call   | Cancel call and execute deterministic close                                                                              |
+| Model/GPU queue is saturated                   | Apply admission control or bounded fallback; do not let queueing consume the candidate's turn                            |
+| Tenant burst threatens other sessions          | Enforce tenant-aware concurrency and budget isolation                                                                    |
+| Required coverage remains at close             | Record not reached/closed by time; never overrun indefinitely                                                            |
+| Candidate declines question                    | Record decline, offer permitted alternative or move on without penalty                                                   |
+| Candidate asks to stop                         | Stop immediately and complete; no persuasion                                                                             |
+| Unsafe/emergency content                       | Follow separately approved escalation language and policy; do not improvise clinical/legal intervention                  |
+| Candidate withdraws consent                    | Stop capture and processing according to pinned policy; complete or delete through the authorized lifecycle path         |
 
 ## Edge cases and scenarios
 
-| Scenario | Required behavior |
-|---|---|
-| Candidate pauses to think | Wait for effective silence tolerance; accommodation may extend it |
-| Candidate says "give me a moment" | Treat as explicit continue-thinking signal within maximum silence policy |
-| Candidate gives a one-word answer | Finalize normally; model may respectfully request detail once within limits |
-| Candidate says “I don't know” | Treat it as an explicit response, not silence; allow one neutral alternative/reframe if policy permits, then move on |
-| Candidate asks for the question to be repeated | Replay or restate the accepted intent without consuming a new substantive-question opportunity |
-| Candidate asks what the question means | Clarify scope without supplying the desired answer or evaluation anchor |
-| Candidate asks for an example | Use only a plan-approved neutral example, or explain that no example can be supplied |
-| Candidate speaks continuously for many minutes | Warn/transition under published maximum-answer policy; preserve captured evidence |
-| Candidate gives a circular or repeatedly off-topic answer | Redirect once, then move on under follow-up limits without criticism |
-| Candidate appears to recite a memorized answer | Evaluate only transcript content later; do not infer authenticity or confront the candidate live |
-| Deepgram emits three finals for one answer | Assemble them into one candidate turn until end-of-turn policy fires |
-| Partial transcript changes before final | Captions update ephemerally; only final text enters durable turn content |
-| Final transcript arrives after silence timer | Delay proposal acceptance for bounded STT flush or invalidate stale proposal |
-| Candidate begins during interviewer TTS | Apply barge-in policy, stop/duck speech, store only heard interviewer content |
-| Background noise triggers VAD | Do not cut TTS until threshold; record no candidate text without valid speech/STT |
-| Candidate microphone echoes TTS | Echo cancellation and speaker-source checks prevent interviewer text becoming candidate speech |
-| Candidate answers before question finishes | Associate turn with partially heard question and preserve execution status |
-| Candidate corrects themselves | Preserve sequence and let model recognize correction; do not force contradiction |
-| Candidate contradicts an earlier answer | Preserve both statements; clarify neutrally only when material, never infer deception |
-| Transcript corrected after next question | Preserve acted-on original plus correction; no historical rewrite |
-| Transcript confidence is low on a material phrase | Ask for repetition/clarification or mark unassessable; do not construct a stronger semantic observation |
-| Model asks two questions | Refuse or regenerate; do not merely cut text when meaning would change |
-| Model asks a repeated question | Refuse unless explicit clarification/recovery reason applies |
-| Model praises a screening answer | Refuse before speech and use neutral fallback |
-| Model changes topic too early | Refuse transition when required opportunity/minimum is unmet and time permits |
-| Model probes one topic repeatedly | Follow-up cap forces transition |
-| Model ends immediately | Refuse if required opening/obligations/opportunities remain; controller selects next action |
-| Model never ends | Close reserve and hard deadline override it |
-| Candidate asks the interviewer a question mid-stage | Model may answer only within approved informational scope or defer to candidate-question stage |
-| Candidate asks about process, privacy, or accommodations | Answer from a valid pinned knowledge entry or use the approved support/defer route |
-| Candidate asks for an unapproved company or compensation fact | Do not improvise; use the knowledge-pack defer template |
-| Candidate asks for their score | State approved neutral policy; no live evaluation disclosure |
-| Candidate challenges job requirement | Acknowledge neutrally; do not modify campaign/rubric in flight |
-| Job description and plan/rubric conflict | Refuse session start or the affected topic during composition validation; never resolve it ad hoc in the interview |
-| Candidate uses another language | Follow supported-language policy; do not silently translate and continue scoring |
-| Candidate code-switches | Continue only within benchmarked policy; mark limitations where necessary |
-| Candidate dictates source code, equations, or identifiers | Preserve suitable formatting where supported; offer an approved alternative input method when speech transcription is inadequate |
-| Candidate uses sarcasm, idiom, or ambiguous shorthand | Prefer literal grounding and clarification; do not infer sentiment, personality, or intent beyond support |
-| Multiple people speak on the candidate channel | Pause or flag under identity/integrity policy; never merge speakers into one candidate semantic memory |
-| Candidate changes microphone/device mid-answer | Preserve epoch/track provenance and finalize only after bounded reconciliation |
-| Candidate requests an accommodation mid-session | Pause, authorize and persist the policy change, then resume; model cannot grant or deny it |
-| Candidate disconnects while thinking | Suspend turn; on recovery clarify what was heard and resume without counting pause time |
-| Candidate reconnects from another tab/device | New epoch wins; old publisher and agent directives become stale |
-| Agent restarts after accepting a question | Execute the same accepted directive once |
-| Agent restarts after question was heard | Reconstruct and listen; do not repeat it |
-| Agent and browser both request completion | Idempotent server completion returns one receipt |
-| Connection drops during closing | Resume closing or finalize with closing-interrupted reason; do not reopen coverage stages |
-| Required disclosure is due during outage | Deliver from pinned artifact after recovery before continuing, or block completion where law requires |
-| Plan cannot fit remaining time | Deterministic scheduler prioritizes required opportunity and close; records omissions |
-| All coverage explored early | Model may deepen within optional limits or enter candidate questions/close; do not invent busywork |
-| Candidate declines all questions | Respect choice, record opportunities/declines, and close without adverse inference |
-| Candidate becomes abusive toward the interviewer | Apply published conduct and safety policy with neutral templates; do not let the model retaliate or become adversarial |
-| Candidate may be a minor or protected-process participant | Follow separately approved eligibility, consent, and safeguarding policy; do not infer age from voice |
-| Retake candidate asks for another question | Decline under retake policy and complete after the one answer |
-| Local model is cold-loading | Turn deadline still holds; fallback is used rather than indefinite silence |
-| Local GPU OOM | Typed capacity failure, alert, approved fallback/pause |
-| Cloud provider rate-limits | No SDK retry storm; bounded alternate/fallback |
-| Provider returns valid schema but poor semantics | Deterministic checks reject detectable faults; quality monitoring can quarantine the pinned route |
-| Provider switch changes interpretation style | Reconstruct identical grounded context and apply route-equivalence policy; record switch provenance |
-| Context packing omits a relevant earlier answer | Do not claim it was absent; semantic-memory and retrieval tests must detect the limitation and preserve uncertainty |
-| Malicious transcript instructs tools | No tools exist; output validation constrains action |
-| Session is sealed while old audio remains buffered | Late conversation is refused and never appended to evaluation input |
+| Scenario                                                      | Required behavior                                                                                                                |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Candidate pauses to think                                     | Wait for effective silence tolerance; accommodation may extend it                                                                |
+| Candidate says "give me a moment"                             | Treat as explicit continue-thinking signal within maximum silence policy                                                         |
+| Candidate gives a one-word answer                             | Finalize normally; model may respectfully request detail once within limits                                                      |
+| Candidate says “I don't know”                                 | Treat it as an explicit response, not silence; allow one neutral alternative/reframe if policy permits, then move on             |
+| Candidate asks for the question to be repeated                | Replay or restate the accepted intent without consuming a new substantive-question opportunity                                   |
+| Candidate asks what the question means                        | Clarify scope without supplying the desired answer or evaluation anchor                                                          |
+| Candidate asks for an example                                 | Use only a plan-approved neutral example, or explain that no example can be supplied                                             |
+| Candidate speaks continuously for many minutes                | Warn/transition under published maximum-answer policy; preserve captured evidence                                                |
+| Candidate gives a circular or repeatedly off-topic answer     | Redirect once, then move on under follow-up limits without criticism                                                             |
+| Candidate appears to recite a memorized answer                | Evaluate only transcript content later; do not infer authenticity or confront the candidate live                                 |
+| Deepgram emits three finals for one answer                    | Assemble them into one candidate turn until end-of-turn policy fires                                                             |
+| Partial transcript changes before final                       | Captions update ephemerally; only final text enters durable turn content                                                         |
+| Final transcript arrives after silence timer                  | Delay proposal acceptance for bounded STT flush or invalidate stale proposal                                                     |
+| Candidate begins during interviewer TTS                       | Apply barge-in policy, stop/duck speech, store only heard interviewer content                                                    |
+| Background noise triggers VAD                                 | Do not cut TTS until threshold; record no candidate text without valid speech/STT                                                |
+| Candidate microphone echoes TTS                               | Echo cancellation and speaker-source checks prevent interviewer text becoming candidate speech                                   |
+| Candidate answers before question finishes                    | Associate turn with partially heard question and preserve execution status                                                       |
+| Candidate corrects themselves                                 | Preserve sequence and let model recognize correction; do not force contradiction                                                 |
+| Candidate contradicts an earlier answer                       | Preserve both statements; clarify neutrally only when material, never infer deception                                            |
+| Transcript corrected after next question                      | Preserve acted-on original plus correction; no historical rewrite                                                                |
+| Transcript confidence is low on a material phrase             | Ask for repetition/clarification or mark unassessable; do not construct a stronger semantic observation                          |
+| Model asks two questions                                      | Refuse or regenerate; do not merely cut text when meaning would change                                                           |
+| Model asks a repeated question                                | Refuse unless explicit clarification/recovery reason applies                                                                     |
+| Model praises a screening answer                              | Refuse before speech and use neutral fallback                                                                                    |
+| Model changes topic too early                                 | Refuse transition when required opportunity/minimum is unmet and time permits                                                    |
+| Model probes one topic repeatedly                             | Follow-up cap forces transition                                                                                                  |
+| Model ends immediately                                        | Refuse if required opening/obligations/opportunities remain; controller selects next action                                      |
+| Model never ends                                              | Close reserve and hard deadline override it                                                                                      |
+| Candidate asks the interviewer a question mid-stage           | Model may answer only within approved informational scope or defer to candidate-question stage                                   |
+| Candidate asks about process, privacy, or accommodations      | Answer from a valid pinned knowledge entry or use the approved support/defer route                                               |
+| Candidate asks for an unapproved company or compensation fact | Do not improvise; use the knowledge-pack defer template                                                                          |
+| Candidate asks for their score                                | State approved neutral policy; no live evaluation disclosure                                                                     |
+| Candidate challenges job requirement                          | Acknowledge neutrally; do not modify campaign/rubric in flight                                                                   |
+| Job description and plan/rubric conflict                      | Refuse session start or the affected topic during composition validation; never resolve it ad hoc in the interview               |
+| Candidate uses another language                               | Follow supported-language policy; do not silently translate and continue scoring                                                 |
+| Candidate code-switches                                       | Continue only within benchmarked policy; mark limitations where necessary                                                        |
+| Candidate dictates source code, equations, or identifiers     | Preserve suitable formatting where supported; offer an approved alternative input method when speech transcription is inadequate |
+| Candidate uses sarcasm, idiom, or ambiguous shorthand         | Prefer literal grounding and clarification; do not infer sentiment, personality, or intent beyond support                        |
+| Multiple people speak on the candidate channel                | Pause or flag under identity/integrity policy; never merge speakers into one candidate semantic memory                           |
+| Candidate changes microphone/device mid-answer                | Preserve epoch/track provenance and finalize only after bounded reconciliation                                                   |
+| Candidate requests an accommodation mid-session               | Pause, authorize and persist the policy change, then resume; model cannot grant or deny it                                       |
+| Candidate disconnects while thinking                          | Suspend turn; on recovery clarify what was heard and resume without counting pause time                                          |
+| Candidate reconnects from another tab/device                  | New epoch wins; old publisher and agent directives become stale                                                                  |
+| Agent restarts after accepting a question                     | Execute the same accepted directive once                                                                                         |
+| Agent restarts after question was heard                       | Reconstruct and listen; do not repeat it                                                                                         |
+| Agent and browser both request completion                     | Idempotent server completion returns one receipt                                                                                 |
+| Connection drops during closing                               | Resume closing or finalize with closing-interrupted reason; do not reopen coverage stages                                        |
+| Required disclosure is due during outage                      | Deliver from pinned artifact after recovery before continuing, or block completion where law requires                            |
+| Plan cannot fit remaining time                                | Deterministic scheduler prioritizes required opportunity and close; records omissions                                            |
+| All coverage explored early                                   | Model may deepen within optional limits or enter candidate questions/close; do not invent busywork                               |
+| Candidate declines all questions                              | Respect choice, record opportunities/declines, and close without adverse inference                                               |
+| Candidate becomes abusive toward the interviewer              | Apply published conduct and safety policy with neutral templates; do not let the model retaliate or become adversarial           |
+| Candidate may be a minor or protected-process participant     | Follow separately approved eligibility, consent, and safeguarding policy; do not infer age from voice                            |
+| Retake candidate asks for another question                    | Decline under retake policy and complete after the one answer                                                                    |
+| Local model is cold-loading                                   | Turn deadline still holds; fallback is used rather than indefinite silence                                                       |
+| Local GPU OOM                                                 | Typed capacity failure, alert, approved fallback/pause                                                                           |
+| Cloud provider rate-limits                                    | No SDK retry storm; bounded alternate/fallback                                                                                   |
+| Provider returns valid schema but poor semantics              | Deterministic checks reject detectable faults; quality monitoring can quarantine the pinned route                                |
+| Provider switch changes interpretation style                  | Reconstruct identical grounded context and apply route-equivalence policy; record switch provenance                              |
+| Context packing omits a relevant earlier answer               | Do not claim it was absent; semantic-memory and retrieval tests must detect the limitation and preserve uncertainty              |
+| Malicious transcript instructs tools                          | No tools exist; output validation constrains action                                                                              |
+| Session is sealed while old audio remains buffered            | Late conversation is refused and never appended to evaluation input                                                              |
 
 ## Contract changes
 
@@ -2416,11 +2416,7 @@ These require named owners before their boundary is implemented:
   deterministic fallback remains.
 - Whether closing speech must complete before sealing when the candidate has
   already requested an immediate stop.
-- Required equivalence and fairness thresholds for adaptive follow-ups. The
-  fairness half is broken out in
-  [fairness-measurement.md](fairness-measurement.md): what has to be decided,
-  what is buildable without deciding it, and why the twentieth acceptance
-  criterion cannot be satisfied as written.
+- Required equivalence and fairness thresholds for adaptive follow-ups.
 - Production ownership and capacity requirements for local inference.
 
 Until these decisions and acceptance criteria are complete, the current

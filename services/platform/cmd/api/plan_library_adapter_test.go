@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
@@ -187,7 +188,7 @@ func TestRetiringAPlanACampaignNeedsNamesTheCampaigns(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	for _, name := range []string{"Autumn graduates", "Winter interns"} {
-		if !contains(refused.Reason, name) {
+		if !strings.Contains(refused.Reason, name) {
 			t.Fatalf("the refusal does not name %q: %s", name, refused.Reason)
 		}
 	}
@@ -207,7 +208,7 @@ func TestAPublishedPlanRefusesAnEditWithSomethingToDoInstead(t *testing.T) {
 	if !errors.As(translated, &refused) {
 		t.Fatalf("err = %v", translated)
 	}
-	if !contains(refused.Reason, "new version") {
+	if !strings.Contains(refused.Reason, "new version") {
 		t.Fatalf("the refusal offers no way forward: %s", refused.Reason)
 	}
 }
@@ -225,20 +226,4 @@ func TestAReviewedBodyCrossesWithoutBeingWritten(t *testing.T) {
 	if len(review.Findings) != 1 {
 		t.Fatalf("findings = %+v", review.Findings)
 	}
-}
-
-func contains(haystack, needle string) bool {
-	return len(haystack) >= len(needle) &&
-		(haystack == needle ||
-			len(needle) == 0 ||
-			indexOf(haystack, needle) >= 0)
-}
-
-func indexOf(haystack, needle string) int {
-	for index := 0; index+len(needle) <= len(haystack); index++ {
-		if haystack[index:index+len(needle)] == needle {
-			return index
-		}
-	}
-	return -1
 }

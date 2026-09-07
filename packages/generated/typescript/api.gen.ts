@@ -3153,6 +3153,23 @@ export interface components {
              *     are pinnable; which is which is worth knowing.
              */
             template: boolean;
+            /**
+             * @description Whether pinning this plan gives the campaign the structured
+             *     interview, or the interview loop as it runs without one.
+             *
+             *     Only meaningful for plans, and false for every other kind. A plan
+             *     the controller cannot read is still a valid published artifact and
+             *     still opens a campaign; what it does not do is drive stages,
+             *     coverage and time, and the interview quietly falls back. Said here
+             *     because the alternative is a recruiter discovering the difference
+             *     from the interviews afterwards, when the campaign is running and
+             *     candidates have already sat it.
+             *
+             *     Not a reason to hide the plan. Filtering these out would leave a
+             *     workspace with no plans at all and no campaign it could open,
+             *     which is worse than the thing it avoids.
+             */
+            runs_structured_interview?: boolean;
         };
         CampaignRoster: {
             /**

@@ -311,6 +311,15 @@ type PinnableOption struct {
 	Version   string
 	Digest    string
 	Template  bool
+	// RunsStructuredInterview says whether pinning this plan gives the
+	// campaign the structured interview or the loop as it runs without one.
+	//
+	// False for every kind that is not a plan, and false for a plan the
+	// controller cannot read. Such a plan is still a valid published artifact
+	// and still opens a campaign; it just does not drive stages, coverage and
+	// time, and the interview falls back without saying so. A recruiter who
+	// was not told learns the difference from the interviews afterwards.
+	RunsStructuredInterview bool
 }
 
 // ListPinnableArtifacts answers what a campaign may freeze.
@@ -343,6 +352,7 @@ func (h *campaignHandlers) ListPinnableArtifacts(
 			row.Options = append(row.Options, prepeetapi.PinnableOption{
 				Reference: option.Reference, Version: option.Version,
 				Digest: option.Digest, Template: option.Template,
+				RunsStructuredInterview: &option.RunsStructuredInterview,
 			})
 		}
 		body.Required = append(body.Required, row)

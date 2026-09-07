@@ -7,6 +7,7 @@ import (
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 )
 
@@ -181,6 +182,25 @@ func (d determinationSource) LatestDetermination(ctx context.Context, jurisdicti
 	return determination, nil
 }
 
+// runsStructuredInterview answers whether the controller can actually read
+// this artifact as a plan.
+//
+// The same reader the live path uses, rather than a check on the schema
+// version string. A plan that declares the current schema and then fails to
+// parse would be reported as structured and would fall back at the first
+// question, which is exactly the surprise this exists to prevent.
+//
+// The answer is only about plans. For every other required kind it is false,
+// which is what "not applicable" looks like in a boolean the surface renders
+// only for plans.
+func runsStructuredInterview(artifact content.Artifact) bool {
+	if artifact.Type != "plan" {
+		return false
+	}
+	_, err := interview.ParsePlan(artifact.Body)
+	return err == nil
+}
+
 // PinnableArtifacts answers what a campaign may freeze, per kind it must
 // freeze.
 //
@@ -214,7 +234,8 @@ func (a recruitingAdapter) PinnableArtifacts(
 				Digest: artifact.Digest,
 				// A platform artifact carries no tenant. Both kinds are
 				// pinnable and which is which is worth knowing.
-				Template: artifact.TenantID == "",
+				Template:                artifact.TenantID == "",
+				RunsStructuredInterview: runsStructuredInterview(artifact),
 			})
 		}
 		kinds = append(kinds, row)

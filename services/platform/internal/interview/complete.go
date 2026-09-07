@@ -393,6 +393,21 @@ func (c *Completer) complete(ctx context.Context, session Session, finalEpoch, f
 	if err != nil {
 		return Receipt{}, err
 	}
+	// The seal that exists may not be the one this call asked for.
+	//
+	// The idempotency check at the top catches a conflicting cursor only when
+	// the seal was already there to be read. A concurrent completion that won
+	// the insert while this one was assembling its transcript is invisible up
+	// there: both calls passed that check, one wrote, and seal() answered the
+	// loser nil on the unique violation, which is correct - the interview is
+	// sealed - and says nothing about whose cursor sealed it.
+	//
+	// Without this the loser is handed the winner's receipt, and a browser
+	// completing at a different cursor is told its own cursor sealed. It would
+	// then have a transcript digest for a record that ends somewhere else.
+	if receipt.SealedEpoch != finalEpoch || receipt.SealedSequence != finalSequence {
+		return Receipt{}, ErrSealConflict
+	}
 	return receipt, nil
 }
 

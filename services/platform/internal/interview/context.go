@@ -83,6 +83,14 @@ type ControllerContext struct {
 
 	RemainingMS int64     `json:"remaining_ms"`
 	Threshold   Threshold `json:"threshold"`
+	// MustWrapUp is whether the controller owes the candidate a closing.
+	//
+	// Derivable from Threshold and stated anyway, because the obligation is
+	// the thing the model has to act on and a threshold name is a fact it
+	// would have to interpret. It had no reader at all until this: the clock
+	// computed that a closing was owed and nothing was ever told, so the only
+	// way the interview wrapped up was the model deciding to on its own.
+	MustWrapUp bool `json:"must_wrap_up"`
 
 	Coverage []CoverageBrief `json:"coverage"`
 	// NextRequired is what the fair-opportunity scheduler says to reach
@@ -206,6 +214,7 @@ func Project(inputs ProjectionInputs) ControllerContext {
 		StageID:         inputs.State.Stage.ID,
 		RemainingMS:     standing.RemainingMS,
 		Threshold:       standing.Threshold,
+		MustWrapUp:      standing.MustWrapUp,
 		RecentQuestions: inputs.RecentQuestions,
 		Fallbacks:       map[string]string{},
 		Rules:           rulesFor(inputs.Mode),
@@ -270,18 +279,36 @@ func allowedActions(phase Phase, standing TimeStanding, questionsLeft int) []Act
 		return []ActionKind{ActionEndSession}
 	}
 
-	var allowed []ActionKind
+	offered := map[ActionKind]bool{}
 	for action := range phaseAdmits[phase] {
 		if action.asksAQuestion() && (!standing.CanAsk || questionsLeft <= 0) {
 			continue
 		}
-		allowed = append(allowed, action)
+		// Inside the closing reserve the validator refuses everything that is
+		// not one of the actions the reserve exists to make room for, so
+		// offering the rest is offering a refusal. Waiting and inviting the
+		// candidate's questions used to be offered here and terminally
+		// refused, and in PhaseListening that left exactly one non-ending
+		// action on the list, guaranteed to fail.
+		//
+		// The same predicate the validator uses, called rather than restated:
+		// this list agreeing with checkTiming is the whole reason it exists,
+		// and two copies of the rule would eventually disagree about a
+		// candidate's last thirty seconds.
+		if !standing.CanAsk && !closesTheInterview(action) {
+			continue
+		}
+		offered[action] = true
 	}
 	// Ending is admissible from every live phase, so it is offered from
 	// every live phase: an interview that cannot be ended while the
 	// interviewer is mid-sentence is one that cannot be ended.
 	if phase != PhasePaused && phase != PhaseEnding {
-		allowed = append(allowed, ActionEndSession)
+		offered[ActionEndSession] = true
+	}
+	allowed := make([]ActionKind, 0, len(offered))
+	for action := range offered {
+		allowed = append(allowed, action)
 	}
 	sort.Slice(allowed, func(a, b int) bool { return allowed[a] < allowed[b] })
 	return allowed

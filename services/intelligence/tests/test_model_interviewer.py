@@ -130,6 +130,46 @@ class TestTheModelReasonsFromStateRatherThanProse:
         assert "4" in prompt, "the model was not told how many questions remain"
         assert "15 minutes" in prompt or "900" in prompt
 
+    def test_the_model_is_told_when_it_owes_a_closing(self) -> None:
+        """The obligation, not the threshold's name.
+
+        The controller computes that the asking time is spent and refuses
+        everything that is not a closing from there. That fact had no reader
+        at all: `must_wrap_up` was set on every standing past the reserve and
+        nothing was ever told, so the only way an interview wrapped up was the
+        model deciding to on its own, and one that kept asking proposed into
+        refusals while the candidate sat in silence.
+        """
+        wrapping = {**CONTEXT, "threshold": "close_reserve", "must_wrap_up": True}
+
+        prompt = system_prompt(_v2_brief(), context=wrapping)
+
+        assert "Wrap up" in prompt or "wrap up" in prompt
+        assert "refused" in prompt, "the model was not told a new question fails"
+
+    def test_a_running_interview_is_not_told_to_wrap_up(self) -> None:
+        """The other half, and the one that matters more.
+
+        A model told to close an interview with twenty minutes left would
+        close it. This line has to appear exactly when the clock says so.
+        """
+        prompt = system_prompt(_v2_brief(), context=CONTEXT)
+
+        assert "Wrap up" not in prompt
+
+    def test_the_model_is_told_which_actions_it_may_actually_take(self) -> None:
+        """Narrower than the vocabulary, and the difference is a wasted turn.
+
+        The projection computes exactly what is admissible now, agreeing with
+        the validator by construction. Leaving the model to guess from the
+        full set of actions means proposing one that will be refused, and the
+        candidate waits through the round trip.
+        """
+        prompt = system_prompt(_v2_brief(), context=CONTEXT)
+
+        assert "ask_question" in prompt
+        assert "wait" in prompt
+
     def test_the_rules_are_the_platforms_rather_than_the_prompts(self) -> None:
         """A rule in two places is a rule that will disagree with itself."""
         prompt = system_prompt(_v2_brief(), context=CONTEXT)

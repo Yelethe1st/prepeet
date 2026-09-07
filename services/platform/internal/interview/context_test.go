@@ -265,6 +265,22 @@ func TestInsideTheClosingReserveTheModelIsOnlyOfferedTheWayOut(t *testing.T) {
 	if len(context.AllowedActions) == 0 {
 		t.Fatal("the model was offered nothing at all, which is a deadlock with a person in it")
 	}
+	// The obligation itself, and not only the threshold's name. This had no
+	// reader anywhere: the clock computed that a closing was owed and the
+	// model was never told, so the only way an interview wrapped up was the
+	// model deciding to on its own.
+	if !context.MustWrapUp {
+		t.Fatal("inside the closing reserve and the model is not told it owes a closing")
+	}
+	// Everything still offered has to be something the validator will accept,
+	// or the model picks it, the proposal is refused, and the candidate sits
+	// through a silent turn in the part of the interview with the least time
+	// to spare.
+	for _, action := range context.AllowedActions {
+		if !phaseWouldAdmit(t, context, action) {
+			t.Fatalf("%s is offered inside the reserve and refused by the validator", action)
+		}
+	}
 }
 
 // phaseWouldAdmit checks an offered action against the validator, which is

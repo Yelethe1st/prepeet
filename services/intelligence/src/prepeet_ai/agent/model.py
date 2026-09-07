@@ -474,6 +474,23 @@ def _state_lines(context: dict[str, object] | None) -> tuple[str, ...]:
     if isinstance(remaining_ms, int):
         lines.append(f"- About {remaining_ms // 60_000} minutes of asking time left.")
 
+    # The obligation rather than the threshold's name. The controller refuses
+    # anything that is not a closing from here, so a model that kept asking
+    # would propose into refusals and the candidate would sit in silence
+    # through the part of the interview with the least time to spare.
+    if context.get("must_wrap_up"):
+        lines.append(
+            "- The asking time is spent. Wrap up: thank them, tell them what "
+            "happens next, and end. A new question will be refused."
+        )
+
+    allowed = context.get("allowed_actions")
+    if isinstance(allowed, list) and allowed:
+        # What may actually be proposed right now, which is narrower than the
+        # actions that exist. Offering the model the full vocabulary and
+        # refusing most of it wastes a turn the candidate waits through.
+        lines.append("- Actions you may take now: " + ", ".join(str(a) for a in allowed) + ".")
+
     coverage = context.get("coverage")
     owed = [
         str(item.get("id"))

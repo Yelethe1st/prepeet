@@ -392,3 +392,68 @@ func TestReconnectionDoesNotConsumeCandidateTime(t *testing.T) {
 		t.Fatalf("duration_seconds = %d, want 180", duration)
 	}
 }
+
+func TestARaceToSealNeverTellsTheLoserTheirCursorSealed(t *testing.T) {
+	// The window the sequential conflict test above cannot reach.
+	//
+	// That one seals, then completes again at a different cursor, and the
+	// idempotency check at the top of complete finds the existing seal and
+	// refuses. This is the other order: both calls pass that check because
+	// neither seal exists yet, both assemble their transcripts, and one wins
+	// the insert. seal() answers the loser nil on the unique violation, which
+	// is right - the interview is sealed - and says nothing about whose cursor
+	// sealed it.
+	//
+	// Run over several sessions because it is a race and one attempt may not
+	// interleave. What is asserted holds however it interleaves: nobody is
+	// handed a receipt for a cursor they did not ask to seal at. A caller told
+	// otherwise would hold a transcript digest for a record ending somewhere
+	// else, and would have no way to know.
+	ctx := context.Background()
+	completer := interview.NewCompleter(interview.NewStore(pool))
+
+	for attempt := range 12 {
+		session := runningSession(t)
+
+		type answer struct {
+			asked   int
+			receipt interview.Receipt
+			err     error
+		}
+		answers := make([]answer, 2)
+		var wg sync.WaitGroup
+		for i, cursor := range []int{5, 3} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				receipt, err := completer.Complete(ctx, session.ID, "practice", candidateID, "", 1, cursor)
+				answers[i] = answer{asked: cursor, receipt: receipt, err: err}
+			}()
+		}
+		wg.Wait()
+
+		sealed := 0
+		for _, got := range answers {
+			if got.err != nil {
+				if !errors.Is(got.err, interview.ErrSealConflict) &&
+					!errors.Is(got.err, interview.ErrCompleteNotRunning) {
+					t.Fatalf("attempt %d: completing at %d: %v", attempt, got.asked, got.err)
+				}
+				continue
+			}
+			sealed++
+			if got.receipt.SealedSequence != got.asked {
+				t.Fatalf(
+					"attempt %d: a call asking to seal at %d was answered a receipt for %d; "+
+						"the loser was handed the winner's seal",
+					attempt, got.asked, got.receipt.SealedSequence)
+			}
+		}
+		if sealed == 0 {
+			t.Fatalf("attempt %d: neither completion sealed", attempt)
+		}
+		if sealed > 1 {
+			t.Fatalf("attempt %d: two completions both sealed at different cursors", attempt)
+		}
+	}
+}

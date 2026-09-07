@@ -48,6 +48,17 @@ type Persona struct {
 	// Shapes this persona runs. Empty means unrestricted, so adding a shape
 	// does not require touching every persona.
 	Shapes []string `json:"shapes"`
+	// Interruption is how this persona behaves when the candidate speaks over
+	// it: "stop", "duck", or empty for the platform default.
+	//
+	// Typed rather than read out of Description, which says things like
+	// "Interrupts less politely than Ama". Inferring behaviour from prose
+	// would make a copy edit change what a candidate hears, and nobody
+	// editing that sentence would expect to.
+	//
+	// Empty is the common case and stays the platform default, so a catalogue
+	// that predates this field runs exactly as it did.
+	Interruption string `json:"interruption,omitempty"`
 }
 
 // Role is a catalogued position, in a discipline, with the shapes that make

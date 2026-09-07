@@ -286,7 +286,37 @@ def _live_providers(  # pragma: no cover
                 duration_ms=int(frame.samples_per_channel * 1_000 / max(frame.sample_rate, 1)),
             )
 
-    speaker = InterviewerSpeech(synthesize=synthesize, play=Output(), policy=barge_in)
+    def quieter(chunk: Any, gain: float) -> Any:
+        """The same fragment at a lower volume, as real PCM.
+
+        Ducking means the candidate hears a quieter voice, and the only place
+        that can happen is on the provider's own samples. int16 little-endian
+        is what LiveKit's frames carry; the arithmetic is a multiply and a
+        clamp, and the clamp matters because gains above one would wrap loud
+        audio round to the opposite sign and turn a lowered voice into a
+        crackle.
+        """
+        import array
+
+        from livekit import rtc
+
+        samples = array.array("h")
+        samples.frombytes(bytes(chunk.frame.data))
+        for index, value in enumerate(samples):
+            samples[index] = max(-32_768, min(32_767, int(value * gain)))
+        return _TimedChunk(
+            frame=rtc.AudioFrame(
+                data=samples.tobytes(),
+                sample_rate=chunk.frame.sample_rate,
+                num_channels=chunk.frame.num_channels,
+                samples_per_channel=chunk.frame.samples_per_channel,
+            ),
+            duration_ms=chunk.duration_ms,
+        )
+
+    speaker = InterviewerSpeech(
+        synthesize=synthesize, play=Output(), policy=barge_in, attenuate=quieter
+    )
 
     @room.on("track_unmuted")  # type: ignore[untyped-decorator]
     def _on_unmuted(publication: Any, participant: Any) -> None:

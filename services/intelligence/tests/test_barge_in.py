@@ -177,9 +177,21 @@ class TestReadingThePolicyFromTheController:
 class Chunk:
     """One synthesized fragment, with the time it occupies when played."""
 
-    def __init__(self, duration_ms: int) -> None:
-        """Hold a fragment's duration."""
+    def __init__(self, duration_ms: int, gain: float = 1.0) -> None:
+        """Hold a fragment's duration and how loudly it will play."""
         self.duration_ms = duration_ms
+        self.gain = gain
+
+
+def quieter(chunk: Chunk, gain: float) -> Chunk:
+    """The same fragment at a lower volume.
+
+    Stands in for the composition root's real attenuator, which multiplies the
+    provider's PCM samples. What both have in common is the only thing the
+    interruption logic can check: the chunk that reaches the player is not the
+    chunk that came out of synthesis.
+    """
+    return Chunk(chunk.duration_ms, gain=chunk.gain * gain)
 
 
 class Player:
@@ -215,6 +227,7 @@ def speech(chunks: list[int], policy: BargeInPolicy | None = None) -> tuple:
             synthesize=synthesize,
             play=player,
             policy=policy or platform_default(),
+            attenuate=quieter,
         ),
         player,
     )
@@ -346,6 +359,68 @@ class TestSpeechThatCanBeStopped:
         assert decisions[0].action == "duck"
         assert len(player.played) == 6, "ducking cut the question off"
         assert spoken.interrupted is False
+
+        # And the candidate actually heard a quieter voice, which is the half
+        # that was missing. Ducking used to be a decision with no consequence:
+        # only a stop touched the audio, so a ducking policy played the
+        # question at full volume and the record said it had ducked. The old
+        # test asserted every chunk played unchanged and passed for exactly
+        # the wrong reason.
+        assert speaker.ducked_ms > 0, "the policy ducked and no audio was lowered"
+        lowered = [chunk for chunk in player.played if chunk.gain < 1.0]
+        assert lowered, "every fragment reached the candidate at full volume"
+        # Lowered, not silenced. A duck that muted the voice would be a stop
+        # wearing a different name, and the question would be lost.
+        assert all(chunk.gain > 0 for chunk in lowered)
+
+    def test_the_question_before_the_duck_is_played_untouched(self) -> None:
+        """Ducking starts when the candidate does, not before.
+
+        Attenuating from the first word would lower a question nobody had
+        spoken over, which is the accommodation firing on its own.
+        """
+        policy = platform_default().with_mode("duck")
+        speaker, player = speech([300] * 6, policy)
+
+        async def run() -> None:
+            async def watch() -> None:
+                while speaker.heard_ms < 700:
+                    await asyncio.sleep(0)
+                speaker.heard_candidate(spoken_for_ms=900, energy=0.9)
+
+            watching = asyncio.create_task(watch())
+            await speaker.speak("one two three four five six seven eight nine ten")
+            await watching
+
+        asyncio.run(run())
+
+        assert player.played[0].gain == 1.0, "the opening was quiet before anybody spoke"
+
+    def test_a_duck_does_not_leak_into_the_next_question(self) -> None:
+        """The same rule a stop follows, for the same reason.
+
+        Left set, the interview would get quieter and quieter: every question
+        after the first interruption would play attenuated, and the candidate
+        would have no idea why they could barely hear it.
+        """
+        policy = platform_default().with_mode("duck")
+        speaker, player = speech([300] * 6, policy)
+
+        async def run() -> None:
+            async def watch() -> None:
+                while speaker.heard_ms < 700:
+                    await asyncio.sleep(0)
+                speaker.heard_candidate(spoken_for_ms=900, energy=0.9)
+
+            watching = asyncio.create_task(watch())
+            await speaker.speak("one two three four five six seven eight nine ten")
+            await watching
+            await speaker.speak("and now the next question entirely")
+
+        asyncio.run(run())
+
+        assert speaker.ducked_ms == 0, "the duck carried into the next question"
+        assert player.played[-1].gain == 1.0
 
     def test_an_accommodation_against_interruption_is_not_overridden(self) -> None:
         """Loud, long, clear speech does not interrupt where it is switched off."""

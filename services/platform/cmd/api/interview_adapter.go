@@ -1954,6 +1954,67 @@ func (a interviewAdapter) pacingFor(ctx context.Context, session interview.Sessi
 // failing. Erring towards more room costs a slightly slower interview; erring
 // the other way cuts somebody off mid-thought, and to them it looks like the
 // system deciding they had finished.
+// personaInterruption answers the pinned persona's interruption mode, or empty.
+//
+// Empty for everything that cannot be resolved - no catalogue pinned, a
+// catalogue that predates the field, a persona that leaves it unset - because
+// the platform default is a working policy and a session should not lose its
+// interruption behaviour to a read that did not come back. What it must never
+// do is guess: an unrecognised value is empty rather than a mode, so a typo in
+// a catalogue leaves the default rather than switching interruption off.
+func (a interviewAdapter) personaInterruption(
+	ctx context.Context, session interview.Session,
+) interview.BargeInMode {
+	if a.catalogue == nil {
+		return ""
+	}
+	var config struct {
+		Persona string `json:"persona"`
+	}
+	if err := json.Unmarshal(session.Config, &config); err != nil || config.Persona == "" {
+		return ""
+	}
+	bundle, err := a.sessions.Bundle(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID)
+	if err != nil {
+		return ""
+	}
+	var pinned struct {
+		PinnedInputs []struct {
+			ArtifactType string `json:"artifact_type"`
+			Digest       string `json:"digest"`
+		} `json:"pinned_inputs"`
+	}
+	if err := json.Unmarshal(bundle, &pinned); err != nil {
+		return ""
+	}
+	for _, pin := range pinned.PinnedInputs {
+		if pin.ArtifactType != "catalogue" {
+			continue
+		}
+		catalogue, err := a.catalogue.ByDigest(ctx, pin.Digest, session.TenantID)
+		if err != nil {
+			return ""
+		}
+		for _, persona := range catalogue.Personas {
+			if persona.ID != config.Persona {
+				continue
+			}
+			switch interview.BargeInMode(persona.Interruption) {
+			case interview.BargeInStop:
+				return interview.BargeInStop
+			case interview.BargeInDuck:
+				return interview.BargeInDuck
+			default:
+				// Including "disabled". Switching automatic interruption off
+				// is an accessibility decision about one candidate, not a
+				// style a persona may adopt for everybody who picks it.
+				return ""
+			}
+		}
+	}
+	return ""
+}
+
 func (a interviewAdapter) interactionPolicy(
 	ctx context.Context, session interview.Session,
 ) (interview.PacingPolicy, interview.BargeInPolicy) {
@@ -1970,6 +2031,20 @@ func (a interviewAdapter) interactionPolicy(
 	// from the same function, and a threshold that moved in this file alone
 	// would leave the two enforcing different rules.
 	bargeIn := interview.DefaultBargeInPolicy()
+
+	// The persona's own interruption behaviour, where the pinned catalogue
+	// gives one. Personas differ in how hard they interrupt and the catalogue
+	// says so in prose - "Interrupts less politely than Ama" - which is not
+	// something to infer from: a copy edit would change what a candidate
+	// hears, and nobody editing that sentence would expect to.
+	//
+	// Read before the accommodations below, so an accommodation still
+	// overrides a persona rather than the other way round. A persona is an
+	// interview style; an accommodation is somebody's access to the
+	// interview, and style never wins that argument.
+	if mode := a.personaInterruption(ctx, session); mode != "" {
+		bargeIn.Mode = mode
+	}
 
 	if a.accommodations == nil || session.TenantID == "" {
 		// Practice has no accommodation record to read; its policy is the

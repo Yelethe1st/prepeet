@@ -340,6 +340,22 @@ class AudioChunk(Protocol):
 
 Synthesize = Callable[[str], AsyncIterator[AudioChunk]]
 Play = Callable[[AudioChunk], Awaitable[None]]
+Attenuate = Callable[[AudioChunk, float], AudioChunk]
+"""Answer the same fragment quieter, by the given factor.
+
+Supplied by the composition root because lowering a voice means touching the
+provider's own audio frames, and the interruption logic has no business
+knowing their shape. Required rather than optional: ducking was a label with
+no audio effect for as long as this was something a caller could forget, and
+a candidate talking over an interviewer that did not get quieter is exactly
+the accommodation failing silently."""
+
+DUCK_GAIN = 0.3
+"""How far the voice drops when the interviewer ducks.
+
+Quiet enough that the candidate can hear themselves think over it, loud
+enough that the question is still being asked rather than abandoned - which
+is the whole difference between ducking and stopping."""
 
 
 class InterviewerSpeech:
@@ -353,13 +369,22 @@ class InterviewerSpeech:
     watched continuously and has to reach whatever is speaking now.
     """
 
-    def __init__(self, synthesize: Synthesize, play: Play, policy: BargeInPolicy) -> None:
-        """Wire synthesis, playback and the policy for one room."""
+    def __init__(
+        self,
+        synthesize: Synthesize,
+        play: Play,
+        policy: BargeInPolicy,
+        attenuate: Attenuate,
+    ) -> None:
+        """Wire synthesis, playback, the policy and the way to lower a voice."""
         self._synthesize = synthesize
         self._play = play
         self._policy = policy
+        self._attenuate = attenuate
         self._stop = False
+        self._duck = False
         self._played_ms = 0
+        self._ducked_ms = 0
         # Every decision this utterance produced, in order. Kept so the caller
         # can record why speech stopped, or why it did not stop when the
         # candidate clearly spoke.
@@ -369,6 +394,16 @@ class InterviewerSpeech:
     def policy(self) -> BargeInPolicy:
         """The policy in force, for a caller recording what ran."""
         return self._policy
+
+    @property
+    def ducked_ms(self) -> int:
+        """How much of this utterance the candidate heard at reduced volume.
+
+        A number rather than a flag, because "the policy decided to duck" and
+        "the candidate actually heard a quieter voice" are different claims and
+        only the second one is the accommodation working.
+        """
+        return self._ducked_ms
 
     @property
     def heard_ms(self) -> int:
@@ -412,6 +447,8 @@ class InterviewerSpeech:
         # every ducking persona into a stopping one.
         if decision.interrupt and decision.action == STOP:
             self._stop = True
+        if decision.interrupt and decision.action == DUCK:
+            self._duck = True
         return decision
 
     async def speak(self, text: str) -> Spoken:
@@ -427,7 +464,9 @@ class InterviewerSpeech:
         # silence the next question before its first word, and from the
         # candidate's side the interview would simply stop.
         self._stop = False
+        self._duck = False
         self._played_ms = 0
+        self._ducked_ms = 0
         self.decisions = []
 
         whole_ms = 0
@@ -436,6 +475,14 @@ class InterviewerSpeech:
             whole_ms += duration
             if self._stop:
                 continue
+            if self._duck:
+                # Ducking lasts the rest of the utterance rather than lifting
+                # when the candidate pauses. Restoring mid-question would make
+                # the voice wobble up and down around whatever the microphone
+                # picked up, which is harder to listen through than either
+                # volume on its own.
+                chunk = self._attenuate(chunk, DUCK_GAIN)
+                self._ducked_ms += duration
             await self._play(chunk)
             self._played_ms += duration
 

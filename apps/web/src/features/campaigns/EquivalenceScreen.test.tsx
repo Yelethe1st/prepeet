@@ -104,7 +104,9 @@ describe("the equivalence report", () => {
     show();
 
     await waitFor(() =>
-      expect(screen.getByText(/No interview in this campaign has begun/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/No interview in this campaign has begun/i),
+      ).toBeInTheDocument(),
     );
   });
 
@@ -146,10 +148,14 @@ describe("the equivalence report", () => {
     show();
 
     await waitFor(() =>
-      expect(screen.getByText(/The system did not get there/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/The system did not get there/i),
+      ).toBeInTheDocument(),
     );
     expect(screen.getByText(/A technical failure/i)).toBeInTheDocument();
-    expect(screen.getByText(/The candidate's own decision/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/The candidate's own decision/i),
+    ).toBeInTheDocument();
     // Only the first is named as the thing to act on.
     expect(screen.getByText(/Act on this/i)).toBeInTheDocument();
     expect(
@@ -263,9 +269,9 @@ describe("the equivalence report", () => {
     expect(screen.getByText("sha256:aaa")).toBeInTheDocument();
     expect(screen.getByText("sha256:bbb")).toBeInTheDocument();
     // The cause label, which the plans heading also happens to phrase this way.
-    expect(
-      screen.getAllByText(/different interviews/i).length,
-    ).toBeGreaterThan(1);
+    expect(screen.getAllByText(/different interviews/i).length).toBeGreaterThan(
+      1,
+    );
   });
 
   it("shows nothing about how anybody answered", async () => {
@@ -330,9 +336,7 @@ describe("the equivalence report", () => {
     show();
 
     await waitFor(() =>
-      expect(
-        screen.getByText(/could not be produced/i),
-      ).toBeInTheDocument(),
+      expect(screen.getByText(/could not be produced/i)).toBeInTheDocument(),
     );
     expect(
       screen.getByRole("button", { name: /try again/i }),

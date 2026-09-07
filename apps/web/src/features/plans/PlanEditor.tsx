@@ -6,7 +6,12 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError } from "@/lib/api/client";
 import { Button } from "@/shared/components";
 
-import { draftPlan, reviewPlan, type PlanFinding, type PlanReview } from "./api";
+import {
+  draftPlan,
+  reviewPlan,
+  type PlanFinding,
+  type PlanReview,
+} from "./api";
 import {
   editableNumbers,
   nextVersion,
@@ -103,11 +108,7 @@ export function PlanEditor({
                 max={field.max}
                 onChange={(event) =>
                   setBody((current) =>
-                    withNumber(
-                      current,
-                      field.path,
-                      Number(event.target.value),
-                    ),
+                    withNumber(current, field.path, Number(event.target.value)),
                   )
                 }
               />

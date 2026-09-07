@@ -77,7 +77,11 @@ describe("which version is in use", () => {
    */
   it("names the published version rather than the newest", async () => {
     fetchPlans.mockResolvedValue([
-      version({ version: "2.1.0", status: "draft", plan_id: "00000000-0000-7000-8000-0000000000f2" }),
+      version({
+        version: "2.1.0",
+        status: "draft",
+        plan_id: "00000000-0000-7000-8000-0000000000f2",
+      }),
       version({ version: "2.0.0", status: "published" }),
     ]);
     show();
@@ -90,17 +94,25 @@ describe("which version is in use", () => {
   });
 
   it("says plainly when a plan has never been published", async () => {
-    fetchPlans.mockResolvedValue([version({ version: "1.0.0", status: "draft" })]);
+    fetchPlans.mockResolvedValue([
+      version({ version: "1.0.0", status: "draft" }),
+    ]);
     show();
 
     await waitFor(() =>
-      expect(screen.getByText(/no campaign can use this yet/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/no campaign can use this yet/i),
+      ).toBeInTheDocument(),
     );
   });
 
   it("shows the unfinished version as work in progress", async () => {
     fetchPlans.mockResolvedValue([
-      version({ version: "2.1.0", status: "draft", plan_id: "00000000-0000-7000-8000-0000000000f2" }),
+      version({
+        version: "2.1.0",
+        status: "draft",
+        plan_id: "00000000-0000-7000-8000-0000000000f2",
+      }),
       version({ version: "2.0.0", status: "published" }),
     ]);
     show();
@@ -130,7 +142,9 @@ describe("the lifecycle", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/interviews already running keep the version they started on/i),
+        screen.getByText(
+          /interviews already running keep the version they started on/i,
+        ),
       ).toBeInTheDocument(),
     );
   });
@@ -253,13 +267,17 @@ describe("history", () => {
     );
 
     // One submit button, from the in-progress list, not two.
-    expect(screen.getAllByRole("button", { name: /send for review/i })).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: /send for review/i }),
+    ).toHaveLength(1);
   });
 });
 
 describe("when the library cannot be read", () => {
   it("says the running campaigns are unaffected", async () => {
-    fetchPlans.mockRejectedValue(new ApiError({ status: 500, message: "boom" }));
+    fetchPlans.mockRejectedValue(
+      new ApiError({ status: 500, message: "boom" }),
+    );
     show();
 
     await waitFor(() =>

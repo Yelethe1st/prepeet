@@ -445,7 +445,9 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
           // out a silence. Recorded through the same buffered timeline as
           // everything else, so a release survives a reconnection the way a
           // segment does.
-          onDoneSpeaking={() => timeline.current?.record("candidate.push_to_talk_released")}
+          onDoneSpeaking={() =>
+            timeline.current?.record("candidate.push_to_talk_released")
+          }
         />
       ) : (
         // The session read failed but the room is up: the interview works,

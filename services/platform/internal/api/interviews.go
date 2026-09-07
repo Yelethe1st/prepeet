@@ -220,19 +220,23 @@ var ErrResultNotReady = errors.New("api: the evaluation result is not ready")
 
 // EvaluationResultView mirrors the contract at the port.
 type EvaluationResultView struct {
-	SessionID           string
-	Rubric              RubricPinView
-	AggregationVersion  string
-	ExtractionVersion   string
-	ModelVersion        string
-	PolicyVersion       string
-	Competencies        []CompetencyResultView
-	Evidence            []EvidenceSpanView
-	Contradictions      []ContradictionView
-	Delivery            DeliveryView
-	Omissions           []OmissionView
-	CoverageReached     []string
-	CoverageNotReached  []string
+	SessionID          string
+	Rubric             RubricPinView
+	AggregationVersion string
+	ExtractionVersion  string
+	ModelVersion       string
+	PolicyVersion      string
+	Competencies       []CompetencyResultView
+	Evidence           []EvidenceSpanView
+	Contradictions     []ContradictionView
+	Delivery           DeliveryView
+	Omissions          []OmissionView
+	CoverageReached    []string
+	CoverageNotReached []string
+	// CoverageItems is what happened to each competency and why, where the
+	// session kept a ledger. Empty for sessions that predate one, and the
+	// surface then says the reason is unavailable rather than inventing it.
+	CoverageItems       []ReviewCoverageItemView
 	CoveredCompetencies int
 	TotalCompetencies   int
 	ResultDigest        string
@@ -1518,6 +1522,36 @@ func (i *interviews) GetResults(ctx context.Context, request prepeetapi.GetResul
 	}
 	if body.Coverage.NotReached == nil {
 		body.Coverage.NotReached = []string{}
+	}
+	if len(result.CoverageItems) > 0 {
+		items := make([]struct {
+			CompetencyID string                                              `json:"competency_id"`
+			Explanation  *string                                             `json:"explanation,omitempty"`
+			Reason       *prepeetapi.EvaluationResultViewCoverageItemsReason `json:"reason,omitempty"`
+			Status       prepeetapi.EvaluationResultViewCoverageItemsStatus  `json:"status"`
+		}, 0, len(result.CoverageItems))
+		for _, item := range result.CoverageItems {
+			encoded := struct {
+				CompetencyID string                                              `json:"competency_id"`
+				Explanation  *string                                             `json:"explanation,omitempty"`
+				Reason       *prepeetapi.EvaluationResultViewCoverageItemsReason `json:"reason,omitempty"`
+				Status       prepeetapi.EvaluationResultViewCoverageItemsStatus  `json:"status"`
+			}{
+				CompetencyID: item.CompetencyID,
+				Status:       prepeetapi.EvaluationResultViewCoverageItemsStatus(item.Status),
+			}
+			// The reason and the sentence travel together, so a surface
+			// cannot render one without the other and end up back at a bare
+			// list of names.
+			if item.Reason != "" {
+				reason := prepeetapi.EvaluationResultViewCoverageItemsReason(item.Reason)
+				encoded.Reason = &reason
+				explanation := item.Explanation
+				encoded.Explanation = &explanation
+			}
+			items = append(items, encoded)
+		}
+		body.Coverage.Items = &items
 	}
 	if body.Warnings == nil {
 		body.Warnings = []string{}

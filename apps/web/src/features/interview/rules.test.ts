@@ -209,7 +209,10 @@ describe("the job description step", () => {
     expect(
       stepProblem(
         catalogue,
-        { ...chosen, jobDescription: "We need someone who has run migrations." },
+        {
+          ...chosen,
+          jobDescription: "We need someone who has run migrations.",
+        },
         5,
       ),
     ).toBeNull();
@@ -221,7 +224,11 @@ describe("the job description step", () => {
    */
   it("refuses a description longer than the server accepts", () => {
     expect(
-      stepProblem(catalogue, { ...chosen, jobDescription: "x".repeat(20_001) }, 5),
+      stepProblem(
+        catalogue,
+        { ...chosen, jobDescription: "x".repeat(20_001) },
+        5,
+      ),
     ).toMatch(/too long/i);
   });
 

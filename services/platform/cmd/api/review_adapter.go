@@ -218,26 +218,7 @@ func (a reviewAdapter) coverageProvenance(ctx context.Context, tenantID, session
 	if err != nil {
 		return nil
 	}
-	plan, err := interviewAdapter{
-		sessions: a.sessions, registry: a.registry, catalogue: a.catalogue,
-	}.boundPlan(ctx, session)
-	if err != nil {
-		return nil
-	}
-	events, err := a.events.Replay(ctx, session.ID, session.Mode,
-		session.CandidateID, session.TenantID, 0, 0)
-	if err != nil {
-		return nil
-	}
-
-	var items []api.ReviewCoverageItemView
-	for _, entry := range coverageFrom(plan, events).Items() {
-		items = append(items, api.ReviewCoverageItemView{
-			CompetencyID: entry.ID,
-			Status:       string(entry.Status),
-			Reason:       string(entry.UnreachedReason),
-			Explanation:  entry.Explanation,
-		})
-	}
-	return items
+	return interviewAdapter{
+		sessions: a.sessions, registry: a.registry, catalogue: a.catalogue, events: a.events,
+	}.coverageLedger(ctx, session)
 }

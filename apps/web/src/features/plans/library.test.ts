@@ -43,7 +43,9 @@ describe("grouping versions into plans", () => {
 
     expect(groups).toHaveLength(1);
     expect(groups[0]?.published?.version).toBe("2.0.0");
-    expect(groups[0]?.inProgress.map((entry) => entry.version)).toEqual(["2.1.0"]);
+    expect(groups[0]?.inProgress.map((entry) => entry.version)).toEqual([
+      "2.1.0",
+    ]);
   });
 
   it("keeps every version as history, newest first", () => {
@@ -112,9 +114,15 @@ describe("what can be done to a version", () => {
    */
   it("offers one step per state, and the right one", () => {
     expect(stepsFor(version({ status: "draft" }), viewer)).toEqual(["submit"]);
-    expect(stepsFor(version({ status: "validating" }), viewer)).toEqual(["approve"]);
-    expect(stepsFor(version({ status: "approved" }), viewer)).toEqual(["publish"]);
-    expect(stepsFor(version({ status: "published" }), viewer)).toEqual(["retire"]);
+    expect(stepsFor(version({ status: "validating" }), viewer)).toEqual([
+      "approve",
+    ]);
+    expect(stepsFor(version({ status: "approved" }), viewer)).toEqual([
+      "publish",
+    ]);
+    expect(stepsFor(version({ status: "published" }), viewer)).toEqual([
+      "retire",
+    ]);
   });
 
   /**
@@ -126,7 +134,9 @@ describe("what can be done to a version", () => {
     const mine = version({ status: "approved", drafted_by: viewer });
 
     expect(stepsFor(mine, viewer)).toEqual([]);
-    expect(stepBlockedReason(mine, viewer)).toMatch(/somebody else publishes it/i);
+    expect(stepBlockedReason(mine, viewer)).toMatch(
+      /somebody else publishes it/i,
+    );
   });
 
   it("offers publication to somebody who did not write it", () => {
@@ -140,7 +150,9 @@ describe("what can be done to a version", () => {
     const template = version({ template: true, status: "published" });
 
     expect(stepsFor(template, viewer)).toEqual([]);
-    expect(stepBlockedReason(template, viewer)).toMatch(/nobody can change it/i);
+    expect(stepBlockedReason(template, viewer)).toMatch(
+      /nobody can change it/i,
+    );
   });
 
   it("offers nothing on a retired version, and says why", () => {

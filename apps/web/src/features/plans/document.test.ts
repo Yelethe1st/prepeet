@@ -148,7 +148,11 @@ describe("changing a number", () => {
 
 describe("changing a fallback", () => {
   it("replaces one template and keeps the rest", () => {
-    const changed = withFallback(body(), "reasoning", "Why that, and not the alternative?");
+    const changed = withFallback(
+      body(),
+      "reasoning",
+      "Why that, and not the alternative?",
+    );
 
     expect(changed.fallback_templates.reasoning).toBe(
       "Why that, and not the alternative?",

@@ -201,26 +201,82 @@ describe("the review screen", () => {
             competency_id: "comm",
             status: "unreached",
             reason: "time_expired",
-            explanation: "The interview reached its time limit before this topic came up.",
+            explanation:
+              "The interview reached its time limit before this topic came up.",
           },
           {
             competency_id: "debug",
             status: "unreached",
             reason: "interruption",
-            explanation: "An interruption to the connection took this opportunity away.",
+            explanation:
+              "An interruption to the connection took this opportunity away.",
           },
         ],
       },
     });
 
     expect(
-      await screen.findByText(/reached its time limit before this topic came up/i),
+      await screen.findByText(
+        /reached its time limit before this topic came up/i,
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/interruption to the connection took this opportunity away/i),
+      screen.getByText(
+        /interruption to the connection took this opportunity away/i,
+      ),
     ).toBeInTheDocument();
     // And nothing on the surface reads as a shortfall of the person.
-    expect(screen.queryByText(/failed|did not manage|weak|poor/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/failed|did not manage|weak|poor/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("never renders coverage as a fraction", async () => {
+    // The violation this class was written about and did not check.
+    //
+    // The section led with "1 of 3 competencies came up", captioned "this
+    // describes the interview, not the candidate" - which is the thing a
+    // caption cannot do. A bare fraction in front of a reviewer reads as a
+    // statement about the person however it is worded, and three of five
+    // looks like somebody who managed three. The contract says exactly this
+    // where the field is defined, the comment above the code said it too,
+    // and the code rendered the fraction anyway.
+    renderReview({
+      ...review,
+      coverage: {
+        reached: ["sd"],
+        not_reached: ["comm", "debug"],
+        covered: 1,
+        total: 3,
+        items: [
+          { competency_id: "sd", status: "response_received" },
+          {
+            competency_id: "comm",
+            status: "unreached",
+            reason: "time_expired",
+            explanation:
+              "The interview reached its time limit before this topic came up.",
+          },
+          {
+            competency_id: "debug",
+            status: "unreached",
+            reason: "not_scheduled",
+            explanation: "The plan did not schedule an opportunity for this.",
+          },
+        ],
+      },
+    });
+
+    await screen.findByText(
+      /reached its time limit before this topic came up/i,
+    );
+    expect(screen.queryByText(/1 of 3/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/competencies came up/i)).not.toBeInTheDocument();
+    // And what replaces it carries strictly more: every item, with what
+    // happened to it.
+    expect(
+      screen.getByText(/plan did not schedule an opportunity/i),
+    ).toBeInTheDocument();
   });
 
   it("an interview from before the ledger says the reason is unavailable", async () => {
@@ -228,7 +284,12 @@ describe("the review screen", () => {
     // worse than saying so: a reviewer would read it as fact.
     renderReview({
       ...review,
-      coverage: { reached: ["sd"], not_reached: ["comm"], covered: 1, total: 2 },
+      coverage: {
+        reached: ["sd"],
+        not_reached: ["comm"],
+        covered: 1,
+        total: 2,
+      },
     });
 
     expect(

@@ -174,8 +174,8 @@ const transcript: TranscriptView = {
   orphan_corrections: [],
 };
 
-function renderResults() {
-  vi.mocked(api.getResults).mockResolvedValue(result);
+function renderResults(overrides: Partial<typeof result> = {}) {
+  vi.mocked(api.getResults).mockResolvedValue({ ...result, ...overrides });
   vi.mocked(api.getTranscript).mockResolvedValue(transcript);
   return render(
     <ResultsScreen sessionId="00000000-0000-7000-8000-0000000000e1" />,
@@ -226,6 +226,48 @@ describe("the outcome", () => {
     // Never reached is its own reason, distinct from thin.
     const silent = screen.getByTestId("competency-prioritisation");
     expect(within(silent).getByText(/never came up/i)).toBeInTheDocument();
+  });
+
+  it("says why a competency was not reached, not only that it was not", async () => {
+    // A list of names is the bare-fraction problem one step along. It hands
+    // the reader a gap and no cause, and the cause somebody supplies about
+    // their own practice interview is not a kind one - they assume they
+    // failed to bring it up. "The interview reached its time limit" is a fact
+    // about an interview and reads as one.
+    renderResults({
+      coverage: {
+        reached: ["systems-design"],
+        not_reached: ["prioritisation"],
+        items: [
+          { competency_id: "systems-design", status: "response_received" },
+          {
+            competency_id: "prioritisation",
+            status: "unreached",
+            reason: "time_expired",
+            explanation:
+              "The interview reached its time limit before this topic came up.",
+          },
+        ],
+      },
+    });
+
+    const gaps = await screen.findByLabelText(/coverage and gaps/i);
+    expect(
+      within(gaps).getByText(
+        /reached its time limit before this topic came up/i,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("an interview from before the ledger says the reason is unavailable", async () => {
+    // Inventing one would be worse than saying so: the candidate would read
+    // it as fact about an interview nobody recorded a reason for.
+    renderResults();
+
+    const gaps = await screen.findByLabelText(/coverage and gaps/i);
+    expect(
+      within(gaps).getByText(/ran before the system recorded why/i),
+    ).toBeInTheDocument();
   });
 });
 

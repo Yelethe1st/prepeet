@@ -133,6 +133,12 @@ function ResultsBody({
 }) {
   const segmentRefs = useRef(new Map<number, HTMLDivElement>());
   const spansById = new Map(result.evidence.map((span) => [span.id, span]));
+  // What happened to each competency, by id. Empty for a session that kept no
+  // ledger, and the list below then says the reason is unavailable rather than
+  // leaving a bare name for the reader to explain to themselves.
+  const unreachedItems = new Map(
+    (result.coverage.items ?? []).map((item) => [item.competency_id, item]),
+  );
 
   /** Jump focus to a transcript segment: the evidence-to-source link. */
   const jumpTo = (sequence: number) => {
@@ -330,10 +336,32 @@ function ResultsBody({
             outcome rather than scored low. A missing measurement is not a low
             one.
           </p>
-          <ul className="mt-3 list-inside list-disc text-sm">
-            {result.coverage.not_reached.map((id) => (
-              <li key={id}>{titleOf(id)}</li>
-            ))}
+          {/*
+            The reason, where the session kept a ledger. A list of names on
+            its own is the bare-fraction problem one step along: it invites
+            the reader to supply the missing half themselves, and the half
+            somebody supplies about their own practice interview is not a
+            kind one. "The interview reached its time limit before this came
+            up" is a fact about an interview; a name in a list of gaps is an
+            invitation to guess.
+          */}
+          <ul className="mt-3 space-y-2 text-sm">
+            {result.coverage.not_reached.map((id) => {
+              const item = unreachedItems.get(id);
+              return (
+                <li key={id}>
+                  <span className="font-medium">{titleOf(id)}</span>
+                  {item?.explanation ? (
+                    <p className="mt-0.5 text-fg-2">{item.explanation}</p>
+                  ) : (
+                    <p className="mt-0.5 text-fg-2">
+                      This interview ran before the system recorded why, so the
+                      reason is not available.
+                    </p>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

@@ -2539,10 +2539,42 @@ export interface components {
             model_version: string;
             policy_version: string;
             competencies: components["schemas"]["CompetencyResultView"][];
-            /** @description What the conversation reached and what it did not, by name. */
+            /**
+             * @description What the conversation reached and what it did not, by name, and
+             *     why anything it did not is in the state it is in.
+             *
+             *     A name on its own is the same problem as a bare fraction one step
+             *     along: a list headed "these never came up" invites the reader to
+             *     supply the missing half themselves, and the half a candidate
+             *     supplies about their own practice interview is not a kind one.
+             *     The reason is what makes it a fact about the interview.
+             */
             coverage: {
                 reached: string[];
                 not_reached: string[];
+                /**
+                 * @description Per competency, the state and the process reason that
+                 *     produced it. Present when the session's controller kept a
+                 *     ledger; absent for sessions that predate it, where the lists
+                 *     above are all there is.
+                 */
+                items?: {
+                    competency_id: string;
+                    /** @enum {string} */
+                    status: "not_started" | "opportunity_offered" | "response_received" | "unreached";
+                    /**
+                     * @description What stopped the interview reaching this. Every value
+                     *     is something that happened to the interview; none is
+                     *     something the candidate did wrong.
+                     * @enum {string}
+                     */
+                    reason?: "time_expired" | "interruption" | "declined" | "not_scheduled";
+                    /**
+                     * @description The sentence the candidate reads. Served beside the
+                     *     reason so a surface cannot render the state without it.
+                     */
+                    explanation?: string;
+                }[];
             };
             /**
              * @description The stored evidence spans behind the competency results, so

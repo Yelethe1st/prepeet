@@ -180,7 +180,11 @@ function PlanCard({
           <h3 className="text-sm font-medium">In progress</h3>
           <ul className="space-y-2">
             {group.inProgress.map((entry) => (
-              <VersionRow key={entry.plan_id} version={entry} viewerId={viewerId} />
+              <VersionRow
+                key={entry.plan_id}
+                version={entry}
+                viewerId={viewerId}
+              />
             ))}
           </ul>
         </div>
@@ -200,7 +204,8 @@ function PlanCard({
             aria-expanded={showHistory}
             onClick={() => setShowHistory((open) => !open)}
           >
-            {showHistory ? "Hide" : "Show"} every version ({group.history.length})
+            {showHistory ? "Hide" : "Show"} every version (
+            {group.history.length})
           </button>
           {showHistory ? (
             <ul className="mt-2 space-y-2">

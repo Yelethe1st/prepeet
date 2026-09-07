@@ -162,18 +162,26 @@ function ReviewDocument({ review }: { review: ScreeningReview }) {
         <h2 id="coverage-h" className="text-base font-semibold">
           What the interview covered
         </h2>
+        {/*
+          No fraction. The count used to lead this section - "3 of 5
+          competencies came up" - under a caption saying it described the
+          interview, which is the thing the caption cannot do: a bare fraction
+          in front of a reviewer reads as a statement about the candidate
+          however it is worded, and three of five looks like somebody who
+          managed three. The contract says so where the field is defined, and
+          the code rendered it anyway.
+
+          What replaces it is the list, where each item says what happened to
+          it and why. That carries the same information without the shape of a
+          score, and it is the only form in which a reviewer can act on it:
+          "not reached because the interview ran out of time" is a fact about
+          an interview, and a number is not.
+        */}
         <p className="mt-1 text-sm text-fg-2">
-          {review.coverage.covered} of {review.coverage.total} competencies came up. This
-          describes the interview, not the candidate.
+          What the conversation reached, and why anything it did not is in the
+          state it is in. This describes the interview, not the candidate.
         </p>
 
-        {/*
-          Each item says what happened to it. A count on its own reads as a
-          score however it is captioned: three of five looks like somebody who
-          managed three. The reason is what makes it read as a fact about the
-          interview, so it is rendered beside the item and never as a footnote
-          under the total.
-        */}
         {coverageItems.length > 0 ? (
           <ul className="mt-3 space-y-2">
             {coverageItems.map((item) => (
@@ -182,7 +190,9 @@ function ReviewDocument({ review }: { review: ScreeningReview }) {
                 className="rounded-md border border-border-subtle px-3 py-2 text-sm"
               >
                 <span className="font-medium">{item.competency_id}</span>
-                <span className="ml-2 text-fg-2">{coverageStatusLabel(item.status)}</span>
+                <span className="ml-2 text-fg-2">
+                  {coverageStatusLabel(item.status)}
+                </span>
                 {item.explanation ? (
                   <p className="mt-1 text-sm text-fg-2">{item.explanation}</p>
                 ) : null}

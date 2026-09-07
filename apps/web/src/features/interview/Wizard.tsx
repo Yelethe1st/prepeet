@@ -244,9 +244,7 @@ export function Wizard({
         {step === 4 ? (
           <LengthStep catalogue={data} selection={selection} choose={choose} />
         ) : null}
-        {step === 5 ? (
-          <JobStep selection={selection} choose={choose} />
-        ) : null}
+        {step === 5 ? <JobStep selection={selection} choose={choose} /> : null}
         {step === 6 ? (
           <ReviewStep
             catalogue={data}
@@ -596,7 +594,6 @@ function ReviewStep({
     </div>
   );
 }
-
 
 /**
  * The job this rehearsal is preparing for.

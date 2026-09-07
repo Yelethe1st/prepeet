@@ -379,7 +379,8 @@ func (a interviewAdapter) Review(ctx context.Context, userID, sessionID string) 
 // theirs FIRST, so "not yours" and "not ready" never share an answer: a
 // stranger learns nothing, the owner learns the honest state.
 func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string) (api.EvaluationResultView, error) {
-	if _, err := a.sessions.Get(ctx, sessionID, "practice", userID, ""); err != nil {
+	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
+	if err != nil {
 		if errors.Is(err, interview.ErrNotFound) {
 			return api.EvaluationResultView{}, api.ErrSessionMissing
 		}
@@ -440,6 +441,7 @@ func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string)
 		PolicyVersion:       result.PolicyVersion,
 		CoverageReached:     result.Aggregation.Coverage.Reached,
 		CoverageNotReached:  result.Aggregation.Coverage.NotReached,
+		CoverageItems:       a.coverageLedger(ctx, session),
 		CoveredCompetencies: result.Aggregation.CoveredCompetencies,
 		TotalCompetencies:   result.Aggregation.TotalCompetencies,
 		ResultDigest:        result.ResultDigest,
@@ -2346,4 +2348,42 @@ func groundingFacts(facts []candidate.EffectiveFact) []interview.GroundingFact {
 		})
 	}
 	return grounded
+}
+
+// coverageLedger answers what happened to each competency, and why.
+//
+// The same read for practice and for screening. It lived on the review adapter
+// with "screening" written into it, so a practice candidate was shown a list of
+// competencies that never came up and no reason for any of them - which is the
+// bare-fraction problem one step along. A list headed "these never came up"
+// invites the reader to supply the missing half themselves, and the half
+// somebody supplies about their own interview is not a kind one.
+//
+// Nil where the session's plan cannot be read or the events cannot be
+// replayed, which is a session with no ledger rather than a session whose
+// ledger is empty: the surfaces say the reason is unavailable rather than
+// inventing one.
+func (a interviewAdapter) coverageLedger(
+	ctx context.Context, session interview.Session,
+) []api.ReviewCoverageItemView {
+	plan, err := a.boundPlan(ctx, session)
+	if err != nil {
+		return nil
+	}
+	events, err := a.events.Replay(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return nil
+	}
+
+	var items []api.ReviewCoverageItemView
+	for _, entry := range coverageFrom(plan, events).Items() {
+		items = append(items, api.ReviewCoverageItemView{
+			CompetencyID: entry.ID,
+			Status:       string(entry.Status),
+			Reason:       string(entry.UnreachedReason),
+			Explanation:  entry.Explanation,
+		})
+	}
+	return items
 }

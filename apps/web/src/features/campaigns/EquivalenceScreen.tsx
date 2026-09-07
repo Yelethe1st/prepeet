@@ -155,7 +155,12 @@ export function EquivalenceScreen({ campaignId }: { campaignId: string }) {
     );
   }
 
-  const { status, sessions_compared: compared, plans, divergences } = report.data;
+  const {
+    status,
+    sessions_compared: compared,
+    plans,
+    divergences,
+  } = report.data;
   const words = STATUSES[status];
 
   return (
@@ -250,15 +255,15 @@ function Finding({
   return (
     <li className="rounded-lg border border-border bg-surface p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm font-semibold">{cause?.label ?? divergence.cause}</p>
+        <p className="text-sm font-semibold">
+          {cause?.label ?? divergence.cause}
+        </p>
         <span className="text-2xs uppercase tracking-wide text-fg-3">
           {severity}
         </span>
       </div>
       <p className="mt-2 text-sm text-fg-2">{divergence.explanation}</p>
-      {cause ? (
-        <p className="mt-2 text-sm text-fg-3">{cause.meaning}</p>
-      ) : null}
+      {cause ? <p className="mt-2 text-sm text-fg-3">{cause.meaning}</p> : null}
 
       <dl className="mt-3 grid gap-2 text-2xs text-fg-3 sm:grid-cols-3">
         {divergence.item_id ? (

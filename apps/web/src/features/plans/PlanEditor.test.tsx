@@ -117,7 +117,9 @@ describe("what this plan would do", () => {
       screen.getByRole("complementary", { name: /what this plan would do/i }),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByText(/competencies reached, per role/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/competencies reached, per role/i),
+      ).toBeInTheDocument(),
     );
   });
 
@@ -165,7 +167,9 @@ describe("the two kinds of finding", () => {
     expect(
       screen.getByText(/rl_a reaches 4 competencies/i),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /save this version/i })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /save this version/i }),
+    ).toBeDisabled();
   });
 
   /**
@@ -225,9 +229,7 @@ describe("editing", () => {
   it("says what each number does rather than only naming it", async () => {
     show();
 
-    expect(
-      screen.getByText(/never asked about the rest/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/never asked about the rest/i)).toBeInTheDocument();
     expect(screen.getByText(/longer, not broader/i)).toBeInTheDocument();
   });
 
@@ -297,7 +299,9 @@ describe("when the check itself fails", () => {
     show();
 
     await waitFor(() =>
-      expect(screen.getByText(/guarded by the same check on the server/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/guarded by the same check on the server/i),
+      ).toBeInTheDocument(),
     );
   });
 });
@@ -307,7 +311,9 @@ describe("accessibility", () => {
     const { container } = show();
 
     await waitFor(() =>
-      expect(screen.getByText(/competencies reached, per role/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/competencies reached, per role/i),
+      ).toBeInTheDocument(),
     );
     expect(await axe(container)).toHaveNoViolations();
   });

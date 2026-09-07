@@ -58,7 +58,10 @@ export function groupByReference(versions: PlanVersion[]): PlanGroup[] {
     // opening now would pin.
     if (version.status === "published" && !group.published) {
       group.published = version;
-    } else if (version.status !== "published" && version.status !== "deprecated") {
+    } else if (
+      version.status !== "published" &&
+      version.status !== "deprecated"
+    ) {
       group.inProgress.push(version);
     }
   }
@@ -123,7 +126,10 @@ export function stepBlockedReason(
 }
 
 /** What a step does, in words a person reads before pressing it. */
-export const STEP_LABELS: Record<LifecycleStep, { action: string; effect: string }> = {
+export const STEP_LABELS: Record<
+  LifecycleStep,
+  { action: string; effect: string }
+> = {
   submit: {
     action: "Send for review",
     effect:

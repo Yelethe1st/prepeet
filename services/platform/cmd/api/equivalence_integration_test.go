@@ -129,6 +129,7 @@ func equivalenceInterviews() interviewAdapter {
 	registry := content.NewStore(usagePool)
 	store := interview.NewStore(usagePool)
 	return interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}

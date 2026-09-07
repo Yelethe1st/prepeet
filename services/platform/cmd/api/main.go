@@ -84,6 +84,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Said at startup because "which stage is this running at" is the first
+	// question anybody asks about a controller incident, and reading it out of
+	// the environment afterwards answers what the variable says now rather
+	// than what the process started with.
+	rollout := rolloutFrom(cfg.Controller)
+	log.Info("controller rollout",
+		slog.String("stage", string(rollout.Stage)),
+		slog.String("version", rollout.Version),
+		slog.Int("tenants", len(rollout.Tenants)),
+		slog.Int("campaigns", len(rollout.Campaigns)),
+		slog.Any("screening_gates_unmet", rollout.Screening.Missing()))
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -236,6 +248,7 @@ func main() {
 			// The same reader the profile uses, so a fact they corrected is
 			// the fact the interviewer asks about.
 			candidates: candidate.NewDocuments(candidateStore, uploads, outbox.New(pool)),
+			rollout:    rolloutFrom(cfg.Controller),
 		},
 		Environment: cfg.Environment,
 		AgentToken:  cfg.AgentToken,
@@ -337,5 +350,29 @@ func planBudget(pool *pgxpool.Pool) func(context.Context, interview.Session) (in
 		}
 		target := plan.Time.TargetMinutes * 60
 		return target, target - plan.Time.CloseReserveSeconds
+	}
+}
+
+// rolloutFrom composes the deployment's controller settings into a policy.
+//
+// The mapping is deliberately dull and lives here rather than in the config
+// package, which has no business knowing what an interview is. What it adds is
+// the one thing configuration cannot express: an unrecognised stage name is
+// not an error that stops the process, it is the loop that already works. A
+// deployment that fat-fingers the stage runs interviews the way it ran them
+// yesterday, which is the only failure mode nobody has to be told about.
+func rolloutFrom(settings config.ControllerRollout) interview.RolloutPolicy {
+	return interview.RolloutPolicy{
+		Version:   interview.RolloutStageVersion,
+		Stage:     interview.RolloutStage(settings.Stage),
+		Tenants:   settings.Tenants,
+		Campaigns: settings.Campaigns,
+		Screening: interview.ScreeningGates{
+			PlanApproved:                settings.PlanApproved,
+			RouteApprovedForScreening:   settings.RouteApproved,
+			JurisdictionDetermined:      settings.JurisdictionKnown,
+			FairnessMeasurementApproved: settings.FairnessApproved,
+			EquivalenceReporting:        settings.EquivalenceReports,
+		},
 	}
 }

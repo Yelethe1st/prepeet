@@ -54,6 +54,7 @@ func TestACandidateCanCompleteTheirOwnInterviewInEitherMode(t *testing.T) {
 		}
 
 		adapter := interviewAdapter{
+			rollout:   drivingRollout(),
 			sessions:  store,
 			events:    events,
 			completer: interview.NewCompleter(store),

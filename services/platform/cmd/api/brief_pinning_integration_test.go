@@ -164,6 +164,7 @@ func briefSessionWith(
 func briefAdapter() interviewAdapter {
 	registry := content.NewStore(usagePool)
 	return interviewAdapter{
+		rollout:   drivingRollout(),
 		sessions:  interview.NewStore(usagePool),
 		registry:  registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),

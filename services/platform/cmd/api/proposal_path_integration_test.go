@@ -33,6 +33,7 @@ func controllerAdapter() interviewAdapter {
 	store := interview.NewStore(usagePool)
 	registry := content.NewStore(usagePool)
 	return interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 		completer: interview.NewCompleter(store),

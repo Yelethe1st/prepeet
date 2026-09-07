@@ -171,6 +171,43 @@ type Config struct {
 	// default would be a credential in the repository, and in a deployed
 	// environment it comes from the secret store per PLT-07.
 	AppDatabasePassword string
+
+	// Controller is how far the structured interview controller is switched
+	// on for this deployment (ICT-14).
+	//
+	// Carried as primitives and composed into a policy by the API's
+	// composition root, so this package stays clear of the interview context.
+	Controller ControllerRollout
+}
+
+// ControllerRollout is the deployment's answer about the controller, before
+// the composition root turns it into a policy.
+//
+// Every field's zero value is off. A deployment must not acquire the
+// controller by upgrading, and the first person to discover that it had would
+// be a candidate sitting in an interview it was running.
+type ControllerRollout struct {
+	// Stage names how far the controller reaches: current-only,
+	// structured-shadow, structured-practice, structured-screening-pilot or
+	// structured-general. Anything unrecognised is read as current-only,
+	// because the safe reading of a misconfiguration is the loop that already
+	// works.
+	Stage string
+	// Tenants and Campaigns narrow a stage to named ones. Empty means the
+	// stage applies as widely as the stage itself allows.
+	Tenants   []string
+	Campaigns []string
+	// The screening gates. Only consulted at the screening stages, and each
+	// one is a decision somebody made rather than a switch somebody flipped:
+	// FairnessApproved in particular asserts that the governance question
+	// behind criterion 20 has been answered, and setting it without that is
+	// how hiring decisions get made by a controller whose fairness nobody
+	// defined how to measure.
+	PlanApproved       bool
+	RouteApproved      bool
+	JurisdictionKnown  bool
+	FairnessApproved   bool
+	EquivalenceReports bool
 }
 
 // String renders the configuration for logging with secrets redacted.
@@ -277,6 +314,23 @@ func Load(lookup Lookup) (Config, error) {
 		TemporalTLSCertFile: value(lookup, "PREPEET_TEMPORAL_TLS_CERT_FILE", ""),
 		TemporalTLSKeyFile:  value(lookup, "PREPEET_TEMPORAL_TLS_KEY_FILE", ""),
 
+		// Defaults to the loop that already works. See ControllerRollout.
+		Controller: ControllerRollout{
+			Stage:     value(lookup, "PREPEET_CONTROLLER_STAGE", "current-only"),
+			Tenants:   names(lookup, "PREPEET_CONTROLLER_TENANTS"),
+			Campaigns: names(lookup, "PREPEET_CONTROLLER_CAMPAIGNS"),
+			PlanApproved: value(lookup,
+				"PREPEET_CONTROLLER_PLAN_APPROVED", "") == "true",
+			RouteApproved: value(lookup,
+				"PREPEET_CONTROLLER_ROUTE_APPROVED_FOR_SCREENING", "") == "true",
+			JurisdictionKnown: value(lookup,
+				"PREPEET_CONTROLLER_JURISDICTION_DETERMINED", "") == "true",
+			FairnessApproved: value(lookup,
+				"PREPEET_CONTROLLER_FAIRNESS_APPROVED", "") == "true",
+			EquivalenceReports: value(lookup,
+				"PREPEET_CONTROLLER_EQUIVALENCE_REPORTING", "") == "true",
+		},
+
 		// No defaults. See the field comments.
 		DatabaseURL:         value(lookup, "PREPEET_DATABASE_URL", ""),
 		AppDatabasePassword: value(lookup, "PREPEET_APP_DATABASE_PASSWORD", ""),
@@ -371,6 +425,26 @@ func value(lookup Lookup, key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// names splits a comma-separated setting into identifiers, dropping blanks.
+//
+// Blanks are dropped rather than kept because an empty identifier in a
+// narrowing list matches nothing and reads like a mistake nobody made: a
+// trailing comma would otherwise put an entry in the list that can never be
+// the tenant or campaign a session belongs to.
+func names(lookup Lookup, key string) []string {
+	raw := value(lookup, key, "")
+	if raw == "" {
+		return nil
+	}
+	var found []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			found = append(found, trimmed)
+		}
+	}
+	return found
 }
 
 // number returns a positive integer setting, or the fallback.

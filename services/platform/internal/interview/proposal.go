@@ -220,6 +220,16 @@ const (
 	// RefusalUngroundedInterpretation means the interpretation attached to
 	// this proposal cited something the candidate did not say.
 	RefusalUngroundedInterpretation = "UNGROUNDED_INTERPRETATION"
+	// RefusalControllerNotDriving means the proposal was admissible and the
+	// rollout does not let this session's controller speak.
+	//
+	// Distinct from every other code because it is not about the proposal.
+	// The model did nothing wrong and the state is fine; the deployment has
+	// not been given permission to turn this into sound for this session. A
+	// shadow session that recorded its refusals as content or staleness
+	// problems would be unreadable as a measurement, which is the one thing
+	// shadow is for.
+	RefusalControllerNotDriving = "CONTROLLER_NOT_DRIVING"
 )
 
 // RefusalCodes lists every code this validator can produce, so monitoring and
@@ -236,6 +246,7 @@ func RefusalCodes() []string {
 		RefusalWaitTooLong, RefusalMissingProvenance, RefusalNoProposalIdentifier,
 		RefusalCloseReserve, RefusalPastHardDeadline,
 		RefusalUncertaintyForbidsAction, RefusalUngroundedInterpretation,
+		RefusalControllerNotDriving,
 	}
 	sort.Strings(codes)
 	return codes

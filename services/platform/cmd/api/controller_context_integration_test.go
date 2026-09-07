@@ -92,6 +92,7 @@ func TestTheModelIsBriefedAgainstTheSessionsOwnPinnedPlan(t *testing.T) {
 		store := interview.NewStore(usagePool)
 		registry := content.NewStore(usagePool)
 		adapter := interviewAdapter{
+			rollout:  drivingRollout(),
 			sessions: store, events: interview.NewEvents(store), registry: registry,
 			catalogue: catalog.NewService(registrySource{registry: registry}),
 		}
@@ -143,6 +144,7 @@ func TestTheProjectionFollowsTheConversation(t *testing.T) {
 	events := interview.NewEvents(store)
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: events, registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}
@@ -207,6 +209,7 @@ func TestASessionWhosePlanIsNotPinnedIsRefusedRatherThanImprovised(t *testing.T)
 	store := interview.NewStore(usagePool)
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}
@@ -274,6 +277,7 @@ func TestSeveralRecognitionFinalsBecomeOneAnswerInTheProjection(t *testing.T) {
 
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: events, registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}
@@ -353,6 +357,7 @@ func TestReleasingPushToTalkClosesTheTurnAtThatMoment(t *testing.T) {
 
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: events, registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}
@@ -424,6 +429,7 @@ func TestExtendedThinkingTimeSurvivesARestart(t *testing.T) {
 	adapterOf := func() interviewAdapter {
 		store := interview.NewStore(usagePool)
 		return interviewAdapter{
+			rollout:  drivingRollout(),
 			sessions: store, events: interview.NewEvents(store), registry: registry,
 			catalogue:      catalog.NewService(registrySource{registry: registry}),
 			accommodations: recruiting.NewStore(usagePool),
@@ -483,6 +489,7 @@ func TestPushToTalkTurnsOffAutomaticInterruption(t *testing.T) {
 	adapterOf := func() interviewAdapter {
 		store := interview.NewStore(usagePool)
 		return interviewAdapter{
+			rollout:  drivingRollout(),
 			sessions: store, events: interview.NewEvents(store), registry: registry,
 			catalogue:      catalog.NewService(registrySource{registry: registry}),
 			accommodations: recruiting.NewStore(usagePool),
@@ -567,6 +574,7 @@ func TestAPracticeSessionIsGroundedInItsOwnJobDescription(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	store := interview.NewStore(usagePool)
 	adapter := interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}
@@ -610,6 +618,7 @@ func TestAScreeningSessionIsNeverGroundedHoweverMuchIsStored(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	store := interview.NewStore(usagePool)
 	adapter := interviewAdapter{
+		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}

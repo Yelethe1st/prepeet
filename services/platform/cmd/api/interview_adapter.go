@@ -45,6 +45,20 @@ type interviewAdapter struct {
 	// where grounding is not wired, and a nil reader leaves a session
 	// ungrounded rather than failing it.
 	candidates *candidate.Documents
+	// rollout is how far the controller is switched on for this deployment.
+	//
+	// The zero value decides off for every session, which is the only safe
+	// reading: a deployment must not acquire the controller by upgrading, and
+	// an adapter built without saying what stage it runs at has nobody's
+	// decision behind it.
+	rollout interview.RolloutPolicy
+}
+
+// rolloutFor answers what the controller may do for one session.
+func (a interviewAdapter) rolloutFor(session interview.Session) interview.RolloutDecision {
+	return interview.DecideRollout(a.rollout, interview.SessionFacts{
+		Mode: session.Mode, TenantID: session.TenantID, CampaignID: session.CampaignID,
+	})
 }
 
 // DeliveryBaseline draws the caller's ranges from their own practice
@@ -1185,6 +1199,23 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		return view, nil
 	}
 
+	// The rollout gate again, and deliberately after RecordOutcome. What the
+	// controller would have said is the measurement a shadow stage exists to
+	// take, so it is judged and recorded in full; what changes here is only
+	// whether the judgement becomes a directive.
+	//
+	// Withholding the projection is the gate that matters, and an agent
+	// holding one issued before the stage moved would otherwise keep speaking
+	// under a permission the deployment has withdrawn. Rolling back would
+	// then mean waiting out every live session rather than taking effect.
+	if decision := a.rolloutFor(session); !decision.MaySpeak() {
+		return api.ProposalOutcomeView{
+			Result:     string(interview.ProposalTerminal),
+			ReasonCode: interview.RefusalControllerNotDriving,
+			Detail:     decision.Reason,
+		}, nil
+	}
+
 	// Persist before speak. Everything above this line is a computation that
 	// could be repeated; from here the interviewer owes the candidate words.
 	directive, err := a.sessions.AcceptDirective(ctx, session, outcome.Normalized)
@@ -1303,6 +1334,20 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 	}
 	if err != nil {
 		return nil, err
+	}
+
+	// The rollout gate, and the place it belongs. A session is controlled
+	// exactly when the agent holds a projection, so withholding one is what
+	// makes the shadow guarantee real: the interview runs the loop it always
+	// ran, the controller observes it from the events, and there is no path
+	// from a proposal to a candidate's ears because there are no proposals.
+	//
+	// Refusing further in would have been worse than not gating at all. The
+	// agent speaks only what a directive authorizes, so an observing session
+	// that still received a projection would propose, be refused, and sit
+	// there in silence with a candidate in the room.
+	if decision := a.rolloutFor(session); !decision.MaySpeak() {
+		return nil, nil
 	}
 
 	plan, err := a.boundPlan(ctx, session)

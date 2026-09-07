@@ -1,0 +1,494 @@
+{
+  "pacing_version": "turn-pacing-1",
+  "generator": "services/platform/internal/interview/turn_table_test.go; regenerate with go test ./internal/interview/ -run TurnAssemblyTable -update-turns",
+  "cases": [
+    {
+      "name": "two fragments inside the tolerance are one answer",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "we migrated the payments service",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 4000
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "over about four months",
+          "start_ms": 4500,
+          "end_ms": 6000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 8500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1",
+            "s2"
+          ],
+          "text": "we migrated the payments service over about four months",
+          "start_ms": 1000,
+          "end_ms": 6000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "a silence longer than the tolerance ends the answer",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "we migrated the payments service",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 5100
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "that was the hardest part",
+          "start_ms": 6000,
+          "end_ms": 7000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 9500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1"
+          ],
+          "text": "we migrated the payments service",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        },
+        {
+          "segment_ids": [
+            "s2"
+          ],
+          "text": "that was the hardest part",
+          "start_ms": 6000,
+          "end_ms": 7000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "the same gap is one answer for an accommodated candidate",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 2,
+        "persona_patience_scale": 1.5
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "we migrated the payments service",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 5100
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "over about four months",
+          "start_ms": 6000,
+          "end_ms": 7000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 14000
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1",
+            "s2"
+          ],
+          "text": "we migrated the payments service over about four months",
+          "start_ms": 1000,
+          "end_ms": 7000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 6000
+        }
+      ]
+    },
+    {
+      "name": "releasing push-to-talk ends the answer immediately",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "I think that is everything",
+          "start_ms": 1000,
+          "end_ms": 2000,
+          "confidence": 0.9
+        },
+        {
+          "kind": "push_to_talk_released",
+          "at_ms": 2100
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1"
+          ],
+          "text": "I think that is everything",
+          "start_ms": 1000,
+          "end_ms": 2100,
+          "completion_kind": "push_to_talk_release",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "saying done ends the answer immediately",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "that is my answer",
+          "start_ms": 1000,
+          "end_ms": 2000,
+          "confidence": 0.9
+        },
+        {
+          "kind": "done_answering",
+          "at_ms": 2050
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1"
+          ],
+          "text": "that is my answer",
+          "start_ms": 1000,
+          "end_ms": 2050,
+          "completion_kind": "explicit_done",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "silence during a disconnection does not end the answer",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "we migrated the payments service",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "connection_lost",
+          "at_ms": 3500
+        },
+        {
+          "kind": "silence",
+          "at_ms": 40000
+        },
+        {
+          "kind": "connection_resumed",
+          "at_ms": 41000
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "sorry, I dropped out",
+          "start_ms": 42000,
+          "end_ms": 43000,
+          "confidence": 0.9
+        },
+        {
+          "kind": "silence",
+          "at_ms": 45500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1",
+            "s2"
+          ],
+          "text": "we migrated the payments service sorry, I dropped out",
+          "start_ms": 1000,
+          "end_ms": 43000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {
+            "interrupted": true
+          },
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "a doubtful fragment is flagged and kept",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "we migrated the",
+          "start_ms": 1000,
+          "end_ms": 2000,
+          "confidence": 0.4
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "payments service",
+          "start_ms": 2100,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 5500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1",
+            "s2"
+          ],
+          "text": "we migrated the payments service",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {
+            "low_confidence_segments": [
+              "s1"
+            ]
+          },
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "an answer past the maximum is closed and says so",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 4000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "so there are several things",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "and also this other thing",
+          "start_ms": 3100,
+          "end_ms": 6000,
+          "confidence": 0.95
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1",
+            "s2"
+          ],
+          "text": "so there are several things and also this other thing",
+          "start_ms": 1000,
+          "end_ms": 6000,
+          "completion_kind": "maximum_length",
+          "input_quality": {
+            "truncated": true
+          },
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "silence with nothing said produces no answer at all",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "silence",
+          "at_ms": 5000
+        },
+        {
+          "kind": "silence",
+          "at_ms": 30000
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "an empty recognition opens nothing",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "   ",
+          "start_ms": 1000,
+          "end_ms": 2000,
+          "confidence": 0.9
+        },
+        {
+          "kind": "silence",
+          "at_ms": 5000
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "the stream ending closes the answer in progress",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "and then we shipped it",
+          "start_ms": 1000,
+          "end_ms": 2000,
+          "confidence": 0.95
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1"
+          ],
+          "text": "and then we shipped it",
+          "start_ms": 1000,
+          "end_ms": 2000,
+          "completion_kind": "end_of_stream",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    }
+  ]
+}

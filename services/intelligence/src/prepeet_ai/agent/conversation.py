@@ -14,8 +14,10 @@ the contract's requirement that final segments carry words.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import cast
@@ -31,6 +33,14 @@ from prepeet_ai.agent.ports import (
     TranscriptSegment,
     TranscriptWord,
     Turn,
+)
+from prepeet_ai.agent.turns import (
+    FINAL_SEGMENT,
+    SILENCE,
+    CandidateTurn,
+    PacingPolicy,
+    SpeechSignal,
+    TurnAssembler,
 )
 
 
@@ -71,6 +81,13 @@ PROPOSAL_SCHEMA_VERSION = "action-proposal-2"
 """The proposal shape Go validates. Versioned, because a model prompted
 against one shape and judged against another is being tested on something it
 was never given."""
+
+_STREAM_ENDED: TranscriptSegment | None = None
+"""The sentinel that ends the listening queue.
+
+None rather than a marker object because a queue of optional segments already
+has the shape, and the one place it is compared is by identity against this
+name so the intent survives the reading."""
 
 RESULT_STALE = "refused_stale_recompute"
 """The one refusal that asks the agent to do something rather than to stop.
@@ -152,6 +169,21 @@ class Conversation:
         self._tts = tts
         self._timeline = timeline
         self._clock = clock
+        # Assembly runs under the projection's pacing, or the platform's
+        # defaults where there is none. Unlike interruption there is no safe
+        # "off": an assembler with no tolerance closes the answer the instant
+        # somebody draws breath.
+        pacing = PacingPolicy.from_context(self._context)
+        self._turns = TurnAssembler(pacing)
+        # The end of the last recognition, which silence is measured from.
+        # None before the candidate has said anything at all, which is a
+        # different state from "they finished speaking at zero".
+        self._heard_until: int | None = None
+        # How long to wait for a recognition before treating the room as
+        # quiet. The assembler's own tolerance, so the moment the agent
+        # notices an answer ended is the moment the policy says it ended;
+        # floored so a policy of zero cannot spin.
+        self._quiet_after_s = max(pacing.effective_silence_ms, 250) / 1_000
         # Whether this conversation has asked the platform to seal. One
         # interview has one ending, and an agent that does not know whether
         # it has ended the interview is one that may speak into a sealed one.
@@ -345,8 +377,158 @@ class Conversation:
                 directive_id, "interrupted" if interrupted else "completed", heard
             )
 
+    async def _listen(self) -> AsyncIterator[TranscriptSegment | None]:
+        """Yield each recognition, and None where the room has gone quiet.
+
+        The quiet is why this exists rather than a plain `async for`. A
+        recogniser yields when it hears something and says nothing at all when
+        the candidate stops, so an agent driven only by recognitions has no
+        moment at which to notice that an answer is over. It would wait for
+        the next thing they said, and a candidate who had finished answering
+        and was waiting for the next question would be waiting for an agent
+        waiting for them.
+
+        The recognitions are pumped into a queue rather than awaited directly,
+        because timing out on `__anext__` cancels it, and cancelling an async
+        generator mid-step can leave it unusable. Cancelling a queue read
+        costs nothing.
+        """
+        queue: asyncio.Queue[TranscriptSegment | None] = asyncio.Queue()
+
+        async def pump() -> None:
+            try:
+                async for segment in self._stt.segments():
+                    await queue.put(segment)
+            finally:
+                # The sentinel goes in even if recognition failed: the
+                # interview still has to end, and one that hung waiting for a
+                # provider that had already given up would sit open until a
+                # grace window closed it.
+                await queue.put(_STREAM_ENDED)
+
+        pumping = asyncio.create_task(pump())
+        try:
+            while True:
+                try:
+                    segment = await asyncio.wait_for(queue.get(), self._quiet_after_s)
+                except TimeoutError:
+                    yield None
+                    continue
+                if segment is _STREAM_ENDED:
+                    return
+                yield segment
+        finally:
+            pumping.cancel()
+
+    async def _quiet(self) -> list[CandidateTurn]:
+        """Fold a moment of silence, answering the answer it ended.
+
+        Measured on the room clock, so the silence recorded against the turn
+        is the silence the transcript shows rather than however long this
+        process happened to wait.
+        """
+        closed = self._turns.consume(SpeechSignal(kind=SILENCE, at_ms=self._clock.now_ms()))
+        if closed is None:
+            return []
+        await self._boundary(closed)
+        self._heard_until = None
+        return [closed]
+
+    async def _hear(self, heard: TranscriptSegment) -> list[CandidateTurn]:
+        """Record one recognition and answer the turns it completed.
+
+        Usually none or one. Two is possible and is why this is a list rather
+        than an optional: a long pause can close the previous answer while the
+        recognition that revealed it starts one which immediately runs past
+        the length policy. Returning only the first would leave a whole answer
+        recorded and never responded to.
+
+        The segment always lands, because the transcript is the record of what
+        was said and a fragment held back to see whether more is coming is a
+        fragment missing from it if the connection drops. What waits is the
+        boundary, which is a claim about the answer being over.
+
+        Silence is derived from the segment's own timestamps rather than
+        measured here, which is the same rule the server folds by: a gap
+        between the last thing heard and the start of this one is quiet the
+        candidate spent not speaking, whatever the wall clock did in between.
+        """
+        event = _event("transcript.segment.final", segment_payload(heard))
+        await self._timeline.post([event])
+
+        closed: list[CandidateTurn] = []
+
+        # A pause long enough to end an answer ends it; a pause inside one
+        # does not. Fed before the segment, so the answer it closes is the
+        # previous one rather than the one starting now.
+        gap = self._heard_until is not None and heard.start_ms > self._heard_until
+        if gap:
+            silence = SpeechSignal(kind=SILENCE, at_ms=heard.start_ms)
+            if previous := self._turns.consume(silence):
+                closed.append(previous)
+
+        # The recognition itself, which can also close a turn: an answer that
+        # runs past its maximum does so while somebody is still speaking, so
+        # this return is not always empty and dropping it would lose the whole
+        # answer a length policy had just ended.
+        truncated = self._turns.consume(
+            SpeechSignal(
+                kind=FINAL_SEGMENT,
+                # The id the timeline assigned this segment, so the turn's
+                # citations resolve to rows evaluation can read. A separately
+                # generated id would name nothing.
+                segment_id=str(event["event_id"]),
+                text=heard.text,
+                start_ms=heard.start_ms,
+                end_ms=heard.end_ms,
+                confidence=heard.confidence,
+            )
+        )
+        self._heard_until = heard.end_ms
+        if truncated is not None:
+            closed.append(truncated)
+
+        for turn in closed:
+            await self._boundary(turn)
+        return closed
+
+    async def _boundary(self, turn: CandidateTurn) -> None:
+        """Record that the candidate's answer ended, and why.
+
+        One boundary per answer rather than one per recognition. The server
+        assembles turns from these, so a boundary after every fragment
+        collapsed its assembler as thoroughly as it collapsed this one: the
+        chunking-invariance the fold is tested for held only for event streams
+        the agent never actually produced.
+        """
+        await self._timeline.post(
+            [
+                _event(
+                    "turn.boundary",
+                    {
+                        "speaker": "candidate",
+                        # Why the answer ended, which a reviewer needs and
+                        # cannot recover from the offsets: finishing and being
+                        # cut off by a length policy look identical there.
+                        "completion_kind": turn.completion_kind,
+                        "segment_ids": list(turn.segment_ids),
+                        "pacing_version": turn.pacing_version,
+                        "effective_silence_ms": turn.effective_silence_ms,
+                    },
+                )
+            ]
+        )
+
     async def run(self) -> None:
         """Speak the opening, then alternate: hear an answer, ask the next question.
+
+        An answer, not a fragment. Recognisers finalize mid-sentence, and a
+        loop that asked the model after each one asked it to respond to half a
+        thought: the candidate says "we migrated the payments service", draws
+        breath, and the interviewer follows up on a noun phrase. Assembly is
+        what turns recognitions into the answer somebody actually gave, and it
+        has to happen here, because by the time the server folds the same
+        turns the question has been asked.
 
         However the loop leaves - the interviewer deciding it is finished, the
         candidate's audio ending - the platform is asked to seal exactly once
@@ -359,17 +541,22 @@ class Conversation:
             opening = await self._interviewer.opening()
             await self._offer(opening)
 
-            async for heard in self._stt.segments():
-                await self._timeline.post(
-                    [
-                        _event("transcript.segment.final", segment_payload(heard)),
-                        _event("turn.boundary", {"speaker": "candidate"}),
-                    ]
-                )
-                turn = await self._interviewer.next_question(heard.text)
-                if turn is None:
-                    return
-                await self._offer(turn)
+            async for heard in self._listen():
+                # An empty answer list is mid-answer: the candidate is still
+                # speaking, and asking now is what this mechanism exists to
+                # stop.
+                answers = await self._quiet() if heard is None else await self._hear(heard)
+                for answer in answers:
+                    turn = await self._interviewer.next_question(answer.text)
+                    if turn is None:
+                        return
+                    await self._offer(turn)
+
+            # The audio ended. Whatever was still open is the last thing they
+            # said and belongs in the record; nothing is asked after it,
+            # because there is nobody left to hear the question.
+            if final := self._turns.close():
+                await self._boundary(final)
         finally:
             # In a finally block because an interview left by an exception is
             # still an interview that has ended, and one sealed by the server

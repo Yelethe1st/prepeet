@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 
 from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.conversation import Conversation, spoken_segment
-from prepeet_ai.agent.ports import Spoken, TranscriptSegment, TranscriptWord
+from prepeet_ai.agent.ports import Spoken, TranscriptSegment, TranscriptWord, Turn
 from prepeet_ai.agent.scripted import ScriptedInterviewer
 from prepeet_ai.agent.timeline import PlatformTimeline, TimelineRefusedError, TimelineTarget
 
@@ -54,18 +54,37 @@ class FakeClock(RoomClock):
         return self._ms
 
 
+# How long the candidate is quiet before starting each scripted answer.
+#
+# Longer than the default silence tolerance on purpose. These answers are
+# replies to separate questions, so the assembler has to see them as separate
+# answers; at the old 500ms they were one long answer with a pause in it, which
+# is what that gap actually means now that the agent assembles turns rather
+# than treating every recognition as one.
+ANSWER_PAUSE_MS = 2_500
+
+
 class FakeSTT:
     """Yields the candidate's scripted answers, each after a pause."""
 
-    def __init__(self, clock: FakeClock, answers: list[str]) -> None:
-        """Remember the answers and the clock to stamp them on."""
+    def __init__(self, clock: FakeClock, answers: list[str], falls_silent: bool = False) -> None:
+        """Remember the answers and the clock to stamp them on.
+
+        falls_silent models the ordinary case that the plain fake cannot: a
+        candidate who finishes their last answer and waits for the next
+        question. Without it the stream ends the instant they stop talking,
+        which is a candidate who left the room mid-interview, and an agent
+        tested only against that never has to notice an answer ending while
+        somebody is still sitting there.
+        """
         self._clock = clock
         self._answers = answers
+        self._falls_silent = falls_silent
 
     async def segments(self) -> AsyncIterator[TranscriptSegment]:
         """Yield one final segment per answer, timed on the room clock."""
         for answer in self._answers:
-            self._clock.advance(500)
+            self._clock.advance(ANSWER_PAUSE_MS)
             start = self._clock.now_ms()
             words = answer.split()
             timed = tuple(
@@ -87,6 +106,13 @@ class FakeSTT:
                 confidence=0.9,
                 words=timed,
             )
+        if self._falls_silent:
+            # The room clock moves because the candidate spent that time not
+            # speaking; the real sleep is what lets the agent's own idle wait
+            # actually elapse. Both are needed: the assembler measures silence
+            # on the room clock and the agent notices it on the wall clock.
+            self._clock.advance(ANSWER_PAUSE_MS)
+            await asyncio.sleep(0.35)
 
 
 class FakeTimeline:
@@ -271,6 +297,18 @@ LIVE_CONTEXT: dict[str, object] = {
     "based_on_cursor": 4,
     "expected_state_digest": "sha256:abc",
     "stage_id": "intro",
+    # A real pacing policy, with a tolerance small enough that a test can
+    # actually wait it out. The numbers differ from the platform's; what is
+    # under test here is that the agent applies whatever the projection says,
+    # and turn-assembly.json is where the platform's own numbers are held.
+    "pacing": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 100,
+        "maximum_answer_ms": 180_000,
+        "flush_after_done_ms": 1_500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1,
+    },
 }
 
 
@@ -375,7 +413,7 @@ def _controlled_multi_turn(answers: list[str]) -> tuple[FakeTTS, FakeController]
             "Welcome. Tell me about yourself.",
             ["What did you build last year?", "What would you change?"],
         ),
-        stt=FakeSTT(clock, answers),
+        stt=FakeSTT(clock, answers, falls_silent=True),
         tts=tts,
         timeline=timeline,
         clock=clock,
@@ -383,6 +421,190 @@ def _controlled_multi_turn(answers: list[str]) -> tuple[FakeTTS, FakeController]
     )
     asyncio.run(conversation.run())
     return tts, timeline
+
+
+class CountingInterviewer(ScriptedInterviewer):
+    """A scripted interviewer that remembers what it was asked to respond to."""
+
+    def __init__(self, opening: str, questions: list[str]) -> None:
+        """Start with nothing heard."""
+        super().__init__(opening, questions)
+        self.answers: list[str] = []
+
+    async def next_question(self, candidate_said: str) -> Turn | None:
+        """Keep the answer, then behave as the script says."""
+        self.answers.append(candidate_said)
+        return await super().next_question(candidate_said)
+
+
+class FragmentedSTT:
+    """One answer arriving as several recognitions, as recognisers deliver it.
+
+    The shape the old loop got wrong. A candidate says one sentence and the
+    provider finalizes it in pieces, so an agent that treated each final as an
+    answer asked the model to respond to half a thought.
+    """
+
+    def __init__(self, clock: FakeClock, fragments: list[str]) -> None:
+        """Deliver the fragments back to back, then fall silent."""
+        self._clock = clock
+        self._fragments = fragments
+
+    async def segments(self) -> AsyncIterator[TranscriptSegment]:
+        """Yield each fragment 50ms after the last, inside any real tolerance."""
+        for fragment in self._fragments:
+            self._clock.advance(50)
+            start = self._clock.now_ms()
+            self._clock.advance(400)
+            yield TranscriptSegment(
+                speaker="candidate",
+                text=fragment,
+                start_ms=start,
+                end_ms=self._clock.now_ms(),
+                confidence=0.9,
+                words=(
+                    TranscriptWord(
+                        text=fragment,
+                        start_ms=start,
+                        end_ms=self._clock.now_ms(),
+                        confidence=0.9,
+                    ),
+                ),
+            )
+        self._clock.advance(5_000)
+        await asyncio.sleep(0.35)
+
+
+def boundaries_of(timeline: FakeTimeline, speaker: str) -> list[dict[str, object]]:
+    """Every turn boundary posted for one speaker."""
+    found = []
+    for batch in timeline.batches:
+        for event in batch:
+            if event["type"] != "turn.boundary":
+                continue
+            payload = event["payload"]
+            assert isinstance(payload, dict)
+            if payload.get("speaker") == speaker:
+                found.append(payload)
+    return found
+
+
+class TestTheAgentAsksAboutAnswersRatherThanFragments:
+    """Assembly, where it has to happen: before the question is asked.
+
+    A recogniser finalizes mid-sentence. The candidate says "we migrated the
+    payments service", draws breath, and says "over about four months"; the
+    old loop posted a candidate boundary after each and called the model
+    twice, so the interviewer followed up on a noun phrase while they were
+    still talking. The server assembles the same turns from the events
+    afterwards, which makes the record right and arrives far too late.
+
+    Worse, the boundary per fragment collapsed the server's assembler too. Its
+    chunking-invariance property held only for event streams the agent never
+    produced.
+    """
+
+    def _run(self, fragments: list[str]) -> tuple[CountingInterviewer, FakeTimeline]:
+        # Run controlled, because the projection is where the pacing comes
+        # from and pacing is the whole subject here. LIVE_CONTEXT carries a
+        # tolerance a test can wait out; the platform's own numbers are held
+        # in turn-assembly.json and asserted against Go.
+        clock = FakeClock()
+        timeline = FakeTimeline(ACCEPTED)
+        interviewer = CountingInterviewer("Tell me about a project.", ["And then?"])
+        conversation = Conversation(
+            interviewer=interviewer,
+            stt=FragmentedSTT(clock, fragments),
+            tts=FakeTTS(clock),
+            timeline=timeline,
+            clock=clock,
+            context=LIVE_CONTEXT,
+        )
+        asyncio.run(conversation.run())
+        return interviewer, timeline
+
+    def test_one_answer_in_three_pieces_is_asked_about_once(self) -> None:
+        """Three recognitions, one answer, one question."""
+        interviewer, _ = self._run(
+            ["we migrated the payments service", "over about four months", "with two people"]
+        )
+
+        assert len(interviewer.answers) == 1, (
+            f"the model was asked {len(interviewer.answers)} times about one answer: "
+            f"{interviewer.answers}"
+        )
+
+    def test_the_model_is_given_the_whole_answer(self) -> None:
+        """Joined from the accepted finals, in order, and nothing else."""
+        interviewer, _ = self._run(["we migrated the payments service", "over about four months"])
+
+        assert interviewer.answers[0] == "we migrated the payments service over about four months"
+
+    def test_one_boundary_is_posted_per_answer(self) -> None:
+        """The server's assembler reads these, and one per fragment defeats it."""
+        _, timeline = self._run(
+            ["we migrated the payments service", "over about four months", "with two people"]
+        )
+
+        candidate = boundaries_of(timeline, "candidate")
+        assert len(candidate) == 1, f"{len(candidate)} boundaries for one answer"
+
+    def test_the_boundary_says_why_the_answer_ended(self) -> None:
+        """A reviewer cannot recover this from the offsets.
+
+        Finishing and being cut off by a length policy look identical in the
+        timings, and they are not the same thing to explain.
+        """
+        _, timeline = self._run(["we migrated the payments service"])
+
+        candidate = boundaries_of(timeline, "candidate")
+        assert candidate[0]["completion_kind"] == "silence_timeout"
+        assert candidate[0]["pacing_version"] == "turn-pacing-1"
+
+    def test_the_boundary_cites_the_segments_the_timeline_holds(self) -> None:
+        """Citations that name nothing are worse than no citations.
+
+        Evaluation reads the original segments at their exact offsets, and
+        these ids are what connects an assembled answer to them. An id
+        generated separately from the one the segment was posted under would
+        resolve to no row at all.
+        """
+        _, timeline = self._run(["we migrated the payments service", "over about four months"])
+
+        posted = {
+            str(event["event_id"])
+            for batch in timeline.batches
+            for event in batch
+            if event["type"] == "transcript.segment.final"
+            and isinstance(event["payload"], dict)
+            and event["payload"].get("speaker") == "candidate"
+        }
+        cited = boundaries_of(timeline, "candidate")[0]["segment_ids"]
+        assert isinstance(cited, list)
+        assert set(cited) <= posted, f"cited segments nobody posted: {set(cited) - posted}"
+        assert len(cited) == 2
+
+    def test_every_fragment_still_reaches_the_transcript(self) -> None:
+        """Assembly must not hold recognitions back.
+
+        The transcript is the record of what was said, and a fragment held
+        while the agent waits to see whether more is coming is a fragment
+        missing from it if the connection drops. What waits is the boundary,
+        which is a claim about the answer being over.
+        """
+        _, timeline = self._run(
+            ["we migrated the payments service", "over about four months", "with two people"]
+        )
+
+        candidate_segments = [
+            event
+            for batch in timeline.batches
+            for event in batch
+            if event["type"] == "transcript.segment.final"
+            and isinstance(event["payload"], dict)
+            and event["payload"].get("speaker") == "candidate"
+        ]
+        assert len(candidate_segments) == 3
 
 
 class TestAControlledInterviewKeepsSpeakingPastItsOpening:

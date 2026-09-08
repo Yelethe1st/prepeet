@@ -119,10 +119,19 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
                 "What would you do differently next time?",
             ],
         )
+        # The brief is read whether or not a model runs, because it also says
+        # whether this is a retake. A retake's seal has to say so, and it
+        # used to say "interviewer" for every session because the only reader
+        # of the brief was the model branch.
+        brief = None
+        try:
+            brief = await fetch_brief(timeline_target)
+        except Exception:
+            logger.exception("no brief; the session ends as an interviewer ending")
+
         model_config = ModelConfig.from_env(os.environ)
-        if model_config is not None:
+        if model_config is not None and brief is not None:
             try:
-                brief = await fetch_brief(timeline_target)
                 interviewer = ModelInterviewer(
                     brief=brief,
                     complete=completer_from_config(model_config),
@@ -146,6 +155,7 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
             # exactly as it did, which is what makes the rollout in ICT-14 a
             # per-boundary switch rather than a flag day.
             context=context,
+            ending="retake" if brief is not None and brief.redo_question else "interviewer",
         )
         await conversation.run()
 

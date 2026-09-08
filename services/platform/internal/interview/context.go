@@ -78,6 +78,17 @@ type ControllerContext struct {
 	// provider call and teaches the model a rule that is not true.
 	AllowedActions []ActionKind `json:"allowed_actions"`
 
+	// PendingDirective is an utterance already authorized and not yet
+	// spoken, which a worker joining the room owes the candidate before it
+	// asks the model for anything.
+	//
+	// This is what makes a restart lose no position (criterion 5). The
+	// directive was persisted before the previous worker started speaking,
+	// so the new one finds the question that was owed rather than asking
+	// the model to decide again, which would either repeat a question the
+	// candidate already heard or skip one they were about to.
+	PendingDirective *PendingDirective `json:"pending_directive,omitempty"`
+
 	QuestionsRemainingInStage int `json:"questions_remaining_in_stage"`
 	FollowUpsPerTopic         int `json:"follow_ups_per_topic"`
 
@@ -177,6 +188,9 @@ type TurnBrief struct {
 
 // ProjectionInputs is everything the projection is built from.
 type ProjectionInputs struct {
+	// Pending is the directive in flight, if any. Nil is ordinary: most of
+	// an interview is spent listening.
+	Pending         *Directive
 	Runtime         RuntimeInputs
 	State           RuntimeState
 	Mode            string
@@ -218,6 +232,13 @@ func Project(inputs ProjectionInputs) ControllerContext {
 		RecentQuestions: inputs.RecentQuestions,
 		Fallbacks:       map[string]string{},
 		Rules:           rulesFor(inputs.Mode),
+	}
+	if inputs.Pending != nil {
+		context.PendingDirective = &PendingDirective{
+			DirectiveID: inputs.Pending.ID, Action: string(inputs.Pending.Action),
+			StageID: inputs.Pending.StageID, Content: inputs.Pending.Content,
+			Status: string(inputs.Pending.Status),
+		}
 	}
 
 	// The stage a next question would enter, and its budget. A model told
@@ -264,6 +285,18 @@ func Project(inputs ProjectionInputs) ControllerContext {
 			"This interview was interrupted. Time lost to the interruption is not the candidate's, and nothing they missed is theirs to account for.")
 	}
 	return context
+}
+
+// PendingDirective is the projection's view of an utterance still owed.
+type PendingDirective struct {
+	DirectiveID string `json:"directive_id"`
+	Action      string `json:"action"`
+	StageID     string `json:"stage_id"`
+	Content     string `json:"content"`
+	// Status is accepted or speaking. Speaking means another worker holds
+	// the claim right now; a joining worker that cannot claim it stays
+	// silent rather than starting a second copy over the first.
+	Status string `json:"status"`
 }
 
 // allowedActions computes what is admissible now.

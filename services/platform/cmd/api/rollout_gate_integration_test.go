@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
 
 // The rollout stage, enforced where a session becomes controlled.
@@ -208,8 +210,11 @@ func proposalAgainst(document map[string]any, content string) api.ProposalIn {
 	digest, _ := document["expected_state_digest"].(string)
 	stage, _ := document["stage_id"].(string)
 	return api.ProposalIn{
-		SchemaVersion:   interview.ProposalSchemaVersion,
-		ProposalID:      "00000000-0000-7000-8000-00000000f001",
+		SchemaVersion: interview.ProposalSchemaVersion,
+		// Fresh per call. AcceptDirective is idempotent on this id, so a fixed
+		// one handed the second test the first test's directive row, which
+		// belonged to another session.
+		ProposalID:      id.New().String(),
 		ConnectionEpoch: int(epoch), BasedOnCursor: int(cursor),
 		ExpectedStateDigest: digest,
 		Action:              string(interview.ActionAskQuestion),
@@ -353,5 +358,218 @@ func TestAPersonaCannotSwitchInterruptionOffForEverybody(t *testing.T) {
 					style, policy["mode"])
 			}
 		})
+	}
+}
+
+// Criteria 4 and 5 on the live path: the snapshot is read, and a restarted
+// worker is handed what it owes.
+
+func TestARestartedWorkerIsHandedTheDirectiveStillOwed(t *testing.T) {
+	// The directive was persisted before the previous worker started to
+	// speak. A new worker that asked the model for an opening would decide
+	// again from a state the interview had moved past, so the projection
+	// carries the directive instead.
+	ctx := context.Background()
+	session := controlledSession(t, "practice")
+	store := interview.NewStore(usagePool)
+	registry := content.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+		rollout:   drivingRollout(),
+	}
+	before, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	if _, present := before["pending_directive"]; present {
+		t.Fatal("a fresh session owes nothing and the projection says otherwise")
+	}
+
+	outcome, err := adapter.SubmitProposal(ctx, session.ID, session.CandidateID,
+		proposalAgainst(before, "Tell me about a piece of work you led."))
+	if err != nil || outcome.Directive == nil {
+		t.Fatalf("accepting: %v %+v", err, outcome)
+	}
+
+	// The worker dies here, before claiming. The next one joins.
+	after, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting again: %v", err)
+	}
+	owed, ok := after["pending_directive"].(map[string]any)
+	if !ok {
+		t.Fatalf("the resuming worker was told nothing was owed: %v", after["pending_directive"])
+	}
+	if owed["directive_id"] != outcome.Directive.DirectiveID {
+		t.Fatalf("owed = %v, want %s", owed["directive_id"], outcome.Directive.DirectiveID)
+	}
+	if owed["content"] != "Tell me about a piece of work you led." {
+		t.Fatalf("content = %v", owed["content"])
+	}
+	if owed["status"] != "accepted" {
+		t.Fatalf("status = %v", owed["status"])
+	}
+}
+
+func TestSpeechADeadWorkerLeftInFlightIsRecordedAndReleased(t *testing.T) {
+	// The deadlock. A directive stays 'speaking' if the process speaking it
+	// dies; the unique index then refuses every new directive and a resuming
+	// worker cannot claim the old one because only 'accepted' claims. Nothing
+	// can move, and the candidate sits in silence until a grace window ends
+	// an interview that was never dropped.
+	ctx := context.Background()
+	session := controlledSession(t, "practice")
+	store := interview.NewStore(usagePool)
+	registry := content.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+		rollout:   drivingRollout(),
+	}
+	document, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	outcome, err := adapter.SubmitProposal(ctx, session.ID, session.CandidateID,
+		proposalAgainst(document, "Tell me about a piece of work you led."))
+	if err != nil || outcome.Directive == nil {
+		t.Fatalf("accepting: %v %+v", err, outcome)
+	}
+	if _, err := adapter.ReportSpeech(ctx, session.ID, session.CandidateID,
+		outcome.Directive.DirectiveID, "started", ""); err != nil {
+		t.Fatalf("claiming: %v", err)
+	}
+	// And the worker dies mid-sentence.
+
+	// Not stale yet: another worker may be alive and mid-sentence, and the
+	// projection says so rather than handing the question to a second voice.
+	document, err = adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	if owed, ok := document["pending_directive"].(map[string]any); !ok || owed["status"] != "speaking" {
+		t.Fatalf("a live claim was not reported as speaking: %v", document["pending_directive"])
+	}
+
+	// Past the bound, observed through the projection itself rather than by
+	// calling the store: the projection is the only thing a resuming worker
+	// reads, so it is the projection that has to do the releasing. A
+	// negative bound is "anything started before an hour from now", which
+	// is every row; it stands in for two minutes passing.
+	later := adapter
+	later.speechAbandonedAfter = -time.Hour
+	document, err = later.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	if _, present := document["pending_directive"]; present {
+		t.Fatalf("released speech is still reported as owed: %v", document["pending_directive"])
+	}
+	// The record says what is known, which is nothing about what was heard.
+	if _, found, _ := store.DirectiveInFlight(ctx, session); found {
+		t.Fatal("the directive is still in flight")
+	}
+	// And the interview can move again.
+	next, err := later.SubmitProposal(ctx, session.ID, session.CandidateID,
+		proposalAgainst(document, "What was the hardest decision in that work?"))
+	if err != nil {
+		t.Fatalf("proposing after release: %v", err)
+	}
+	if next.Directive == nil {
+		t.Fatalf("the interview is still deadlocked: %+v", next)
+	}
+}
+
+func TestATamperedSnapshotIsRefusedAndTheStreamStillAnswers(t *testing.T) {
+	// The verified-resume path, running where it never ran before. A
+	// snapshot the fold cannot trust is refused, and the durable stream is
+	// always available and always correct, so the projection is unchanged
+	// rather than failed.
+	ctx := context.Background()
+	session := controlledSession(t, "practice")
+	store := interview.NewStore(usagePool)
+	registry := content.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+		rollout:   drivingRollout(),
+	}
+	honest, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+
+	// A snapshot claiming a state the stream never produced. The digest is
+	// what catches it: an edited snapshot cannot recompute its own.
+	forged := interview.RuntimeState{
+		SchemaVersion: interview.RuntimeSchemaVersion,
+		SessionID:     session.ID, BundleDigest: session.BundleDigest,
+		Phase: interview.PhaseListening, CandidateTurns: 40, FoldedCursor: 0,
+		StateDigest: "sha256:not-what-this-state-folds-to",
+	}
+	if err := store.SaveRuntimeSnapshot(ctx, session, forged); err != nil {
+		t.Fatalf("planting the snapshot: %v", err)
+	}
+
+	served, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting over a forged snapshot: %v", err)
+	}
+	if served["expected_state_digest"] != honest["expected_state_digest"] {
+		t.Fatalf("the forged snapshot was believed: %v", served["expected_state_digest"])
+	}
+	if served["phase"] != honest["phase"] {
+		t.Fatalf("phase = %v, want %v", served["phase"], honest["phase"])
+	}
+}
+
+func TestAnHonestSnapshotResumesToTheSameStateTheStreamFoldsTo(t *testing.T) {
+	// The equivalence criterion 4 is about: snapshot plus tail is the whole
+	// stream. Observed through the projection, which is the only reader.
+	ctx := context.Background()
+	session := controlledSession(t, "practice")
+	store := interview.NewStore(usagePool)
+	registry := content.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+		rollout:   drivingRollout(),
+	}
+	before, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	outcome, err := adapter.SubmitProposal(ctx, session.ID, session.CandidateID,
+		proposalAgainst(before, "Tell me about a piece of work you led."))
+	if err != nil || outcome.Directive == nil {
+		t.Fatalf("accepting: %v %+v", err, outcome)
+	}
+	// SubmitProposal wrote a snapshot. It is now read on every projection.
+	if _, found, err := store.RuntimeSnapshot(ctx, session); err != nil || !found {
+		t.Fatalf("no snapshot after an accepted directive: %v found=%v", err, found)
+	}
+
+	resumed, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting from the snapshot: %v", err)
+	}
+	runtime := interview.RuntimeInputs{
+		SessionID: session.ID, BundleDigest: session.BundleDigest,
+	}
+	runtime.Plan, err = adapter.boundPlan(ctx, session)
+	if err != nil {
+		t.Fatalf("binding the plan: %v", err)
+	}
+	events, err := adapter.events.Replay(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID, 0, 0)
+	if err != nil {
+		t.Fatalf("replaying: %v", err)
+	}
+	folded, err := interview.Fold(runtime, events)
+	if err != nil {
+		t.Fatalf("folding: %v", err)
+	}
+	if resumed["expected_state_digest"] != folded.StateDigest {
+		t.Fatalf("resumed digest %v, full fold %v", resumed["expected_state_digest"], folded.StateDigest)
 	}
 }

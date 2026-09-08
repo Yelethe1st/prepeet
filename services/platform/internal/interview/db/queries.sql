@@ -518,3 +518,17 @@ SELECT result, reason_code, input_tokens, output_tokens
 FROM interview.proposal_outcome
 WHERE session_id = sqlc.arg(session_id)::uuid
 ORDER BY judged_at;
+
+-- name: AbandonStaleSpeech :execrows
+-- Speech a worker started and never finished. A directive stays 'speaking'
+-- forever if the process speaking it dies, and while it does no new directive
+-- can be accepted and no new worker can claim it: the interview is deadlocked
+-- on a promise nobody is keeping. Past the bound, the speech is recorded as
+-- interrupted with nothing known about what was heard, which is the honest
+-- record - the empty spoken_text says "unknown", where an invented one would
+-- say something false with confidence.
+UPDATE interview.directive
+SET status = 'interrupted', spoken_text = '', speech_ended_at = now()
+WHERE session_id = sqlc.arg(session_id)::uuid
+  AND status = 'speaking'
+  AND speech_started_at < now() - make_interval(secs => sqlc.arg(older_than_seconds)::int);

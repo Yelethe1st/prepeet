@@ -52,6 +52,19 @@ type interviewAdapter struct {
 	// an adapter built without saying what stage it runs at has nobody's
 	// decision behind it.
 	rollout interview.RolloutPolicy
+	// speechAbandonedAfter bounds how long a directive may sit 'speaking'
+	// before the projection records the worker speaking it as gone. Zero is
+	// the domain's own bound; a test sets it to the past so the release can
+	// be observed without waiting two minutes.
+	speechAbandonedAfter time.Duration
+}
+
+// abandonBound answers the bound in force.
+func (a interviewAdapter) abandonBound() time.Duration {
+	if a.speechAbandonedAfter == 0 {
+		return interview.SpeechAbandonedAfter
+	}
+	return a.speechAbandonedAfter
 }
 
 // rolloutFor answers what the controller may do for one session.
@@ -1122,11 +1135,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	runtime := interview.RuntimeInputs{
 		SessionID: session.ID, BundleDigest: session.BundleDigest, Plan: plan,
 	}
-	events, err := a.events.Replay(ctx, session.ID, session.Mode, candidateID, session.TenantID, 0, 0)
-	if err != nil {
-		return api.ProposalOutcomeView{}, err
-	}
-	state, err := interview.Fold(runtime, events)
+	events, state, err := a.foldedState(ctx, session, runtime, candidateID)
 	if err != nil {
 		return api.ProposalOutcomeView{}, err
 	}
@@ -1359,13 +1368,22 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 	runtime := interview.RuntimeInputs{
 		SessionID: session.ID, BundleDigest: session.BundleDigest, Plan: plan,
 	}
-	events, err := a.events.Replay(ctx, session.ID, session.Mode, candidateID, session.TenantID, 0, 0)
+	events, state, err := a.foldedState(ctx, session, runtime, candidateID)
 	if err != nil {
 		return nil, err
 	}
-	state, err := interview.Fold(runtime, events)
-	if err != nil {
+
+	// Speech a dead worker left in flight is recorded as interrupted before
+	// the in-flight read, or the deadlock is served to the new worker as a
+	// directive it can never claim.
+	if _, err := a.sessions.AbandonStaleSpeech(ctx, session, a.abandonBound()); err != nil {
 		return nil, err
+	}
+	var pending *interview.Directive
+	if owed, found, err := a.sessions.DirectiveInFlight(ctx, session); err != nil {
+		return nil, err
+	} else if found {
+		pending = &owed
 	}
 	timing, err := a.sessions.TimingPolicyByVersion(ctx, session.TimingPolicyVersion)
 	if err != nil {
@@ -1377,6 +1395,7 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 
 	pacing, bargeIn := a.interactionPolicy(ctx, session)
 	context := interview.Project(interview.ProjectionInputs{
+		Pending:   pending,
 		Grounding: a.groundingFor(ctx, session),
 		Runtime:   runtime, State: state, Mode: session.Mode,
 		Coverage: coverageFrom(plan, events), Timing: timing,
@@ -2386,4 +2405,49 @@ func (a interviewAdapter) coverageLedger(
 		})
 	}
 	return items
+}
+
+// foldedState answers the session's events and its folded runtime state,
+// resuming from the last snapshot where there is one it can trust.
+//
+// The snapshot was written after every accepted directive and read by
+// nothing, so the verified-resume path - the one criterion 4 is about - never
+// ran outside a test. It runs here for both live entry points. The events are
+// still replayed in full, because the coverage ledger, the recent questions
+// and the turn assembly are derived from the whole stream and a snapshot of
+// the fold does not carry them; what the snapshot saves is the fold, and what
+// it proves is that the fold and the stream agree.
+//
+// A refused snapshot is not an error. Resume refuses one it cannot trust - a
+// digest that does not match, another bundle's, a schema this fold does not
+// speak - and the durable stream is always available and always correct, so
+// the fall-back is a full fold rather than a failed turn. The refusal is
+// still worth having: it is the only signal that a snapshot writer and a
+// fold reader have come apart.
+func (a interviewAdapter) foldedState(
+	ctx context.Context, session interview.Session, runtime interview.RuntimeInputs, candidateID string,
+) ([]interview.ControlEvent, interview.RuntimeState, error) {
+	events, err := a.events.Replay(ctx, session.ID, session.Mode, candidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return nil, interview.RuntimeState{}, err
+	}
+
+	snapshot, found, err := a.sessions.RuntimeSnapshot(ctx, session)
+	if err == nil && found {
+		tail := events[:0:0]
+		for _, event := range events {
+			if event.Sequence > snapshot.FoldedCursor {
+				tail = append(tail, event)
+			}
+		}
+		if state, err := interview.Resume(runtime, snapshot, tail); err == nil {
+			return events, state, nil
+		}
+	}
+
+	state, err := interview.Fold(runtime, events)
+	if err != nil {
+		return nil, interview.RuntimeState{}, err
+	}
+	return events, state, nil
 }

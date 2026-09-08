@@ -86,6 +86,7 @@ func main() {
 	var evaluationCompleted outbox.HandlerFunc
 	var mediaStart outbox.HandlerFunc
 	var grace outbox.HandlerFunc
+	var deadline outbox.HandlerFunc
 
 	shutdownTelemetry, err := telemetry.Setup(ctx, telemetryConfig)
 	if err != nil {
@@ -166,6 +167,16 @@ func main() {
 				graceCompleter(ctx, cfg, pool, log))
 			interviewWorker.RegisterActivity(graceActivities.RemainingGrace)
 			interviewWorker.RegisterActivity(graceActivities.ExpireGrace)
+			// Criterion 12: the hard deadline, enforced by a timer rather
+			// than by refusing proposals until the model volunteers to
+			// end. Seals through the same completion path grace does.
+			interviewWorker.RegisterWorkflow(interview.DeadlineWorkflow)
+			deadlineActivities := interview.NewDeadlineActivities(
+				interview.NewStore(pool), interview.NewEvents(interview.NewStore(pool)),
+				graceCompleter(ctx, cfg, pool, log),
+				pinnedPlans{sessions: interview.NewStore(pool), registry: content.NewStore(pool)})
+			interviewWorker.RegisterActivity(deadlineActivities.RemainingUntilDeadline)
+			interviewWorker.RegisterActivity(deadlineActivities.EnforceDeadline)
 			if err := interviewWorker.Start(); err != nil {
 				log.Error("the interview worker did not start", slog.String("error", err.Error()))
 				os.Exit(1)
@@ -173,6 +184,7 @@ func main() {
 			defer interviewWorker.Stop()
 			composition = startComposition(workflows, interview.NewStore(pool))
 			grace = startGraceTimer(workflows)
+			deadline = startDeadlineTimer(workflows)
 			evaluationFailure = recordEvaluationFailure(interview.NewStore(pool))
 			transition := recordEvaluationCompleted(interview.NewStore(pool))
 			project := appendObservations(evaluation.NewStore(pool), progression.NewStore(pool))
@@ -279,7 +291,8 @@ func main() {
 		}
 	}
 
-	router := routes(extraction, composition, evidence, evaluationFailure, evaluationCompleted, mediaStart, grace)
+	router := routes(extraction, composition, evidence, evaluationFailure, evaluationCompleted,
+		both(mediaStart, deadline), grace)
 	for eventType, disposition := range router.Routes() {
 		log.Info("outbox route registered",
 			slog.String("event_type", eventType),
@@ -390,6 +403,9 @@ func routes(extraction, composition, evidence, evaluationFailure, evaluationComp
 	if evaluationCompleted != nil {
 		router.Handle("evaluation.completed.v1", evaluationCompleted)
 	}
+	// RTC-05 and criterion 12 both start from a started session: egress, and
+	// the deadline timer. Composed by the caller, because the router takes
+	// one handler per event.
 	if mediaStart != nil {
 		router.Handle("interview.session_started.v1", mediaStart)
 	}

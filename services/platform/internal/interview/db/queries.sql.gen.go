@@ -12,6 +12,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const abandonStaleSpeech = `-- name: AbandonStaleSpeech :execrows
+UPDATE interview.directive
+SET status = 'interrupted', spoken_text = '', speech_ended_at = now()
+WHERE session_id = $1::uuid
+  AND status = 'speaking'
+  AND speech_started_at < now() - make_interval(secs => $2::int)
+`
+
+type AbandonStaleSpeechParams struct {
+	SessionID        string
+	OlderThanSeconds int32
+}
+
+// Speech a worker started and never finished. A directive stays 'speaking'
+// forever if the process speaking it dies, and while it does no new directive
+// can be accepted and no new worker can claim it: the interview is deadlocked
+// on a promise nobody is keeping. Past the bound, the speech is recorded as
+// interrupted with nothing known about what was heard, which is the honest
+// record - the empty spoken_text says "unknown", where an invented one would
+// say something false with confidence.
+func (q *Queries) AbandonStaleSpeech(ctx context.Context, arg AbandonStaleSpeechParams) (int64, error) {
+	result, err := q.db.Exec(ctx, abandonStaleSpeech, arg.SessionID, arg.OlderThanSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const advanceSessionEpoch = `-- name: AdvanceSessionEpoch :execrows
 UPDATE interview.sessions
 SET connection_epoch = $1::integer, accepted_sequence = 0

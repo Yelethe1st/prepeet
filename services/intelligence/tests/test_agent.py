@@ -14,6 +14,7 @@ import http.server
 import json
 import threading
 from collections.abc import AsyncIterator
+from typing import ClassVar
 
 from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.conversation import Conversation, spoken_segment
@@ -1054,3 +1055,121 @@ class TestTheTimelineClient:
                 raise AssertionError("a 401 was swallowed")
         finally:
             httpd.shutdown()
+
+
+class TestARestartedWorkerSpeaksWhatWasOwed:
+    """Criterion 5: a restart loses no position and repeats no heard question.
+
+    The directive was persisted before the previous worker started speaking.
+    A new worker that asked the model for an opening would be deciding again
+    from a state the interview had already moved past, and would either repeat
+    a question the candidate heard or skip the one they were waiting for. The
+    projection carries the directive still owed, and the new worker speaks
+    that and nothing else.
+    """
+
+    OWED: ClassVar[dict[str, object]] = {
+        "directive_id": "11111111-1111-7000-8000-000000000009",
+        "action": "ask_question",
+        "stage_id": "depth",
+        "content": "What did you weigh in that decision?",
+        "status": "accepted",
+    }
+
+    def _resume(self, timeline: FakeTimeline) -> tuple[CountingInterviewer, FakeTTS]:
+        """Join a room whose projection says a question is still owed."""
+        clock = FakeClock()
+        tts = FakeTTS(clock)
+        interviewer = CountingInterviewer("Welcome. Tell me about yourself.", ["And then?"])
+        conversation = Conversation(
+            interviewer=interviewer,
+            stt=FakeSTT(clock, []),
+            tts=tts,
+            timeline=timeline,
+            clock=clock,
+            context={**LIVE_CONTEXT, "pending_directive": self.OWED},
+        )
+        asyncio.run(conversation.run())
+        return interviewer, tts
+
+    def test_the_owed_directive_is_spoken_instead_of_a_new_opening(self) -> None:
+        """The question the candidate was waiting for, and not a fresh one."""
+        timeline = FakeTimeline(ACCEPTED)
+
+        _, tts = self._resume(timeline)
+
+        assert tts.spoken == ["What did you weigh in that decision?"]
+        assert timeline.proposals == [], "the resuming worker asked the model to decide again"
+
+    def test_the_claim_still_happens_so_two_workers_cannot_both_speak(self) -> None:
+        """Resuming goes through the same claim every utterance does."""
+        timeline = FakeTimeline(ACCEPTED)
+
+        self._resume(timeline)
+
+        assert timeline.speech[0] == (self.OWED["directive_id"], "started", "")
+
+    def test_a_directive_another_worker_holds_is_left_to_them(self) -> None:
+        """Silence, and no opening either.
+
+        A claim refused means somebody else is mid-sentence. Starting the
+        owed question again would play it over theirs; asking for an opening
+        would open an interview somebody is already running.
+        """
+        timeline = FakeTimeline(ACCEPTED)
+        timeline.claims_refused = True
+
+        _, tts = self._resume(timeline)
+
+        assert tts.spoken == []
+        assert timeline.proposals == []
+
+
+class TestTheEndingSaysWhatHappened:
+    """Criterion 14: every ending names itself, so the seal can converge on one.
+
+    The agent used to seal every session as an interviewer ending. A retake's
+    single answer landing and an interview run out of time are different
+    endings, and a record that filed them all under one name has no way to
+    find either afterwards.
+    """
+
+    def test_a_retake_seals_as_a_retake(self) -> None:
+        """The reason the worker passed is the reason the platform is asked to seal with."""
+        clock = FakeClock()
+        timeline = FakeTimeline()
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("One more time: what would you change?", []),
+            stt=FakeSTT(clock, ["I would ship smaller."]),
+            tts=FakeTTS(clock),
+            timeline=timeline,
+            clock=clock,
+            ending="retake",
+        )
+        asyncio.run(conversation.run())
+
+        assert timeline.endings == ["retake"]
+
+    def test_running_out_of_time_seals_as_a_deadline(self) -> None:
+        """The refusal that means the interview is over is acted on.
+
+        Past the ceiling the controller refuses everything but ending. An
+        agent that logged that and kept listening would leave a candidate who
+        has been told nothing sitting in silence until the platform's timer
+        sealed for them, with a record saying the interviewer ended it.
+        """
+        clock = FakeClock()
+        tts = FakeTTS(clock)
+        timeline = FakeTimeline({"result": "refused_terminal", "reason_code": "PAST_HARD_DEADLINE"})
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("Welcome.", ["And then?"]),
+            stt=FakeSTT(clock, ["An answer."]),
+            tts=tts,
+            timeline=timeline,
+            clock=clock,
+            context=LIVE_CONTEXT,
+        )
+        asyncio.run(conversation.run())
+
+        assert timeline.endings == ["deadline"]
+        assert tts.spoken == [], "something was spoken past the ceiling"

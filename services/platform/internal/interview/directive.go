@@ -125,6 +125,17 @@ func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal A
 		}
 		return Directive{}, fmt.Errorf("interview: writing the directive: %w", err)
 	}
+	// The idempotent insert answers the row the id already names, whichever
+	// session wrote it. A proposal id is the agent's own UUID and will not
+	// collide across sessions in practice, and a guarantee that rests on
+	// "in practice" is the kind that fails in a test fixture first and a
+	// redelivered message second. Another session's row is not a directive
+	// this session owes.
+	if row.SessionID != session.ID {
+		return Directive{}, fmt.Errorf(
+			"interview: proposal %s already names a directive in session %s, not %s",
+			proposal.ProposalID, row.SessionID, session.ID)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Directive{}, err
 	}
@@ -257,4 +268,37 @@ func directiveFrom(id, sessionID string, epoch, cursor int32,
 		Status: DirectiveStatus(status), SpokenText: spokenText,
 		AcceptedAt: acceptedAt, SpeechStartedAt: startedAt, SpeechEndedAt: endedAt,
 	}
+}
+
+// SpeechAbandonedAfter bounds how long a directive may sit in 'speaking'
+// before it is taken to have been abandoned.
+//
+// Two minutes is far longer than any authorized utterance takes to play and
+// far shorter than an interview: a question is a few sentences, and a worker
+// that has been "speaking" one for two minutes is a worker that is gone.
+const SpeechAbandonedAfter = 2 * time.Minute
+
+// AbandonStaleSpeech records speech a dead worker left in flight as
+// interrupted, and answers whether it did.
+//
+// The deadlock this breaks: a directive stays 'speaking' if the process
+// speaking it dies, the partial unique index then refuses every new directive,
+// and a resuming worker cannot claim the old one because only 'accepted'
+// claims. Nothing can move, and the candidate sits in silence until a grace
+// window ends an interview that was never dropped.
+//
+// It is recorded as interrupted with nothing known about what was heard.
+// The empty spoken text is the honest record. What reached the candidate is
+// unknowable from here, and an invented value would say something false with
+// the confidence of a measurement.
+func (s *Store) AbandonStaleSpeech(ctx context.Context, session Session, olderThan time.Duration) (bool, error) {
+	var abandoned int64
+	err := s.updateDirective(ctx, session, func(queries *db.Queries) (int64, error) {
+		rows, err := queries.AbandonStaleSpeech(ctx, db.AbandonStaleSpeechParams{
+			SessionID: session.ID, OlderThanSeconds: int32(olderThan / time.Second),
+		})
+		abandoned = rows
+		return rows, err
+	})
+	return abandoned > 0, err
 }

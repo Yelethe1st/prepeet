@@ -89,6 +89,9 @@ None rather than a marker object because a queue of optional segments already
 has the shape, and the one place it is compared is by identity against this
 name so the intent survives the reading."""
 
+REASON_PAST_HARD_DEADLINE = "PAST_HARD_DEADLINE"
+"""The refusal that means the interview is over whatever is proposed next."""
+
 RESULT_STALE = "refused_stale_recompute"
 """The one refusal that asks the agent to do something rather than to stop.
 Go separates recomputable from terminal precisely so this branch exists: the
@@ -157,8 +160,16 @@ class Conversation:
         timeline: Timeline,
         clock: RoomClock,
         context: dict[str, object] | None = None,
+        ending: str = "interviewer",
     ) -> None:
-        """Wire the ports for one room."""
+        """Wire the ports for one room.
+
+        ending names which ending this conversation's own seal is, in the
+        words the platform accepts: "interviewer" for an interview the model
+        finished, "retake" for a redo session whose one answer has landed.
+        The record reads it back as what happened, so a retake sealed as an
+        interviewer ending is a retake nobody can find afterwards.
+        """
         # The controller's projection, when the platform served one. Without
         # it nothing is proposed and the loop runs as it did, because the
         # controller rolls out per boundary and the session without a
@@ -188,6 +199,11 @@ class Conversation:
         # interview has one ending, and an agent that does not know whether
         # it has ended the interview is one that may speak into a sealed one.
         self._ended = False
+        self._ending = ending
+        # Set when the controller refuses because the clock has run out. The
+        # loop reads it and ends with the deadline's own reason rather than
+        # waiting for a candidate who has been told nothing to leave.
+        self._out_of_time = False
 
     @property
     def _controlled(self) -> bool:
@@ -308,6 +324,13 @@ class Conversation:
             if isinstance(directive, dict):
                 return directive
 
+        if outcome.get("reason_code") == REASON_PAST_HARD_DEADLINE:
+            # The ceiling is reached and the controller will accept nothing
+            # but an ending. Waiting for the model to propose one is waiting
+            # on the thing that just failed to; the platform's own timer will
+            # seal eventually, and this seals now, with the reason that names
+            # what happened.
+            self._out_of_time = True
         logger.info(
             "proposal refused; nothing spoken",
             extra={
@@ -538,8 +561,12 @@ class Conversation:
         abandoned an interview they had completed.
         """
         try:
-            opening = await self._interviewer.opening()
-            await self._offer(opening)
+            if not await self._resume_owed_speech():
+                opening = await self._interviewer.opening()
+                await self._offer(opening)
+            if self._ran_out_of_time():
+                await self._end_once()
+                return
 
             async for heard in self._listen():
                 # An empty answer list is mid-answer: the candidate is still
@@ -551,6 +578,8 @@ class Conversation:
                     if turn is None:
                         return
                     await self._offer(turn)
+                    if self._ran_out_of_time():
+                        return
 
             # The audio ended. Whatever was still open is the last thing they
             # said and belongs in the record; nothing is asked after it,
@@ -575,4 +604,42 @@ class Conversation:
         if self._ended:
             return
         self._ended = True
-        await self._timeline.end("interviewer")
+        await self._timeline.end("deadline" if self._out_of_time else self._ending)
+
+    def _ran_out_of_time(self) -> bool:
+        """Whether a refusal has said the interview is over.
+
+        A method rather than the attribute read directly, because the flag is
+        set inside _authorize and a type checker reading the loop cannot see
+        that; it narrows the attribute to its initial False and reports the
+        ending as unreachable, which is the opposite of the truth.
+        """
+        return self._out_of_time
+
+    async def _resume_owed_speech(self) -> bool:
+        """Speak the directive a previous worker left owed, if there is one.
+
+        Answers whether this conversation is resuming rather than starting,
+        in which case the model is not asked for an opening: the interview
+        already has one, and asking again would either repeat a question the
+        candidate heard or skip the one they were waiting for.
+
+        The claim inside _say is what makes this safe against a worker that
+        is still alive. A directive already being spoken cannot be claimed,
+        so this one stays silent rather than starting a second copy of the
+        question over the first - and still does not ask for an opening,
+        because an interview somebody else is running is not one to open.
+        """
+        if not self._controlled:
+            return False
+        owed = self._context.get("pending_directive")
+        if not isinstance(owed, dict) or not owed.get("directive_id"):
+            return False
+        turn = Turn(
+            text=str(owed.get("content", "")),
+            latency_ms=0,
+            model_version="resumed",
+            action=str(owed.get("action", "ask_question")),
+        )
+        await self._say(turn, owed)
+        return True

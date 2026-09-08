@@ -484,7 +484,22 @@ type ResponseMeta struct {
 	// audio segment, a truncated document. Stable identifiers, not prose.
 	Warnings []string `protobuf:"bytes,8,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	// What answering cost.
-	Usage         *Usage `protobuf:"bytes,9,opt,name=usage,proto3" json:"usage,omitempty"`
+	Usage *Usage `protobuf:"bytes,9,opt,name=usage,proto3" json:"usage,omitempty"`
+	// The route that produced the answer, as the pinned policy names it, or the
+	// floor's own name for a deterministic answer. Recorded on the result so a
+	// session says which route judged it.
+	Route string `protobuf:"bytes,10,opt,name=route,proto3" json:"route,omitempty"`
+	// True when the primary route did not answer and the fallback did. The
+	// result is labelled with it: a fallback result is never presented as
+	// equivalent to the preferred route's unless equivalence was measured.
+	FallbackUsed bool `protobuf:"varint,11,opt,name=fallback_used,json=fallbackUsed,proto3" json:"fallback_used,omitempty"`
+	// The route that was tried first when fallback_used is true, so the record
+	// carries the failed preferred route as well as the accepted one.
+	AttemptedRoute string `protobuf:"bytes,12,opt,name=attempted_route,json=attemptedRoute,proto3" json:"attempted_route,omitempty"`
+	// Why the attempted route did not answer, from the gateway's closed failure
+	// taxonomy (timeout, provider_unavailable, invalid_structured_output,
+	// ungrounded_output, route_not_configured, ...). Empty when nothing failed.
+	FailureClass  string `protobuf:"bytes,13,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -580,6 +595,34 @@ func (x *ResponseMeta) GetUsage() *Usage {
 		return x.Usage
 	}
 	return nil
+}
+
+func (x *ResponseMeta) GetRoute() string {
+	if x != nil {
+		return x.Route
+	}
+	return ""
+}
+
+func (x *ResponseMeta) GetFallbackUsed() bool {
+	if x != nil {
+		return x.FallbackUsed
+	}
+	return false
+}
+
+func (x *ResponseMeta) GetAttemptedRoute() string {
+	if x != nil {
+		return x.AttemptedRoute
+	}
+	return ""
+}
+
+func (x *ResponseMeta) GetFailureClass() string {
+	if x != nil {
+		return x.FailureClass
+	}
+	return ""
 }
 
 // Asks for a document to be read into a structured profile.
@@ -1427,7 +1470,15 @@ type EvaluateTurnsRequest struct {
 	BundleDigest string `protobuf:"bytes,3,opt,name=bundle_digest,json=bundleDigest,proto3" json:"bundle_digest,omitempty"`
 	// The turns to evaluate, by reference: a turn carries transcript content,
 	// which stays in storage under its own access rules.
-	Turns         []*ObjectRef `protobuf:"bytes,4,rep,name=turns,proto3" json:"turns,omitempty"`
+	Turns []*ObjectRef `protobuf:"bytes,4,rep,name=turns,proto3" json:"turns,omitempty"`
+	// The policy the stage runs under, resolved by Go from the session bundle's
+	// own pins and verified against each pinned digest before it is sent: the
+	// rubric (whose criteria and anchors the extractor reads) and the model
+	// policy (which names the route). Carried on the request rather than widened
+	// into the sealed input, because the sealed input is the conversation as
+	// evaluated and has five readers; policy versions independently of it.
+	// Empty means the deterministic floor, exactly as before the field existed.
+	PinnedInputs  []*PinnedArtifact `protobuf:"bytes,5,rep,name=pinned_inputs,json=pinnedInputs,proto3" json:"pinned_inputs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1486,6 +1537,13 @@ func (x *EvaluateTurnsRequest) GetBundleDigest() string {
 func (x *EvaluateTurnsRequest) GetTurns() []*ObjectRef {
 	if x != nil {
 		return x.Turns
+	}
+	return nil
+}
+
+func (x *EvaluateTurnsRequest) GetPinnedInputs() []*PinnedArtifact {
+	if x != nil {
+		return x.PinnedInputs
 	}
 	return nil
 }
@@ -1632,6 +1690,15 @@ type EvaluateSessionRequest struct {
 	// The exact rubric version, so an edited rubric cannot change what this
 	// evaluation meant.
 	RubricVersion string `protobuf:"bytes,6,opt,name=rubric_version,json=rubricVersion,proto3" json:"rubric_version,omitempty"`
+	// The pinned rubric and model policy bodies, digest-verified by Go, as on
+	// EvaluateTurnsRequest. The assessor reads criteria and anchors from the
+	// rubric and its route from the policy.
+	PinnedInputs []*PinnedArtifact `protobuf:"bytes,7,rep,name=pinned_inputs,json=pinnedInputs,proto3" json:"pinned_inputs,omitempty"`
+	// The evidence already grounded, validated and stored for this session, with
+	// the server-controlled identifiers the assessment must cite. The assessor
+	// reasons over stored evidence only: it can cite an identifier and can never
+	// mint one.
+	Evidence      []*StoredEvidence `protobuf:"bytes,8,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1708,6 +1775,100 @@ func (x *EvaluateSessionRequest) GetRubricVersion() string {
 	return ""
 }
 
+func (x *EvaluateSessionRequest) GetPinnedInputs() []*PinnedArtifact {
+	if x != nil {
+		return x.PinnedInputs
+	}
+	return nil
+}
+
+func (x *EvaluateSessionRequest) GetEvidence() []*StoredEvidence {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+// One stored evidence span, as the assessor may cite it.
+type StoredEvidence struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server-controlled identifier the assessment cites.
+	Id           string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	CompetencyId string `protobuf:"bytes,2,opt,name=competency_id,json=competencyId,proto3" json:"competency_id,omitempty"`
+	// supporting, contradictory, claim_unverified or gap.
+	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The candidate turn the span was quoted from, and the exact quote.
+	SegmentSequence uint32 `protobuf:"varint,4,opt,name=segment_sequence,json=segmentSequence,proto3" json:"segment_sequence,omitempty"`
+	Quote           string `protobuf:"bytes,5,opt,name=quote,proto3" json:"quote,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *StoredEvidence) Reset() {
+	*x = StoredEvidence{}
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StoredEvidence) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StoredEvidence) ProtoMessage() {}
+
+func (x *StoredEvidence) ProtoReflect() protoreflect.Message {
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StoredEvidence.ProtoReflect.Descriptor instead.
+func (*StoredEvidence) Descriptor() ([]byte, []int) {
+	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *StoredEvidence) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *StoredEvidence) GetCompetencyId() string {
+	if x != nil {
+		return x.CompetencyId
+	}
+	return ""
+}
+
+func (x *StoredEvidence) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *StoredEvidence) GetSegmentSequence() uint32 {
+	if x != nil {
+		return x.SegmentSequence
+	}
+	return 0
+}
+
+func (x *StoredEvidence) GetQuote() string {
+	if x != nil {
+		return x.Quote
+	}
+	return ""
+}
+
 // The session's evaluation.
 type EvaluateSessionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1728,7 +1889,7 @@ type EvaluateSessionResponse struct {
 
 func (x *EvaluateSessionResponse) Reset() {
 	*x = EvaluateSessionResponse{}
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[19]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1740,7 +1901,7 @@ func (x *EvaluateSessionResponse) String() string {
 func (*EvaluateSessionResponse) ProtoMessage() {}
 
 func (x *EvaluateSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[19]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1753,7 +1914,7 @@ func (x *EvaluateSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateSessionResponse.ProtoReflect.Descriptor instead.
 func (*EvaluateSessionResponse) Descriptor() ([]byte, []int) {
-	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{19}
+	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *EvaluateSessionResponse) GetMeta() *ResponseMeta {
@@ -1794,7 +1955,7 @@ type AnalyzeArticulationRequest struct {
 
 func (x *AnalyzeArticulationRequest) Reset() {
 	*x = AnalyzeArticulationRequest{}
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[20]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1806,7 +1967,7 @@ func (x *AnalyzeArticulationRequest) String() string {
 func (*AnalyzeArticulationRequest) ProtoMessage() {}
 
 func (x *AnalyzeArticulationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[20]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1819,7 +1980,7 @@ func (x *AnalyzeArticulationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeArticulationRequest.ProtoReflect.Descriptor instead.
 func (*AnalyzeArticulationRequest) Descriptor() ([]byte, []int) {
-	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{20}
+	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AnalyzeArticulationRequest) GetContext() *RequestContext {
@@ -1865,7 +2026,7 @@ type AnalyzeArticulationResponse struct {
 
 func (x *AnalyzeArticulationResponse) Reset() {
 	*x = AnalyzeArticulationResponse{}
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[21]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1877,7 +2038,7 @@ func (x *AnalyzeArticulationResponse) String() string {
 func (*AnalyzeArticulationResponse) ProtoMessage() {}
 
 func (x *AnalyzeArticulationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[21]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1890,7 +2051,7 @@ func (x *AnalyzeArticulationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeArticulationResponse.ProtoReflect.Descriptor instead.
 func (*AnalyzeArticulationResponse) Descriptor() ([]byte, []int) {
-	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{21}
+	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AnalyzeArticulationResponse) GetMeta() *ResponseMeta {
@@ -1924,7 +2085,7 @@ type GeneratePracticeCoachingRequest struct {
 
 func (x *GeneratePracticeCoachingRequest) Reset() {
 	*x = GeneratePracticeCoachingRequest{}
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[22]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1936,7 +2097,7 @@ func (x *GeneratePracticeCoachingRequest) String() string {
 func (*GeneratePracticeCoachingRequest) ProtoMessage() {}
 
 func (x *GeneratePracticeCoachingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[22]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1949,7 +2110,7 @@ func (x *GeneratePracticeCoachingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GeneratePracticeCoachingRequest.ProtoReflect.Descriptor instead.
 func (*GeneratePracticeCoachingRequest) Descriptor() ([]byte, []int) {
-	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{22}
+	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GeneratePracticeCoachingRequest) GetContext() *RequestContext {
@@ -1993,7 +2154,7 @@ type GeneratePracticeCoachingResponse struct {
 
 func (x *GeneratePracticeCoachingResponse) Reset() {
 	*x = GeneratePracticeCoachingResponse{}
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[23]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2005,7 +2166,7 @@ func (x *GeneratePracticeCoachingResponse) String() string {
 func (*GeneratePracticeCoachingResponse) ProtoMessage() {}
 
 func (x *GeneratePracticeCoachingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[23]
+	mi := &file_prepeet_intelligence_v1_intelligence_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2018,7 +2179,7 @@ func (x *GeneratePracticeCoachingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GeneratePracticeCoachingResponse.ProtoReflect.Descriptor instead.
 func (*GeneratePracticeCoachingResponse) Descriptor() ([]byte, []int) {
-	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{23}
+	return file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GeneratePracticeCoachingResponse) GetMeta() *ResponseMeta {
@@ -2062,7 +2223,7 @@ const file_prepeet_intelligence_v1_intelligence_proto_rawDesc = "" +
 	"cost_units\x18\x01 \x01(\rR\tcostUnits\x12%\n" +
 	"\x0eprovider_calls\x18\x02 \x01(\rR\rproviderCalls\x12\x1d\n" +
 	"\n" +
-	"latency_ms\x18\x03 \x01(\rR\tlatencyMs\"\xf9\x02\n" +
+	"latency_ms\x18\x03 \x01(\rR\tlatencyMs\"\x82\x04\n" +
 	"\fResponseMeta\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\tR\rschemaVersion\x12/\n" +
 	"\x13calculation_version\x18\x02 \x01(\tR\x12calculationVersion\x12%\n" +
@@ -2072,7 +2233,12 @@ const file_prepeet_intelligence_v1_intelligence_proto_rawDesc = "" +
 	"\finput_digest\x18\x06 \x01(\tR\vinputDigest\x12)\n" +
 	"\x10output_validated\x18\a \x01(\bR\x0foutputValidated\x12\x1a\n" +
 	"\bwarnings\x18\b \x03(\tR\bwarnings\x124\n" +
-	"\x05usage\x18\t \x01(\v2\x1e.prepeet.intelligence.v1.UsageR\x05usage\"\xca\x01\n" +
+	"\x05usage\x18\t \x01(\v2\x1e.prepeet.intelligence.v1.UsageR\x05usage\x12\x14\n" +
+	"\x05route\x18\n" +
+	" \x01(\tR\x05route\x12#\n" +
+	"\rfallback_used\x18\v \x01(\bR\ffallbackUsed\x12'\n" +
+	"\x0fattempted_route\x18\f \x01(\tR\x0eattemptedRoute\x12#\n" +
+	"\rfailure_class\x18\r \x01(\tR\ffailureClass\"\xca\x01\n" +
 	"\x1eExtractCandidateProfileRequest\x12A\n" +
 	"\acontext\x18\x01 \x01(\v2'.prepeet.intelligence.v1.RequestContextR\acontext\x12>\n" +
 	"\bdocument\x18\x02 \x01(\v2\".prepeet.intelligence.v1.ObjectRefR\bdocument\x12%\n" +
@@ -2136,20 +2302,21 @@ const file_prepeet_intelligence_v1_intelligence_proto_rawDesc = "" +
 	"\vreason_code\x18\x06 \x01(\tR\n" +
 	"reasonCode\x12\x1f\n" +
 	"\vstate_patch\x18\a \x01(\fR\n" +
-	"statePatch\"\xd7\x01\n" +
+	"statePatch\"\xa5\x02\n" +
 	"\x14EvaluateTurnsRequest\x12A\n" +
 	"\acontext\x18\x01 \x01(\v2'.prepeet.intelligence.v1.RequestContextR\acontext\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12#\n" +
 	"\rbundle_digest\x18\x03 \x01(\tR\fbundleDigest\x128\n" +
-	"\x05turns\x18\x04 \x03(\v2\".prepeet.intelligence.v1.ObjectRefR\x05turns\"\xa6\x01\n" +
+	"\x05turns\x18\x04 \x03(\v2\".prepeet.intelligence.v1.ObjectRefR\x05turns\x12L\n" +
+	"\rpinned_inputs\x18\x05 \x03(\v2'.prepeet.intelligence.v1.PinnedArtifactR\fpinnedInputs\"\xa6\x01\n" +
 	"\x15EvaluateTurnsResponse\x129\n" +
 	"\x04meta\x18\x01 \x01(\v2%.prepeet.intelligence.v1.ResponseMetaR\x04meta\x12R\n" +
 	"\fobservations\x18\x02 \x03(\v2..prepeet.intelligence.v1.CompetencyObservationR\fobservations\"w\n" +
 	"\x15CompetencyObservation\x12#\n" +
 	"\rcompetency_id\x18\x01 \x01(\tR\fcompetencyId\x12\x17\n" +
 	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12 \n" +
-	"\vobservation\x18\x03 \x01(\fR\vobservation\"\xa3\x02\n" +
+	"\vobservation\x18\x03 \x01(\fR\vobservation\"\xb6\x03\n" +
 	"\x16EvaluateSessionRequest\x12A\n" +
 	"\acontext\x18\x01 \x01(\v2'.prepeet.intelligence.v1.RequestContextR\acontext\x12\x1d\n" +
 	"\n" +
@@ -2157,7 +2324,15 @@ const file_prepeet_intelligence_v1_intelligence_proto_rawDesc = "" +
 	"\rbundle_digest\x18\x03 \x01(\tR\fbundleDigest\x12>\n" +
 	"\bmanifest\x18\x04 \x01(\v2\".prepeet.intelligence.v1.ObjectRefR\bmanifest\x12\x1b\n" +
 	"\trubric_id\x18\x05 \x01(\tR\brubricId\x12%\n" +
-	"\x0erubric_version\x18\x06 \x01(\tR\rrubricVersion\"\xa6\x01\n" +
+	"\x0erubric_version\x18\x06 \x01(\tR\rrubricVersion\x12L\n" +
+	"\rpinned_inputs\x18\a \x03(\v2'.prepeet.intelligence.v1.PinnedArtifactR\fpinnedInputs\x12C\n" +
+	"\bevidence\x18\b \x03(\v2'.prepeet.intelligence.v1.StoredEvidenceR\bevidence\"\x9a\x01\n" +
+	"\x0eStoredEvidence\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
+	"\rcompetency_id\x18\x02 \x01(\tR\fcompetencyId\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12)\n" +
+	"\x10segment_sequence\x18\x04 \x01(\rR\x0fsegmentSequence\x12\x14\n" +
+	"\x05quote\x18\x05 \x01(\tR\x05quote\"\xa6\x01\n" +
 	"\x17EvaluateSessionResponse\x129\n" +
 	"\x04meta\x18\x01 \x01(\v2%.prepeet.intelligence.v1.ResponseMetaR\x04meta\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\fR\x06result\x128\n" +
@@ -2226,7 +2401,7 @@ func file_prepeet_intelligence_v1_intelligence_proto_rawDescGZIP() []byte {
 }
 
 var file_prepeet_intelligence_v1_intelligence_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_prepeet_intelligence_v1_intelligence_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_prepeet_intelligence_v1_intelligence_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_prepeet_intelligence_v1_intelligence_proto_goTypes = []any{
 	(Purpose)(0),                             // 0: prepeet.intelligence.v1.Purpose
 	(ActionKind)(0),                          // 1: prepeet.intelligence.v1.ActionKind
@@ -2249,11 +2424,12 @@ var file_prepeet_intelligence_v1_intelligence_proto_goTypes = []any{
 	(*EvaluateTurnsResponse)(nil),            // 18: prepeet.intelligence.v1.EvaluateTurnsResponse
 	(*CompetencyObservation)(nil),            // 19: prepeet.intelligence.v1.CompetencyObservation
 	(*EvaluateSessionRequest)(nil),           // 20: prepeet.intelligence.v1.EvaluateSessionRequest
-	(*EvaluateSessionResponse)(nil),          // 21: prepeet.intelligence.v1.EvaluateSessionResponse
-	(*AnalyzeArticulationRequest)(nil),       // 22: prepeet.intelligence.v1.AnalyzeArticulationRequest
-	(*AnalyzeArticulationResponse)(nil),      // 23: prepeet.intelligence.v1.AnalyzeArticulationResponse
-	(*GeneratePracticeCoachingRequest)(nil),  // 24: prepeet.intelligence.v1.GeneratePracticeCoachingRequest
-	(*GeneratePracticeCoachingResponse)(nil), // 25: prepeet.intelligence.v1.GeneratePracticeCoachingResponse
+	(*StoredEvidence)(nil),                   // 21: prepeet.intelligence.v1.StoredEvidence
+	(*EvaluateSessionResponse)(nil),          // 22: prepeet.intelligence.v1.EvaluateSessionResponse
+	(*AnalyzeArticulationRequest)(nil),       // 23: prepeet.intelligence.v1.AnalyzeArticulationRequest
+	(*AnalyzeArticulationResponse)(nil),      // 24: prepeet.intelligence.v1.AnalyzeArticulationResponse
+	(*GeneratePracticeCoachingRequest)(nil),  // 25: prepeet.intelligence.v1.GeneratePracticeCoachingRequest
+	(*GeneratePracticeCoachingResponse)(nil), // 26: prepeet.intelligence.v1.GeneratePracticeCoachingResponse
 }
 var file_prepeet_intelligence_v1_intelligence_proto_depIdxs = []int32{
 	0,  // 0: prepeet.intelligence.v1.RequestContext.purpose:type_name -> prepeet.intelligence.v1.Purpose
@@ -2275,38 +2451,41 @@ var file_prepeet_intelligence_v1_intelligence_proto_depIdxs = []int32{
 	1,  // 16: prepeet.intelligence.v1.ActionProposal.action:type_name -> prepeet.intelligence.v1.ActionKind
 	2,  // 17: prepeet.intelligence.v1.EvaluateTurnsRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
 	3,  // 18: prepeet.intelligence.v1.EvaluateTurnsRequest.turns:type_name -> prepeet.intelligence.v1.ObjectRef
-	5,  // 19: prepeet.intelligence.v1.EvaluateTurnsResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
-	19, // 20: prepeet.intelligence.v1.EvaluateTurnsResponse.observations:type_name -> prepeet.intelligence.v1.CompetencyObservation
-	2,  // 21: prepeet.intelligence.v1.EvaluateSessionRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
-	3,  // 22: prepeet.intelligence.v1.EvaluateSessionRequest.manifest:type_name -> prepeet.intelligence.v1.ObjectRef
-	5,  // 23: prepeet.intelligence.v1.EvaluateSessionResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
-	2,  // 24: prepeet.intelligence.v1.AnalyzeArticulationRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
-	3,  // 25: prepeet.intelligence.v1.AnalyzeArticulationRequest.manifest:type_name -> prepeet.intelligence.v1.ObjectRef
-	5,  // 26: prepeet.intelligence.v1.AnalyzeArticulationResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
-	2,  // 27: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
-	3,  // 28: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.evaluation:type_name -> prepeet.intelligence.v1.ObjectRef
-	5,  // 29: prepeet.intelligence.v1.GeneratePracticeCoachingResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
-	6,  // 30: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:input_type -> prepeet.intelligence.v1.ExtractCandidateProfileRequest
-	9,  // 31: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:input_type -> prepeet.intelligence.v1.ComposeSessionBundleRequest
-	12, // 32: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:input_type -> prepeet.intelligence.v1.ReduceInterviewEventsRequest
-	14, // 33: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:input_type -> prepeet.intelligence.v1.ProposeNextActionRequest
-	17, // 34: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:input_type -> prepeet.intelligence.v1.EvaluateTurnsRequest
-	20, // 35: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:input_type -> prepeet.intelligence.v1.EvaluateSessionRequest
-	22, // 36: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:input_type -> prepeet.intelligence.v1.AnalyzeArticulationRequest
-	24, // 37: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:input_type -> prepeet.intelligence.v1.GeneratePracticeCoachingRequest
-	7,  // 38: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:output_type -> prepeet.intelligence.v1.ExtractCandidateProfileResponse
-	11, // 39: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:output_type -> prepeet.intelligence.v1.ComposeSessionBundleResponse
-	13, // 40: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:output_type -> prepeet.intelligence.v1.ReduceInterviewEventsResponse
-	15, // 41: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:output_type -> prepeet.intelligence.v1.ProposeNextActionResponse
-	18, // 42: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:output_type -> prepeet.intelligence.v1.EvaluateTurnsResponse
-	21, // 43: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:output_type -> prepeet.intelligence.v1.EvaluateSessionResponse
-	23, // 44: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:output_type -> prepeet.intelligence.v1.AnalyzeArticulationResponse
-	25, // 45: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:output_type -> prepeet.intelligence.v1.GeneratePracticeCoachingResponse
-	38, // [38:46] is the sub-list for method output_type
-	30, // [30:38] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	10, // 19: prepeet.intelligence.v1.EvaluateTurnsRequest.pinned_inputs:type_name -> prepeet.intelligence.v1.PinnedArtifact
+	5,  // 20: prepeet.intelligence.v1.EvaluateTurnsResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
+	19, // 21: prepeet.intelligence.v1.EvaluateTurnsResponse.observations:type_name -> prepeet.intelligence.v1.CompetencyObservation
+	2,  // 22: prepeet.intelligence.v1.EvaluateSessionRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
+	3,  // 23: prepeet.intelligence.v1.EvaluateSessionRequest.manifest:type_name -> prepeet.intelligence.v1.ObjectRef
+	10, // 24: prepeet.intelligence.v1.EvaluateSessionRequest.pinned_inputs:type_name -> prepeet.intelligence.v1.PinnedArtifact
+	21, // 25: prepeet.intelligence.v1.EvaluateSessionRequest.evidence:type_name -> prepeet.intelligence.v1.StoredEvidence
+	5,  // 26: prepeet.intelligence.v1.EvaluateSessionResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
+	2,  // 27: prepeet.intelligence.v1.AnalyzeArticulationRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
+	3,  // 28: prepeet.intelligence.v1.AnalyzeArticulationRequest.manifest:type_name -> prepeet.intelligence.v1.ObjectRef
+	5,  // 29: prepeet.intelligence.v1.AnalyzeArticulationResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
+	2,  // 30: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
+	3,  // 31: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.evaluation:type_name -> prepeet.intelligence.v1.ObjectRef
+	5,  // 32: prepeet.intelligence.v1.GeneratePracticeCoachingResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
+	6,  // 33: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:input_type -> prepeet.intelligence.v1.ExtractCandidateProfileRequest
+	9,  // 34: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:input_type -> prepeet.intelligence.v1.ComposeSessionBundleRequest
+	12, // 35: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:input_type -> prepeet.intelligence.v1.ReduceInterviewEventsRequest
+	14, // 36: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:input_type -> prepeet.intelligence.v1.ProposeNextActionRequest
+	17, // 37: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:input_type -> prepeet.intelligence.v1.EvaluateTurnsRequest
+	20, // 38: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:input_type -> prepeet.intelligence.v1.EvaluateSessionRequest
+	23, // 39: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:input_type -> prepeet.intelligence.v1.AnalyzeArticulationRequest
+	25, // 40: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:input_type -> prepeet.intelligence.v1.GeneratePracticeCoachingRequest
+	7,  // 41: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:output_type -> prepeet.intelligence.v1.ExtractCandidateProfileResponse
+	11, // 42: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:output_type -> prepeet.intelligence.v1.ComposeSessionBundleResponse
+	13, // 43: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:output_type -> prepeet.intelligence.v1.ReduceInterviewEventsResponse
+	15, // 44: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:output_type -> prepeet.intelligence.v1.ProposeNextActionResponse
+	18, // 45: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:output_type -> prepeet.intelligence.v1.EvaluateTurnsResponse
+	22, // 46: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:output_type -> prepeet.intelligence.v1.EvaluateSessionResponse
+	24, // 47: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:output_type -> prepeet.intelligence.v1.AnalyzeArticulationResponse
+	26, // 48: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:output_type -> prepeet.intelligence.v1.GeneratePracticeCoachingResponse
+	41, // [41:49] is the sub-list for method output_type
+	33, // [33:41] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_prepeet_intelligence_v1_intelligence_proto_init() }
@@ -2320,7 +2499,7 @@ func file_prepeet_intelligence_v1_intelligence_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_prepeet_intelligence_v1_intelligence_proto_rawDesc), len(file_prepeet_intelligence_v1_intelligence_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   24,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

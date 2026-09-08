@@ -174,6 +174,25 @@ message ResponseMeta {
 
   // What answering cost.
   Usage usage = 9;
+
+  // The route that produced the answer, as the pinned policy names it, or the
+  // floor's own name for a deterministic answer. Recorded on the result so a
+  // session says which route judged it.
+  string route = 10;
+
+  // True when the primary route did not answer and the fallback did. The
+  // result is labelled with it: a fallback result is never presented as
+  // equivalent to the preferred route's unless equivalence was measured.
+  bool fallback_used = 11;
+
+  // The route that was tried first when fallback_used is true, so the record
+  // carries the failed preferred route as well as the accepted one.
+  string attempted_route = 12;
+
+  // Why the attempted route did not answer, from the gateway's closed failure
+  // taxonomy (timeout, provider_unavailable, invalid_structured_output,
+  // ungrounded_output, route_not_configured, ...). Empty when nothing failed.
+  string failure_class = 13;
 }
 
 // ─────────────────────────────────────────────────────────── service
@@ -581,6 +600,15 @@ message EvaluateTurnsRequest {
   // The turns to evaluate, by reference: a turn carries transcript content,
   // which stays in storage under its own access rules.
   repeated ObjectRef turns = 4;
+
+  // The policy the stage runs under, resolved by Go from the session bundle's
+  // own pins and verified against each pinned digest before it is sent: the
+  // rubric (whose criteria and anchors the extractor reads) and the model
+  // policy (which names the route). Carried on the request rather than widened
+  // into the sealed input, because the sealed input is the conversation as
+  // evaluated and has five readers; policy versions independently of it.
+  // Empty means the deterministic floor, exactly as before the field existed.
+  repeated PinnedArtifact pinned_inputs = 5;
 }
 
 // The evidence found in the batch.
@@ -631,6 +659,32 @@ message EvaluateSessionRequest {
   // The exact rubric version, so an edited rubric cannot change what this
   // evaluation meant.
   string rubric_version = 6;
+
+  // The pinned rubric and model policy bodies, digest-verified by Go, as on
+  // EvaluateTurnsRequest. The assessor reads criteria and anchors from the
+  // rubric and its route from the policy.
+  repeated PinnedArtifact pinned_inputs = 7;
+
+  // The evidence already grounded, validated and stored for this session, with
+  // the server-controlled identifiers the assessment must cite. The assessor
+  // reasons over stored evidence only: it can cite an identifier and can never
+  // mint one.
+  repeated StoredEvidence evidence = 8;
+}
+
+// One stored evidence span, as the assessor may cite it.
+message StoredEvidence {
+  // The server-controlled identifier the assessment cites.
+  string id = 1;
+
+  string competency_id = 2;
+
+  // supporting, contradictory, claim_unverified or gap.
+  string kind = 3;
+
+  // The candidate turn the span was quoted from, and the exact quote.
+  uint32 segment_sequence = 4;
+  string quote = 5;
 }
 
 // The session's evaluation.

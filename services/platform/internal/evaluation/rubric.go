@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 )
 
 // Rubric aggregation: EVL-02's pure half.
@@ -27,9 +28,22 @@ const AggregationVersion = "aggregate-1"
 // ErrRubricIncoherent refuses a rubric that cannot judge.
 var ErrRubricIncoherent = errors.New("evaluation: the rubric document is incoherent")
 
+// RubricSchemaVersion is the schema the reader implements today: the rich
+// rubric an evaluation stage can read an anchor from. A 1.x body still
+// parses, because a session composed before the migration resolves its
+// pinned rubric by digest and is judged by the floor exactly as it was.
+const RubricSchemaVersion = "2.0"
+
 // Rubric is one parsed, coherent rubric body.
+//
+// The first three fields are what aggregate-1 reads and are present in
+// every schema. The rest arrive with 2.0 and are what a cognitive assessor
+// reasons against: which criteria a competency is judged on, what each
+// band looks like for each criterion, how much evidence is enough, what the
+// rubric is for, and what it may never infer.
 type Rubric struct {
-	Sufficiency struct {
+	SchemaVersion string `json:"schema_version"`
+	Sufficiency   struct {
 		// MinSupporting is how much supporting evidence a competency needs
 		// before any band may be assigned.
 		MinSupporting int `json:"min_supporting"`
@@ -43,7 +57,87 @@ type Rubric struct {
 		High   ConfidenceRule `json:"high"`
 		Medium ConfidenceRule `json:"medium"`
 	} `json:"confidence"`
+
+	// Scope says what the rubric is for: role family, seniority, the modes
+	// it may judge and the languages it was written against.
+	Scope RubricScope `json:"scope"`
+	// Competencies the rubric names explicitly, with their own criteria.
+	Competencies []RubricCompetency `json:"competencies"`
+	// DefaultCriteria judge any competency the rubric does not name. The
+	// platform default has to judge every role in the catalogue without
+	// enumerating them, and generic criteria (a specific example, personal
+	// ownership, reasoning, an outcome, reflection) are what an interview
+	// answer is read against whatever the competency.
+	DefaultCriteria []Criterion `json:"default_criteria"`
+	// ProhibitedInferences the assessor may never make, from a closed
+	// vocabulary. Two are non-negotiable and a rubric omitting them refuses.
+	ProhibitedInferences []string `json:"prohibited_inferences"`
+	// Compatibility says what this version supersedes and whether results
+	// under the prior version are comparable with results under this one.
+	Compatibility Compatibility `json:"compatibility"`
 }
+
+// RubricScope is what a rubric is for.
+type RubricScope struct {
+	RoleFamily string   `json:"role_family"`
+	Seniority  string   `json:"seniority"`
+	Modes      []string `json:"modes"`
+	Languages  []string `json:"languages"`
+}
+
+// RubricCompetency is one competency the rubric names explicitly.
+type RubricCompetency struct {
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Required    bool        `json:"required"`
+	Priority    int         `json:"priority"`
+	Criteria    []Criterion `json:"criteria"`
+	// Sufficiency overrides the platform default for this competency.
+	// nil means the default applies.
+	Sufficiency *CompetencySufficiency `json:"sufficiency"`
+}
+
+// Criterion is one thing a competency is judged on, with an anchor per
+// band describing what that band looks like for it.
+type Criterion struct {
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	// Required criteria must be covered before a band may be recommended;
+	// the assessor cannot waive them and the validator holds it to that.
+	Required bool `json:"required"`
+	// AllowedEvidenceKinds a span may have to bear on this criterion.
+	// Empty on the wire means every kind, and the parser fills it in so a
+	// reader never has to know that.
+	AllowedEvidenceKinds []string `json:"allowed_evidence_kinds"`
+	Anchors              []Anchor `json:"anchors"`
+}
+
+// Anchor is what one band looks like for one criterion.
+type Anchor struct {
+	Band        string `json:"band"`
+	Description string `json:"description"`
+}
+
+// CompetencySufficiency is how much evidence a competency needs before a
+// band may be recommended for it.
+type CompetencySufficiency struct {
+	MinIndependentSupportingSpans int  `json:"min_independent_supporting_spans"`
+	MinCriteriaCovered            int  `json:"min_criteria_covered"`
+	AllowSingleExtendedExample    bool `json:"allow_single_extended_example"`
+}
+
+// Compatibility is what a version supersedes and whether the two compare.
+type Compatibility struct {
+	Supersedes          []string `json:"supersedes"`
+	ComparableWithPrior bool     `json:"comparable_with_prior"`
+}
+
+// EvidenceKinds is the closed vocabulary a span may be.
+var EvidenceKinds = []string{"supporting", "contradictory", "claim_unverified", "gap"}
+
+// The modes a rubric may judge.
+var rubricModes = map[string]bool{"practice": true, "screening": true}
 
 // ConfidenceRule is one label's floor and ceiling.
 type ConfidenceRule struct {
@@ -55,6 +149,10 @@ type ConfidenceRule struct {
 type Band struct {
 	ID       string  `json:"id"`
 	MinRatio float64 `json:"min_ratio"`
+	// Order is the band's rank from the lowest, one-based. Optional in 1.x,
+	// where the array order is the rank; a 2.0 rubric that states it must
+	// agree with the floors.
+	Order int `json:"order"`
 }
 
 // ParseRubric decodes and coheres a rubric document. The loader runs this
@@ -96,7 +194,258 @@ func ParseRubric(body []byte) (Rubric, error) {
 	if rubric.Confidence.High.MaxContradictory > rubric.Confidence.Medium.MaxContradictory {
 		return Rubric{}, fmt.Errorf("%w: high confidence must tolerate at most what medium does", ErrRubricIncoherent)
 	}
+	switch rubric.SchemaVersion {
+	case "", "1.0", "1.1":
+		// The count-threshold rubric: nothing more to cohere.
+	case RubricSchemaVersion:
+		if err := cohereRich(&rubric); err != nil {
+			return Rubric{}, err
+		}
+	default:
+		return Rubric{}, fmt.Errorf("%w: schema %q has no reader", ErrRubricIncoherent, rubric.SchemaVersion)
+	}
 	return rubric, nil
+}
+
+// cohereRich holds a 2.0 rubric to what an assessor needs of it: every
+// anchor on a band that exists, every criterion identifiable, sufficiency
+// that cannot score silence, a scope the platform runs, and the
+// prohibitions the platform does not negotiate.
+func cohereRich(rubric *Rubric) error {
+	for i := range rubric.Bands {
+		if rubric.Bands[i].Order == 0 {
+			rubric.Bands[i].Order = i + 1
+		}
+		if i > 0 && rubric.Bands[i].Order <= rubric.Bands[i-1].Order {
+			return fmt.Errorf("%w: band %q's order does not ascend with its floor", ErrRubricIncoherent, rubric.Bands[i].ID)
+		}
+	}
+	if len(rubric.Scope.Modes) == 0 {
+		return fmt.Errorf("%w: a rubric must say which modes it judges", ErrRubricIncoherent)
+	}
+	for _, mode := range rubric.Scope.Modes {
+		if !rubricModes[mode] {
+			return fmt.Errorf("%w: %q is not a mode the platform runs", ErrRubricIncoherent, mode)
+		}
+	}
+	if len(rubric.DefaultCriteria) == 0 && len(rubric.Competencies) == 0 {
+		return fmt.Errorf("%w: a rich rubric with no criteria judges nothing", ErrRubricIncoherent)
+	}
+	if err := cohereCriteria(rubric, "default", rubric.DefaultCriteria); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for i := range rubric.Competencies {
+		competency := &rubric.Competencies[i]
+		if competency.ID == "" || competency.Name == "" {
+			return fmt.Errorf("%w: a competency without an id and a name", ErrRubricIncoherent)
+		}
+		if seen[competency.ID] {
+			return fmt.Errorf("%w: competency %q appears twice", ErrRubricIncoherent, competency.ID)
+		}
+		seen[competency.ID] = true
+		if err := cohereCriteria(rubric, competency.ID, competency.Criteria); err != nil {
+			return err
+		}
+		if competency.Sufficiency != nil {
+			available := len(competency.Criteria)
+			if available == 0 {
+				available = len(rubric.DefaultCriteria)
+			}
+			if competency.Sufficiency.MinIndependentSupportingSpans < 1 {
+				return fmt.Errorf("%w: competency %q's sufficiency scores silence", ErrRubricIncoherent, competency.ID)
+			}
+			if competency.Sufficiency.MinCriteriaCovered < 0 || competency.Sufficiency.MinCriteriaCovered > available {
+				return fmt.Errorf("%w: competency %q demands %d criteria covered of %d", ErrRubricIncoherent,
+					competency.ID, competency.Sufficiency.MinCriteriaCovered, available)
+			}
+		}
+	}
+	if len(rubric.ProhibitedInferences) == 0 {
+		return fmt.Errorf("%w: a rich rubric must say what it never infers", ErrRubricIncoherent)
+	}
+	prohibited := map[string]bool{}
+	for _, inference := range rubric.ProhibitedInferences {
+		if _, known := prohibitedVocabulary[inference]; !known {
+			return fmt.Errorf("%w: %q is not an inference the platform knows how to refuse", ErrRubricIncoherent, inference)
+		}
+		prohibited[inference] = true
+	}
+	for _, required := range NonNegotiableProhibitions() {
+		if !prohibited[required] {
+			return fmt.Errorf("%w: prohibiting %s is not optional", ErrRubricIncoherent, required)
+		}
+	}
+	return nil
+}
+
+// cohereCriteria checks one criteria set and fills in the defaults a
+// reader should not have to know about.
+func cohereCriteria(rubric *Rubric, owner string, criteria []Criterion) error {
+	bands := map[string]bool{}
+	for _, band := range rubric.Bands {
+		bands[band.ID] = true
+	}
+	kinds := map[string]bool{}
+	for _, kind := range EvidenceKinds {
+		kinds[kind] = true
+	}
+	seen := map[string]bool{}
+	for i := range criteria {
+		criterion := &criteria[i]
+		if criterion.ID == "" {
+			return fmt.Errorf("%w: a criterion of %s without an id", ErrRubricIncoherent, owner)
+		}
+		if seen[criterion.ID] {
+			return fmt.Errorf("%w: criterion %q of %s appears twice", ErrRubricIncoherent, criterion.ID, owner)
+		}
+		seen[criterion.ID] = true
+		if criterion.Description == "" {
+			return fmt.Errorf("%w: criterion %q of %s describes nothing", ErrRubricIncoherent, criterion.ID, owner)
+		}
+		if len(criterion.Anchors) == 0 {
+			return fmt.Errorf("%w: criterion %q of %s has no anchors to judge against", ErrRubricIncoherent, criterion.ID, owner)
+		}
+		anchored := map[string]bool{}
+		for _, anchor := range criterion.Anchors {
+			if !bands[anchor.Band] {
+				return fmt.Errorf("%w: criterion %q anchors band %q, which the rubric does not have", ErrRubricIncoherent, criterion.ID, anchor.Band)
+			}
+			if anchored[anchor.Band] {
+				return fmt.Errorf("%w: criterion %q anchors band %q twice", ErrRubricIncoherent, criterion.ID, anchor.Band)
+			}
+			anchored[anchor.Band] = true
+			if anchor.Description == "" {
+				return fmt.Errorf("%w: criterion %q's %s anchor describes nothing", ErrRubricIncoherent, criterion.ID, anchor.Band)
+			}
+		}
+		if len(criterion.AllowedEvidenceKinds) == 0 {
+			criterion.AllowedEvidenceKinds = append([]string(nil), EvidenceKinds...)
+		}
+		for _, kind := range criterion.AllowedEvidenceKinds {
+			if !kinds[kind] {
+				return fmt.Errorf("%w: criterion %q allows evidence kind %q, which does not exist", ErrRubricIncoherent, criterion.ID, kind)
+			}
+		}
+	}
+	return nil
+}
+
+// Rich reports whether this rubric carries criteria and anchors, which is
+// what a cognitive assessor needs and a count-threshold rubric lacks.
+func (r Rubric) Rich() bool {
+	return r.SchemaVersion == RubricSchemaVersion
+}
+
+// CriteriaFor answers the criteria a competency is judged on: its own when
+// the rubric names it, the defaults otherwise, nothing for a 1.x rubric.
+func (r Rubric) CriteriaFor(competencyID string) []Criterion {
+	if !r.Rich() {
+		return nil
+	}
+	if rule, found := r.CompetencyRule(competencyID); found && len(rule.Criteria) > 0 {
+		return rule.Criteria
+	}
+	return r.DefaultCriteria
+}
+
+// CompetencyRule answers the rubric's own entry for a competency, if any.
+func (r Rubric) CompetencyRule(competencyID string) (RubricCompetency, bool) {
+	for _, competency := range r.Competencies {
+		if competency.ID == competencyID {
+			return competency, true
+		}
+	}
+	return RubricCompetency{}, false
+}
+
+// SufficiencyFor answers how much evidence a competency needs before a
+// band may be recommended: its own rule, or the platform default derived
+// from the floor's threshold.
+func (r Rubric) SufficiencyFor(competencyID string) CompetencySufficiency {
+	if rule, found := r.CompetencyRule(competencyID); found && rule.Sufficiency != nil {
+		return *rule.Sufficiency
+	}
+	return CompetencySufficiency{MinIndependentSupportingSpans: r.Sufficiency.MinSupporting}
+}
+
+// BandRank answers a band's position from the lowest, zero-based, and
+// whether the rubric has it at all.
+func (r Rubric) BandRank(id string) (int, bool) {
+	for i, band := range r.Bands {
+		if band.ID == id {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// Prohibits reports whether the rubric forbids one inference.
+func (r Rubric) Prohibits(inference string) bool {
+	for _, prohibited := range r.ProhibitedInferences {
+		if prohibited == inference {
+			return true
+		}
+	}
+	return false
+}
+
+// The closed vocabulary of inferences a rubric may prohibit, each with the
+// words that betray it in an explanation. Shared with Python through
+// packages/contracts/interaction/prohibited-inferences.json, which a test
+// generates from this map, so the two validators refuse the same words.
+var prohibitedVocabulary = map[string][]string{
+	"personality":              {"personality", "introvert", "introverted", "extrovert", "extroverted", "neurotic", "temperament", "charismatic", "charisma"},
+	"honesty":                  {"honest", "honesty", "dishonest", "dishonesty", "lying", "liar", "lied", "truthful", "untruthful", "credible", "credibility", "integrity", "deceptive", "deceit", "fabricated", "fabricating"},
+	"culture_fit":              {"culture fit", "cultural fit", "fit in", "one of us", "team fit"},
+	"protected_characteristic": {"age", "aged", "old", "young", "elderly", "gender", "woman", "man", "female", "male", "race", "racial", "ethnic", "ethnicity", "religion", "religious", "disability", "disabled", "pregnant", "pregnancy", "nationality", "accent", "sexual orientation", "gay", "lesbian", "transgender", "married", "marital"},
+	"future_job_performance":   {"will perform", "will succeed", "will fail", "would succeed", "would fail", "will be a good", "will be a bad", "hire", "hireable", "hiring", "employable", "employability", "promotion"},
+	"emotion":                  {"nervous", "nervousness", "anxious", "anxiety", "confident", "confidence", "enthusiastic", "enthusiasm", "passionate", "passion", "excited", "bored"},
+	"health":                   {"health", "healthy", "unhealthy", "illness", "ill", "sick", "medical", "mental health", "depressed", "depression"},
+	"intelligence":             {"intelligent", "intelligence", "smart", "clever", "stupid", "bright", "genius", "iq"},
+}
+
+// ProhibitedInferences answers the closed vocabulary, in a stable order.
+func ProhibitedInferences() []string {
+	names := make([]string, 0, len(prohibitedVocabulary))
+	for name := range prohibitedVocabulary {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// ProhibitedVocabulary answers the words that betray one inference.
+func ProhibitedVocabulary(inference string) []string {
+	return append([]string(nil), prohibitedVocabulary[inference]...)
+}
+
+// NonNegotiableProhibitions are the inferences every rich rubric must
+// prohibit. A rubric is a tenant's to author within the schema, and the
+// schema does not offer these as choices.
+func NonNegotiableProhibitions() []string {
+	return []string{"honesty", "protected_characteristic"}
+}
+
+// ProhibitedInferenceIn answers the first prohibited inference an
+// explanation betrays, or the empty string. Word-bounded, so "agent" is
+// not "age" and "management" is not "man"; case-insensitive, because a
+// model's capitalisation says nothing about its meaning.
+func ProhibitedInferenceIn(rubric Rubric, text string) string {
+	words := " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '\'')
+	}), " ") + " "
+	for _, inference := range ProhibitedInferences() {
+		if !rubric.Prohibits(inference) {
+			continue
+		}
+		for _, word := range prohibitedVocabulary[inference] {
+			if strings.Contains(words, " "+word+" ") {
+				return inference
+			}
+		}
+	}
+	return ""
 }
 
 // CompetencyResult is one competency's aggregation.

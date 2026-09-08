@@ -77,7 +77,7 @@ class Usage(_message.Message):
     def __init__(self, cost_units: _Optional[int] = ..., provider_calls: _Optional[int] = ..., latency_ms: _Optional[int] = ...) -> None: ...
 
 class ResponseMeta(_message.Message):
-    __slots__ = ("schema_version", "calculation_version", "policy_version", "prompt_version", "model_version", "input_digest", "output_validated", "warnings", "usage")
+    __slots__ = ("schema_version", "calculation_version", "policy_version", "prompt_version", "model_version", "input_digest", "output_validated", "warnings", "usage", "route", "fallback_used", "attempted_route", "failure_class")
     SCHEMA_VERSION_FIELD_NUMBER: _ClassVar[int]
     CALCULATION_VERSION_FIELD_NUMBER: _ClassVar[int]
     POLICY_VERSION_FIELD_NUMBER: _ClassVar[int]
@@ -87,6 +87,10 @@ class ResponseMeta(_message.Message):
     OUTPUT_VALIDATED_FIELD_NUMBER: _ClassVar[int]
     WARNINGS_FIELD_NUMBER: _ClassVar[int]
     USAGE_FIELD_NUMBER: _ClassVar[int]
+    ROUTE_FIELD_NUMBER: _ClassVar[int]
+    FALLBACK_USED_FIELD_NUMBER: _ClassVar[int]
+    ATTEMPTED_ROUTE_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_CLASS_FIELD_NUMBER: _ClassVar[int]
     schema_version: str
     calculation_version: str
     policy_version: str
@@ -96,7 +100,11 @@ class ResponseMeta(_message.Message):
     output_validated: bool
     warnings: _containers.RepeatedScalarFieldContainer[str]
     usage: Usage
-    def __init__(self, schema_version: _Optional[str] = ..., calculation_version: _Optional[str] = ..., policy_version: _Optional[str] = ..., prompt_version: _Optional[str] = ..., model_version: _Optional[str] = ..., input_digest: _Optional[str] = ..., output_validated: _Optional[bool] = ..., warnings: _Optional[_Iterable[str]] = ..., usage: _Optional[_Union[Usage, _Mapping]] = ...) -> None: ...
+    route: str
+    fallback_used: bool
+    attempted_route: str
+    failure_class: str
+    def __init__(self, schema_version: _Optional[str] = ..., calculation_version: _Optional[str] = ..., policy_version: _Optional[str] = ..., prompt_version: _Optional[str] = ..., model_version: _Optional[str] = ..., input_digest: _Optional[str] = ..., output_validated: _Optional[bool] = ..., warnings: _Optional[_Iterable[str]] = ..., usage: _Optional[_Union[Usage, _Mapping]] = ..., route: _Optional[str] = ..., fallback_used: _Optional[bool] = ..., attempted_route: _Optional[str] = ..., failure_class: _Optional[str] = ...) -> None: ...
 
 class ExtractCandidateProfileRequest(_message.Message):
     __slots__ = ("context", "document", "policy_version")
@@ -229,16 +237,18 @@ class ActionProposal(_message.Message):
     def __init__(self, proposal_id: _Optional[str] = ..., cursor: _Optional[int] = ..., action: _Optional[_Union[ActionKind, str]] = ..., obligation: _Optional[str] = ..., content: _Optional[str] = ..., reason_code: _Optional[str] = ..., state_patch: _Optional[bytes] = ...) -> None: ...
 
 class EvaluateTurnsRequest(_message.Message):
-    __slots__ = ("context", "session_id", "bundle_digest", "turns")
+    __slots__ = ("context", "session_id", "bundle_digest", "turns", "pinned_inputs")
     CONTEXT_FIELD_NUMBER: _ClassVar[int]
     SESSION_ID_FIELD_NUMBER: _ClassVar[int]
     BUNDLE_DIGEST_FIELD_NUMBER: _ClassVar[int]
     TURNS_FIELD_NUMBER: _ClassVar[int]
+    PINNED_INPUTS_FIELD_NUMBER: _ClassVar[int]
     context: RequestContext
     session_id: str
     bundle_digest: str
     turns: _containers.RepeatedCompositeFieldContainer[ObjectRef]
-    def __init__(self, context: _Optional[_Union[RequestContext, _Mapping]] = ..., session_id: _Optional[str] = ..., bundle_digest: _Optional[str] = ..., turns: _Optional[_Iterable[_Union[ObjectRef, _Mapping]]] = ...) -> None: ...
+    pinned_inputs: _containers.RepeatedCompositeFieldContainer[PinnedArtifact]
+    def __init__(self, context: _Optional[_Union[RequestContext, _Mapping]] = ..., session_id: _Optional[str] = ..., bundle_digest: _Optional[str] = ..., turns: _Optional[_Iterable[_Union[ObjectRef, _Mapping]]] = ..., pinned_inputs: _Optional[_Iterable[_Union[PinnedArtifact, _Mapping]]] = ...) -> None: ...
 
 class EvaluateTurnsResponse(_message.Message):
     __slots__ = ("meta", "observations")
@@ -259,20 +269,38 @@ class CompetencyObservation(_message.Message):
     def __init__(self, competency_id: _Optional[str] = ..., turn_id: _Optional[str] = ..., observation: _Optional[bytes] = ...) -> None: ...
 
 class EvaluateSessionRequest(_message.Message):
-    __slots__ = ("context", "session_id", "bundle_digest", "manifest", "rubric_id", "rubric_version")
+    __slots__ = ("context", "session_id", "bundle_digest", "manifest", "rubric_id", "rubric_version", "pinned_inputs", "evidence")
     CONTEXT_FIELD_NUMBER: _ClassVar[int]
     SESSION_ID_FIELD_NUMBER: _ClassVar[int]
     BUNDLE_DIGEST_FIELD_NUMBER: _ClassVar[int]
     MANIFEST_FIELD_NUMBER: _ClassVar[int]
     RUBRIC_ID_FIELD_NUMBER: _ClassVar[int]
     RUBRIC_VERSION_FIELD_NUMBER: _ClassVar[int]
+    PINNED_INPUTS_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_FIELD_NUMBER: _ClassVar[int]
     context: RequestContext
     session_id: str
     bundle_digest: str
     manifest: ObjectRef
     rubric_id: str
     rubric_version: str
-    def __init__(self, context: _Optional[_Union[RequestContext, _Mapping]] = ..., session_id: _Optional[str] = ..., bundle_digest: _Optional[str] = ..., manifest: _Optional[_Union[ObjectRef, _Mapping]] = ..., rubric_id: _Optional[str] = ..., rubric_version: _Optional[str] = ...) -> None: ...
+    pinned_inputs: _containers.RepeatedCompositeFieldContainer[PinnedArtifact]
+    evidence: _containers.RepeatedCompositeFieldContainer[StoredEvidence]
+    def __init__(self, context: _Optional[_Union[RequestContext, _Mapping]] = ..., session_id: _Optional[str] = ..., bundle_digest: _Optional[str] = ..., manifest: _Optional[_Union[ObjectRef, _Mapping]] = ..., rubric_id: _Optional[str] = ..., rubric_version: _Optional[str] = ..., pinned_inputs: _Optional[_Iterable[_Union[PinnedArtifact, _Mapping]]] = ..., evidence: _Optional[_Iterable[_Union[StoredEvidence, _Mapping]]] = ...) -> None: ...
+
+class StoredEvidence(_message.Message):
+    __slots__ = ("id", "competency_id", "kind", "segment_sequence", "quote")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    COMPETENCY_ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    SEGMENT_SEQUENCE_FIELD_NUMBER: _ClassVar[int]
+    QUOTE_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    competency_id: str
+    kind: str
+    segment_sequence: int
+    quote: str
+    def __init__(self, id: _Optional[str] = ..., competency_id: _Optional[str] = ..., kind: _Optional[str] = ..., segment_sequence: _Optional[int] = ..., quote: _Optional[str] = ...) -> None: ...
 
 class EvaluateSessionResponse(_message.Message):
     __slots__ = ("meta", "result", "uncovered_competency_ids")

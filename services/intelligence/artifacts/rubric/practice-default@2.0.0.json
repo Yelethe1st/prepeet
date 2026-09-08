@@ -1,0 +1,91 @@
+{
+  "type": "rubric",
+  "reference": "rubric/practice-default",
+  "version": "2.0.0",
+  "schema_version": "2.0",
+  "body": {
+    "schema_version": "2.0",
+    "scope": {
+      "role_family": "any",
+      "seniority": "any",
+      "modes": ["practice"],
+      "languages": ["en"]
+    },
+    "sufficiency": {
+      "min_supporting": 2
+    },
+    "bands": [
+      { "id": "developing", "order": 1, "min_ratio": 0.0 },
+      { "id": "solid", "order": 2, "min_ratio": 0.55 },
+      { "id": "strong", "order": 3, "min_ratio": 0.8 }
+    ],
+    "confidence": {
+      "high": { "min_supporting": 4, "max_contradictory": 0 },
+      "medium": { "min_supporting": 2, "max_contradictory": 1 }
+    },
+    "default_criteria": [
+      {
+        "id": "specific_example",
+        "description": "Grounds the answer in a specific situation the candidate was part of, rather than in how things are generally done.",
+        "required": true,
+        "anchors": [
+          { "band": "developing", "description": "Speaks in generalities or hypotheticals; no particular situation is named." },
+          { "band": "solid", "description": "Names one real situation and what happened in it." },
+          { "band": "strong", "description": "Names the situation, the constraint that made it hard, and the moment a decision was made." }
+        ]
+      },
+      {
+        "id": "ownership",
+        "description": "Makes the candidate's own contribution distinguishable from the team's.",
+        "required": true,
+        "anchors": [
+          { "band": "developing", "description": "Describes what the team or the organisation did; the candidate's part is not distinguishable." },
+          { "band": "solid", "description": "States what the candidate did themselves within the team's work." },
+          { "band": "strong", "description": "States what the candidate decided or did, what they were responsible for, and where others contributed." }
+        ]
+      },
+      {
+        "id": "reasoning",
+        "description": "Explains why the approach was chosen, including alternatives considered and trade-offs accepted.",
+        "anchors": [
+          { "band": "developing", "description": "States what was done without why, or gives a reason that does not connect to the situation." },
+          { "band": "solid", "description": "Gives a reason for the approach that connects to the situation's constraints." },
+          { "band": "strong", "description": "Compares at least one alternative against the constraints and says what was given up." }
+        ]
+      },
+      {
+        "id": "outcome",
+        "description": "States what happened as a result, with a measure where one exists and whose measure it is.",
+        "anchors": [
+          { "band": "developing", "description": "No result is stated, or the result cannot be connected to the work described." },
+          { "band": "solid", "description": "States a result of the work in concrete terms." },
+          { "band": "strong", "description": "States a measured result, what it is compared against, and how the work caused it." }
+        ]
+      },
+      {
+        "id": "reflection",
+        "description": "Says what was learned, what the limits of the approach were, or what would be done differently.",
+        "anchors": [
+          { "band": "developing", "description": "No reflection, or reflection that does not follow from the situation described." },
+          { "band": "solid", "description": "Names one thing learned or one limit of the approach." },
+          { "band": "strong", "description": "Names what would be done differently and why, connected to the outcome." }
+        ]
+      }
+    ],
+    "competencies": [],
+    "prohibited_inferences": [
+      "personality",
+      "honesty",
+      "culture_fit",
+      "protected_characteristic",
+      "future_job_performance",
+      "emotion",
+      "health",
+      "intelligence"
+    ],
+    "compatibility": {
+      "supersedes": ["rubric/practice-default@1.1.0"],
+      "comparable_with_prior": false
+    }
+  }
+}

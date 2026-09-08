@@ -484,6 +484,23 @@ def _state_lines(context: dict[str, object] | None) -> tuple[str, ...]:
             "happens next, and end. A new question will be refused."
         )
 
+    owed_disclosures = context.get("obligations_owed")
+    if isinstance(owed_disclosures, list) and owed_disclosures:
+        # A controller obligation, stated as one. The words are pinned and
+        # any other words are refused, so the model is told to propose the
+        # action with the text exactly as given rather than to "remember to
+        # mention" anything.
+        lines.append(
+            "- Disclosures still owed, each to be given with the action "
+            "give_obliged_disclosure and these exact words:"
+        )
+        for owed_one in owed_disclosures:
+            if isinstance(owed_one, dict) and owed_one.get("id"):
+                lines.append(
+                    f"  - {owed_one.get('id')} (due {owed_one.get('due', 'now')}): "
+                    f'"{owed_one.get("text", "")}"'
+                )
+
     allowed = context.get("allowed_actions")
     if isinstance(allowed, list) and allowed:
         # What may actually be proposed right now, which is narrower than the

@@ -20,7 +20,7 @@ import (
 
 func standing(t *testing.T, activeMS int64) interview.TimeStanding {
 	t.Helper()
-	plan := runtimePlan(t)
+	plan := unobligatedPlan(t)
 	state := interview.RuntimeState{ActiveTimeMS: activeMS}
 	return interview.StandingOf(plan, state, interview.TimingPolicy{
 		Version: 1, ReconnectGraceSeconds: 120, MaxOverrunSeconds: 300,
@@ -90,7 +90,7 @@ func TestThePolicysCeilingBeatsThePlansWhenItIsStricter(t *testing.T) {
 	// The plan proposes a ceiling and the session's stamped policy sets one.
 	// The stricter binds, because the policy is the platform's floor and a
 	// plan that could raise it would make the policy advisory.
-	plan := runtimePlan(t) // max_overrun_seconds 300
+	plan := unobligatedPlan(t) // max_overrun_seconds 300
 	state := interview.RuntimeState{ActiveTimeMS: 1_500_000 + 100_000}
 
 	lenient := interview.StandingOf(plan, state, interview.TimingPolicy{MaxOverrunSeconds: 300})
@@ -134,8 +134,12 @@ func TestWrappingUpAndEndingStayAvailableInsideTheReserve(t *testing.T) {
 	check := validation(t, state)
 	check.Timing = interview.TimingPolicy{Version: 1, MaxOverrunSeconds: 300}
 
+	// Wrapping up and ending. A disclosure closes the interview too, and its
+	// admission inside the reserve and past the ceiling is asserted in
+	// obligations_test against a plan that actually owes one; proposing one
+	// here, against a plan that owes nothing, is refused for naming nothing.
 	for _, action := range []interview.ActionKind{
-		interview.ActionWrapUp, interview.ActionEndSession, interview.ActionGiveObligedDisclosure,
+		interview.ActionWrapUp, interview.ActionEndSession,
 	} {
 		proposal := aProposal(t, state)
 		proposal.Action = action
@@ -194,7 +198,7 @@ func TestAThresholdCrossingIsAFactWithAName(t *testing.T) {
 	// The controller acts on a crossing, so a crossing has to be something
 	// it can observe rather than something it infers from a number it keeps
 	// re-reading. Naming them also means monitoring can count them.
-	plan := runtimePlan(t)
+	plan := unobligatedPlan(t)
 	policy := interview.TimingPolicy{Version: 1, MaxOverrunSeconds: 300}
 
 	var seen []interview.Threshold

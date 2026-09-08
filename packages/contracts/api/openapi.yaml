@@ -5879,6 +5879,14 @@ components:
                 interpreter and pinning it would make every change an API
                 change.
             requested_wait_ms: { type: integer }
+            obligation_id:
+              type: string
+              description: |
+                For give_obliged_disclosure: which required disclosure this
+                delivers. The validator holds content to that obligation's
+                pinned words, so a disclosure is the approved sentence or it
+                is refused. A paraphrase of a legal disclosure is a different
+                disclosure.
             model_provenance:
               type: object
               required: [route, model]

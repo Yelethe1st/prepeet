@@ -115,6 +115,10 @@ class Turn:
     # the fallback marker.
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # For give_obliged_disclosure: which required disclosure this delivers.
+    # The platform holds the text to that obligation's pinned words, so the
+    # words come from the projection and never from a model.
+    obligation_id: str = ""
 
 
 class Interviewer(Protocol):

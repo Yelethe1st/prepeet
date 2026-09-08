@@ -92,6 +92,15 @@ name so the intent survives the reading."""
 REASON_PAST_HARD_DEADLINE = "PAST_HARD_DEADLINE"
 """The refusal that means the interview is over whatever is proposed next."""
 
+REASON_OBLIGATION_OWED = "OBLIGATION_OWED"
+"""The refusal that means a required disclosure must be given first.
+
+Actionable without a model: the projection carries the words, and the
+controller holds the disclosure to them verbatim, so the agent delivers it
+itself and then retries what it was going to say."""
+
+ACTION_GIVE_DISCLOSURE = "give_obliged_disclosure"
+
 RESULT_STALE = "refused_stale_recompute"
 """The one refusal that asks the agent to do something rather than to stop.
 Go separates recomputable from terminal precisely so this branch exists: the
@@ -266,6 +275,7 @@ class Conversation:
             "content": turn.text,
             "reason_code": turn.reason_code,
             "source_segment_ids": list(turn.source_segment_ids),
+            **({"obligation_id": turn.obligation_id} if turn.obligation_id else {}),
             # The reading that justified this question travels with it.
             # A proposal arriving without the interpretation behind it is
             # one Go cannot bound by its uncertainty, so a model unsure
@@ -318,6 +328,22 @@ class Conversation:
             return directive
 
         if outcome.get("result") == RESULT_STALE:
+            await self._refresh_context()
+            outcome = await self._controller.propose(self._proposal(turn))
+            directive = outcome.get("directive")
+            if isinstance(directive, dict):
+                return directive
+
+        # A required disclosure standing between the interview and what the
+        # model wanted to say. The words are pinned and in the projection, so
+        # the agent gives them without asking a model, which is also what
+        # makes the disclosure survive a provider outage. Then the original
+        # turn is proposed again, once.
+        blocked = (
+            outcome.get("reason_code") == REASON_OBLIGATION_OWED
+            and turn.action != ACTION_GIVE_DISCLOSURE
+        )
+        if blocked and await self._give_owed_disclosures():
             await self._refresh_context()
             outcome = await self._controller.propose(self._proposal(turn))
             directive = outcome.get("directive")
@@ -603,8 +629,54 @@ class Conversation:
         """
         if self._ended:
             return
+        if self._controlled and self._out_of_time:
+            # The one thing besides ending the controller admits past the
+            # ceiling. An interview that ended without its closing disclosure
+            # would have assessed somebody without telling them so, and the
+            # platform's own timer, which seals without proposing, cannot say
+            # the words for us.
+            await self._give_owed_disclosures()
         self._ended = True
         await self._timeline.end("deadline" if self._out_of_time else self._ending)
+
+    async def _give_owed_disclosures(self) -> bool:
+        """Deliver every disclosure the projection says is owed, verbatim.
+
+        Answers whether anything was given. Each is proposed as its own
+        action with the pinned words and the obligation's id, so the
+        controller accepts it as the approved sentence rather than as
+        something a model composed. Speaking goes through the same directive
+        path as everything else: a disclosure is authorized, claimed and
+        recorded like any utterance, which is what makes "the candidate was
+        told" a fact in the record and not a prompt's intention.
+        """
+        await self._refresh_context()
+        owed = self._context.get("obligations_owed")
+        if not isinstance(owed, list) or not owed:
+            return False
+        given = False
+        for obligation in owed:
+            if not isinstance(obligation, dict):
+                continue
+            text = str(obligation.get("text", ""))
+            identifier = str(obligation.get("id", ""))
+            if not text or not identifier:
+                continue
+            disclosure = Turn(
+                text=text,
+                latency_ms=0,
+                model_version="pinned",
+                action=ACTION_GIVE_DISCLOSURE,
+                reason_code="REQUIRED_DISCLOSURE",
+                obligation_id=identifier,
+            )
+            directive = await self._authorize(disclosure)
+            if directive is None:
+                continue
+            await self._say(disclosure, directive)
+            given = True
+            await self._refresh_context()
+        return given
 
     def _ran_out_of_time(self) -> bool:
         """Whether a refusal has said the interview is over.

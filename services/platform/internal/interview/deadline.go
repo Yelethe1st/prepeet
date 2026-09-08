@@ -160,7 +160,12 @@ func (v Validation) checkTiming(proposal ActionProposal) (ProposalOutcome, bool)
 	// Past the hard deadline the controller is ending the interview whatever
 	// the model proposes, so even a wrap-up is refused: the end is already
 	// in flight and a second closing would talk over it.
-	if standing.PastHardDeadline && proposal.Action != ActionEndSession {
+	// A disclosure is part of ending, and the one thing besides ending
+	// admitted past the ceiling: the interview may not end while the
+	// closing stage's obligations are owed, so refusing the disclosure here
+	// would leave nothing admissible at all.
+	if standing.PastHardDeadline && proposal.Action != ActionEndSession &&
+		proposal.Action != ActionGiveObligedDisclosure {
 		return terminal(RefusalPastHardDeadline, fmt.Sprintf(
 			"the interview is %ds past its ceiling; only ending is left",
 			(standing.ActiveMS-int64(v.Inputs.Plan.Time.TargetMinutes)*60_000)/1000)), true

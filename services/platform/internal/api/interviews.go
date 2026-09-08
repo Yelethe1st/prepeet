@@ -508,6 +508,9 @@ type ProposalIn struct {
 	// interview context and this port must not know it.
 	Interpretation  map[string]any
 	RequestedWaitMS int
+	// ObligationID names the required disclosure a give_obliged_disclosure
+	// proposal delivers.
+	ObligationID string
 
 	Route         string
 	Model         string
@@ -1250,6 +1253,9 @@ func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetap
 	}
 	if body.RequestedWaitMs != nil {
 		proposal.RequestedWaitMS = *body.RequestedWaitMs
+	}
+	if body.ObligationID != nil {
+		proposal.ObligationID = *body.ObligationID
 	}
 	if body.SourceSegmentIds != nil {
 		proposal.SourceSegmentIDs = *body.SourceSegmentIds

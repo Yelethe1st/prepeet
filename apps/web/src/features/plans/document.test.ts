@@ -194,6 +194,18 @@ describe("the fallbacks a plan needs", () => {
   it("is stable across calls", () => {
     expect(requiredFallbacks(body())).toEqual(requiredFallbacks(body()));
   });
+
+  it("includes every obligation a stage names, because its words are its template", () => {
+    // The platform holds a disclosure to its template verbatim and refuses
+    // to end the interview while one is owed. An editor that did not ask
+    // for the words would let an author publish an obligation nobody could
+    // ever satisfy, and the refusal would arrive at the close of somebody's
+    // interview rather than in the editor.
+    const obligated = body();
+    obligated.stages[0]!.required_obligations = ["recording-reminder"];
+
+    expect(requiredFallbacks(obligated)).toContain("recording-reminder");
+  });
 });
 
 describe("the suggested next version", () => {

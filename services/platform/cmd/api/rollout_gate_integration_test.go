@@ -41,15 +41,46 @@ import (
 // "two tests wanted the same artifact".
 var gateFixture atomic.Int64
 
-// controlledSession seeds a session pinned to a plan the controller can read.
+// controlledSession seeds a connected session pinned to a plan the
+// controller can read.
 func controlledSession(t *testing.T, mode string) interview.Session {
 	t.Helper()
 	n := gateFixture.Add(1)
-	return briefSession(t, mode, []map[string]string{
+	return connected(t, briefSession(t, mode, []map[string]string{
 		{"artifact_type": "plan", "digest": publishPlan(t, fmt.Sprintf("2.90%d.0", n))},
 		{"artifact_type": "catalogue", "digest": publishCatalogue(
 			t, fmt.Sprintf("9.90%d.0", n), "Senior Backend Engineer")},
-	})
+	}))
+}
+
+// connected opens the session's first connection attempt.
+//
+// Without one the session is at epoch zero and the timeline refuses every
+// service-side fact - coverage, obligations - with ErrNoAttempt, and the
+// adapters that record them deliberately swallow that. A test against a
+// never-connected session then passes for everything that does not need a
+// fact to land and fails silently for everything that does.
+func connected(t *testing.T, session interview.Session) interview.Session {
+	t.Helper()
+	ctx := context.Background()
+	store := interview.NewStore(usagePool)
+	live, err := store.Get(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID)
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+	connecting, err := store.Transition(ctx, live, interview.StateConnecting, interview.Effects{},
+		interview.Actor{ID: session.CandidateID, Type: "user"})
+	if err != nil {
+		t.Fatalf("to connecting: %v", err)
+	}
+	if _, err := interview.NewEvents(store).BeginAttempt(ctx, connecting); err != nil {
+		t.Fatalf("beginning the attempt: %v", err)
+	}
+	attempted, err := store.Get(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID)
+	if err != nil {
+		t.Fatalf("re-reading: %v", err)
+	}
+	return attempted
 }
 
 // drivingRollout is the policy a test that wants a controlled session declares.
@@ -571,5 +602,134 @@ func TestAnHonestSnapshotResumesToTheSameStateTheStreamFoldsTo(t *testing.T) {
 	}
 	if resumed["expected_state_digest"] != folded.StateDigest {
 		t.Fatalf("resumed digest %v, full fold %v", resumed["expected_state_digest"], folded.StateDigest)
+	}
+}
+
+// Criterion 17 on the live path: the obligation is enforced by the server and
+// discharged in the record.
+
+// obligatedPlanBody is planBody20 with the opening owing a disclosure and its
+// words pinned, which is the shape every proposed plan now has.
+const obligatedPlanBody = `{
+  "schema_version": "2.0",
+  "shape": "shape_technical",
+  "time": {"target_minutes": 25, "close_reserve_seconds": 120, "max_overrun_seconds": 300},
+  "stages": [
+    {"id": "intro", "kind": "opening", "min_questions": 1, "max_questions": 1,
+     "required_obligations": ["recording-reminder"]},
+    {"id": "depth", "kind": "coverage", "min_questions": 2, "max_questions": 7,
+     "max_follow_ups_per_topic": 3,
+     "coverage_from_role": {"required": true, "minimum_opportunities_each": 1, "max_items": 2,
+       "exploration_dimensions": ["specific_example", "candidate_action", "reasoning", "tradeoffs", "outcome"]}},
+    {"id": "their_questions", "kind": "candidate_questions", "min_questions": 0, "max_questions": 1},
+    {"id": "close", "kind": "closing", "min_questions": 0, "max_questions": 0,
+     "required_obligations": ["completion-explanation"]}
+  ],
+  "fallback_templates": {
+    "opening": "Welcome. Tell me about a piece of work you led.",
+    "specific_example": "Could you ground that in one specific example?",
+    "candidate_action": "What part did you personally own?",
+    "reasoning": "What led you to that decision?",
+    "tradeoffs": "What alternatives did you weigh?",
+    "outcome": "What happened as a result?",
+    "close": "Thank you. Your interview is complete.",
+    "recording-reminder": "Before we begin: this interview is being recorded and transcribed.",
+    "completion-explanation": "That is the end of the interview. What happens next is on the page you return to."
+  }
+}`
+
+func publishObligatedPlan(t *testing.T, version string) string {
+	t.Helper()
+	ctx := context.Background()
+	registry := content.NewStore(usagePool)
+	seedBriefAuthors(t)
+	draft, err := registry.CreateDraft(ctx, content.Draft{
+		Type: "plan", Reference: "plan/shape_technical", Version: version,
+		SchemaVersion: "2.0", Body: json.RawMessage(obligatedPlanBody), CreatedBy: briefAuthor,
+	})
+	if err != nil {
+		t.Fatalf("drafting: %v", err)
+	}
+	step := draft
+	for _, to := range []content.Status{content.StatusValidating, content.StatusApproved} {
+		if step, err = registry.Transition(ctx, step, to); err != nil {
+			t.Fatalf("walking to %s: %v", to, err)
+		}
+	}
+	published, err := registry.Publish(ctx, step, briefReviewer)
+	if err != nil {
+		t.Fatalf("publishing: %v", err)
+	}
+	return published.Digest
+}
+
+func TestADisclosureOwedIsEnforcedByTheServerAndDischargedInTheRecord(t *testing.T) {
+	ctx := context.Background()
+	n := gateFixture.Add(1)
+	session := connected(t, briefSession(t, "screening", []map[string]string{
+		{"artifact_type": "plan", "digest": publishObligatedPlan(t, fmt.Sprintf("2.93%d.0", n))},
+		{"artifact_type": "catalogue", "digest": publishCatalogue(t, fmt.Sprintf("9.93%d.0", n), "Senior Backend Engineer")},
+	}))
+	store := interview.NewStore(usagePool)
+	registry := content.NewStore(usagePool)
+	adapter := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+		rollout:   drivingRollout(),
+	}
+
+	document, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting: %v", err)
+	}
+	owed, ok := document["obligations_owed"].([]any)
+	if !ok || len(owed) != 2 {
+		t.Fatalf("owed = %v, want the opening's and the closing's", document["obligations_owed"])
+	}
+	first, _ := owed[0].(map[string]any)
+	pinned, _ := first["text"].(string)
+	if first["id"] != "recording-reminder" || pinned == "" {
+		t.Fatalf("first owed = %v", first)
+	}
+
+	// A paraphrase is refused; the pinned words are accepted.
+	paraphrase := proposalAgainst(document, "Just so you know, this is being recorded.")
+	paraphrase.Action = string(interview.ActionGiveObligedDisclosure)
+	paraphrase.ObligationID = "recording-reminder"
+	refused, err := adapter.SubmitProposal(ctx, session.ID, session.CandidateID, paraphrase)
+	if err != nil {
+		t.Fatalf("proposing the paraphrase: %v", err)
+	}
+	if refused.ReasonCode != interview.RefusalDisclosureNotVerbatim {
+		t.Fatalf("a paraphrase was answered %q", refused.ReasonCode)
+	}
+
+	verbatim := proposalAgainst(document, pinned)
+	verbatim.Action = string(interview.ActionGiveObligedDisclosure)
+	verbatim.ObligationID = "recording-reminder"
+	accepted, err := adapter.SubmitProposal(ctx, session.ID, session.CandidateID, verbatim)
+	if err != nil || accepted.Directive == nil {
+		t.Fatalf("the pinned words were refused: %v %+v", err, accepted)
+	}
+
+	// Discharged in the record: the next projection no longer owes it, from
+	// a fresh adapter, which is what a restarted worker sees.
+	again := interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+		rollout:   drivingRollout(),
+	}
+	document, err = again.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatalf("projecting again: %v", err)
+	}
+	owed, _ = document["obligations_owed"].([]any)
+	for _, raw := range owed {
+		if entry, _ := raw.(map[string]any); entry["id"] == "recording-reminder" {
+			t.Fatal("a disclosure that was given is still owed after a restart")
+		}
+	}
+	if len(owed) != 1 {
+		t.Fatalf("owed after the opening's = %v, want only the closing's", owed)
 	}
 }

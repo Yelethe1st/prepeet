@@ -3761,6 +3761,14 @@ export interface components {
                     [key: string]: unknown;
                 };
                 requested_wait_ms?: number;
+                /**
+                 * @description For give_obliged_disclosure: which required disclosure this
+                 *     delivers. The validator holds content to that obligation's
+                 *     pinned words, so a disclosure is the approved sentence or it
+                 *     is refused. A paraphrase of a legal disclosure is a different
+                 *     disclosure.
+                 */
+                obligation_id?: string;
                 model_provenance: {
                     route: string;
                     model: string;

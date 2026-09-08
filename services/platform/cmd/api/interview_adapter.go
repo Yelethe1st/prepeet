@@ -1152,6 +1152,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		Action:              interview.ActionKind(in.Action), StageID: in.StageID,
 		TopicID: in.TopicID, Content: in.Content, ReasonCode: in.ReasonCode,
 		SourceSegmentIDs: in.SourceSegmentIDs, RequestedWaitMS: in.RequestedWaitMS,
+		ObligationID: in.ObligationID,
 		Provenance: interview.ModelProvenance{
 			Route: in.Route, Model: in.Model, ModelRevision: in.ModelRevision,
 			PromptVersion: in.PromptVersion, PolicyVersion: in.PolicyVersion,
@@ -1192,6 +1193,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		Inputs: runtime, State: state, Mode: session.Mode, Timing: timing,
 		RecentQuestions:   questionsAsked(events),
 		CandidateSegments: candidateSegmentIDs(events),
+		Coverage:          ledger,
 	}.Validate(proposal)
 
 	// Recorded for every outcome, accepted or not, in its own table rather
@@ -1251,6 +1253,13 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	// the candidate had a chance they did not get.
 	if facts := coverageFacts(outcome.Normalized, ledger, candidateSegmentIDs(events)); len(facts) > 0 {
 		a.recordCoverage(ctx, session, facts)
+	}
+	// A delivered disclosure is a durable fact the fold reads, so a resumed
+	// worker owes exactly what a replayed one owes and the validator's
+	// "may not end while owed" cannot be satisfied by a model asserting it
+	// already said the words.
+	if outcome.Normalized.Action == interview.ActionGiveObligedDisclosure {
+		a.recordObligationGiven(ctx, session, outcome.Normalized)
 	}
 
 	// The snapshot is written here rather than on a timer, because an
@@ -1804,10 +1813,29 @@ func coverageFacts(proposal interview.ActionProposal, ledger *interview.Coverage
 		})
 	}
 
+	// A decline in the reading is about the item last offered: the candidate
+	// was asked about it and chose to move on. Recorded before the targets,
+	// because the proposal carrying the reading is the next question, which
+	// may itself be the one respectful alternative.
+	if proposal.Interpretation != nil && proposal.Interpretation.Intent == interview.IntentDecline {
+		if declined, offered := ledger.LastOffered(); offered {
+			if err := ledger.Declined(declined); err == nil {
+				facts = append(facts, interview.CoverageEvent{ItemID: declined, Kind: "declined"})
+			}
+		}
+	}
+
 	for _, target := range proposal.CoverageTargets {
 		if err := ledger.Offered(target.ItemID, proposal.BasedOnCursor); err != nil {
-			// Already offered, which is ordinary: a follow-up is a second
-			// question about an item whose opportunity was given once.
+			// Already offered. A follow-up is a second question about an
+			// item whose opportunity was given once, and spends one of the
+			// probes the stage allows it; the scheduler and the validator
+			// both count these.
+			if proposal.Action == interview.ActionFollowUp {
+				if err := ledger.FollowedUp(target.ItemID); err == nil {
+					facts = append(facts, interview.CoverageEvent{ItemID: target.ItemID, Kind: "followed_up"})
+				}
+			}
 			continue
 		}
 		facts = append(facts, interview.CoverageEvent{
@@ -1815,6 +1843,23 @@ func coverageFacts(proposal interview.ActionProposal, ledger *interview.Coverage
 		})
 	}
 	return facts
+}
+
+// recordObligationGiven lands the fact that a required disclosure was
+// delivered. Not fatal, for the reason recordCoverage is not: the directive
+// is already authorized and the candidate is waiting to hear it.
+func (a interviewAdapter) recordObligationGiven(ctx context.Context, session interview.Session, proposal interview.ActionProposal) {
+	payload, err := json.Marshal(map[string]string{
+		"obligation_id": proposal.ObligationID, "stage_id": proposal.StageID,
+	})
+	if err != nil {
+		return
+	}
+	_, _ = a.events.IngestAsService(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID, []interview.ControlEvent{{
+			EventID: id.New().String(), Type: "runtime.obligation.given",
+			Payload: payload, OccurredAt: time.Now().UTC(),
+		}})
 }
 
 // candidateSegmentIDs is the set of segments the candidate authored.
@@ -2434,9 +2479,15 @@ func (a interviewAdapter) foldedState(
 
 	snapshot, found, err := a.sessions.RuntimeSnapshot(ctx, session)
 	if err == nil && found {
+		// Sequences restart per connection epoch and the replay is ordered by
+		// the pair, so the tail is everything after the snapshot's (epoch,
+		// cursor) and not everything with a larger sequence: a fact recorded
+		// early in a later epoch has a small sequence and is still new.
 		tail := events[:0:0]
 		for _, event := range events {
-			if event.Sequence > snapshot.FoldedCursor {
+			after := event.Epoch > snapshot.ConnectionEpoch ||
+				(event.Epoch == snapshot.ConnectionEpoch && event.Sequence > snapshot.FoldedCursor)
+			if after {
 				tail = append(tail, event)
 			}
 		}

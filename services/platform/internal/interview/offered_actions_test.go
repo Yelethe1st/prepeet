@@ -53,7 +53,11 @@ func TestEveryOfferedActionSurvivesTheValidatorsClock(t *testing.T) {
 					// The validator's own timing rule, applied to the action
 					// the projection just offered.
 					refusedByReserve := !standing.CanAsk && !closesTheInterview(action)
-					refusedByDeadline := standing.PastHardDeadline && action != ActionEndSession
+					// A disclosure is admitted past the ceiling, because ending
+					// is refused while one is owed and refusing both would leave
+					// nothing admissible.
+					refusedByDeadline := standing.PastHardDeadline &&
+						action != ActionEndSession && action != ActionGiveObligedDisclosure
 
 					if refusedByReserve || refusedByDeadline {
 						t.Fatalf(

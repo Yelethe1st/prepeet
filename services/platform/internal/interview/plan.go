@@ -188,6 +188,25 @@ type Plan struct {
 	Warnings []string `json:"-"`
 }
 
+// ObligationText answers the pinned words for one required obligation.
+//
+// The template is the obligation. "Recording reminder" is an identifier;
+// what the candidate must hear is a sentence somebody approved, and the
+// validator holds a disclosure proposal to it character for character.
+// Empty for an obligation the plan does not name, which validation makes
+// impossible for a plan that parsed.
+func (p Plan) ObligationText(id string) string { return p.FallbackTemplates[id] }
+
+// Obligations lists what a stage owes, in the plan's own order.
+func (p Plan) Obligations(stageID string) []string {
+	for _, stage := range p.Stages {
+		if stage.ID == stageID {
+			return stage.RequiredObligations
+		}
+	}
+	return nil
+}
+
 // Closing answers the plan's closing stage, which validation guarantees
 // exists and is last.
 func (p Plan) Closing() Stage { return p.Stages[len(p.Stages)-1] }
@@ -556,6 +575,13 @@ func validateFallbacks(plan Plan) error {
 		case StageCandidateQuestions:
 			// The candidate asks; the interviewer has nothing scripted to
 			// fall back to, because there is no question to generate.
+		}
+		// An obligation's words are its template. A required disclosure is
+		// spoken verbatim and the validator holds the proposal to those
+		// words, so a plan that names an obligation without them would be
+		// naming something nobody could ever satisfy.
+		for _, obligation := range stage.RequiredObligations {
+			needed[obligation] = stage.ID
 		}
 	}
 

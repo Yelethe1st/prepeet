@@ -128,6 +128,15 @@ type CoverageEntry struct {
 	Explanation string `json:"explanation,omitempty"`
 
 	Explorations map[string]ExplorationStatus `json:"explorations,omitempty"`
+
+	// FollowUps is how many times the interviewer has probed this item after
+	// its first opportunity, and Declines how many times the candidate has
+	// chosen to move on from it. Both are what the scheduler bounds: the
+	// first so one interesting item cannot monopolize the interview, the
+	// second so a declined question is asked again at most once, as the one
+	// respectful alternative policy permits.
+	FollowUps int `json:"follow_ups,omitempty"`
+	Declines  int `json:"declines,omitempty"`
 }
 
 // CoverageUpdate is one exploration claim the model proposes.
@@ -148,7 +157,8 @@ type CoverageUpdate struct {
 // record and the replay can disagree.
 type CoverageEvent struct {
 	ItemID string `json:"item_id"`
-	// Kind is offered, responded, explored or unreached.
+	// Kind is offered, responded, explored, unreached, followed_up or
+	// declined.
 	Kind      string            `json:"kind"`
 	Dimension string            `json:"dimension,omitempty"`
 	Status    ExplorationStatus `json:"status,omitempty"`
@@ -171,6 +181,10 @@ func (c *Coverage) Apply(event CoverageEvent) error {
 		return c.Responded(event.ItemID, event.Cursor)
 	case "unreached":
 		return c.Unreached(event.ItemID, event.Reason)
+	case "followed_up":
+		return c.FollowedUp(event.ItemID)
+	case "declined":
+		return c.Declined(event.ItemID)
 	case "explored":
 		entry, known := c.entries[event.ItemID]
 		if !known {
@@ -300,6 +314,71 @@ func (c *Coverage) Responded(itemID string, cursor int) error {
 	entry.Status = CoverageResponseReceived
 	entry.RespondedAtCursor = cursor
 	return nil
+}
+
+// FollowedUp records one more probe of an item already offered.
+func (c *Coverage) FollowedUp(itemID string) error {
+	entry, known := c.entries[itemID]
+	if !known {
+		return fmt.Errorf("interview: the plan owes no coverage of %q", itemID)
+	}
+	if entry.Status == CoverageNotStarted {
+		return fmt.Errorf("interview: %q has not been offered, so nothing can follow it up", itemID)
+	}
+	entry.FollowUps++
+	return nil
+}
+
+// Declined records the candidate choosing to move on from an item.
+//
+// The first decline leaves the item open, because policy permits one
+// respectful alternative. The second closes it as unreached with the
+// candidate's own reason, which is theirs to give and is recorded as their
+// choice rather than as a gap.
+func (c *Coverage) Declined(itemID string) error {
+	entry, known := c.entries[itemID]
+	if !known {
+		return fmt.Errorf("interview: the plan owes no coverage of %q", itemID)
+	}
+	if entry.Status == CoverageResponseReceived || entry.Status == CoverageUnreached {
+		return fmt.Errorf("interview: %q is already %s and cannot be declined", itemID, entry.Status)
+	}
+	entry.Declines++
+	if entry.Declines >= DeclinesBeforeUnreached {
+		return c.Unreached(itemID, UnreachedDeclined)
+	}
+	return nil
+}
+
+// DeclinesBeforeUnreached is how many times a candidate may decline an item
+// before it is closed as their choice. Two: the first decline earns one
+// respectful alternative, the second is an answer.
+const DeclinesBeforeUnreached = 2
+
+// followUpsOn answers how many probes an item has taken.
+func (c *Coverage) followUpsOn(itemID string) int {
+	if entry, known := c.entries[itemID]; known {
+		return entry.FollowUps
+	}
+	return 0
+}
+
+// LastOffered answers the item most recently offered and still open, which
+// is the item a decline in the candidate's next answer is about.
+func (c *Coverage) LastOffered() (string, bool) {
+	var latest *CoverageEntry
+	for _, entry := range c.entries {
+		if entry.Status != CoverageOpportunityOffered {
+			continue
+		}
+		if latest == nil || entry.OfferedAtCursor > latest.OfferedAtCursor {
+			latest = entry
+		}
+	}
+	if latest == nil {
+		return "", false
+	}
+	return latest.ID, true
 }
 
 // Unreached closes an item the interview never got to, with the reason.

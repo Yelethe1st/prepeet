@@ -56,6 +56,10 @@ var durableEventTypes = map[string]bool{
 	// disagree with the transcript it was derived from.
 	"runtime.coverage.updated": true,
 	"runtime.stage.changed":    true,
+	// A required disclosure was delivered: recorded when the directive that
+	// speaks it is accepted, so the fold and every resumed worker agree on
+	// what the interview still owes (criterion 17).
+	"runtime.obligation.given": true,
 	// Releasing push-to-talk is the candidate saying they have finished,
 	// which is better information than any threshold over their audio
 	// (ICT-04). The preference event says they turned the mode on; this

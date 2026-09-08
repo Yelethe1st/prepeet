@@ -63,7 +63,9 @@
       "reasoning": "What led you to that decision at the time?",
       "tradeoffs": "What alternatives did you weigh, and what did you give up?",
       "outcome": "What happened as a result, and how did you know?",
-      "close": "Thank you, that is everything I wanted to cover. Your interview is complete."
+      "close": "Thank you, that is everything I wanted to cover. Your interview is complete.",
+      "recording-reminder": "Before we begin: this interview is being recorded and transcribed, as you agreed when you set it up. You can pause or stop at any time.",
+      "completion-explanation": "That is the end of the interview. Nothing you said was scored during the conversation. What happens next is explained on the page you return to."
     }
   }
 }

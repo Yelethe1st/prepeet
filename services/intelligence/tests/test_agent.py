@@ -1173,3 +1173,107 @@ class TestTheEndingSaysWhatHappened:
 
         assert timeline.endings == ["deadline"]
         assert tts.spoken == [], "something was spoken past the ceiling"
+
+
+class ObligatedController(FakeController):
+    """A platform that owes a disclosure before the first question can leave the opening.
+
+    Refuses a question with OBLIGATION_OWED while the recording reminder has
+    not been given, accepts the disclosure only in its pinned words, and
+    stops owing it once it has been spoken.
+    """
+
+    PINNED = "Before we begin: this interview is being recorded and transcribed."
+
+    def __init__(self) -> None:
+        """Start owing the reminder."""
+        super().__init__()
+        self.given: list[str] = []
+
+    async def context(self) -> dict[str, object]:
+        """The projection, with what is still owed."""
+        base = await super().context()
+        if "recording-reminder" not in self.given:
+            base["obligations_owed"] = [
+                {
+                    "id": "recording-reminder",
+                    "stage_id": "intro",
+                    "text": self.PINNED,
+                    "due": "now",
+                }
+            ]
+        return base
+
+    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        """Judge the proposal against what is owed, then as the controller would."""
+        if proposal["action"] == "give_obliged_disclosure":
+            self.proposals.append(proposal)
+            if proposal.get("obligation_id") != "recording-reminder":
+                return {"result": "refused_terminal", "reason_code": "UNKNOWN_OBLIGATION"}
+            if proposal["content"] != self.PINNED:
+                return {"result": "refused_terminal", "reason_code": "DISCLOSURE_NOT_VERBATIM"}
+            self.given.append("recording-reminder")
+            self.cursor += 1
+            return {
+                "result": "accepted",
+                "directive": {
+                    "directive_id": "11111111-1111-7000-8000-00000000000d",
+                    "action": "give_obliged_disclosure",
+                    "content": self.PINNED,
+                    "stage_id": "intro",
+                    "status": "accepted",
+                },
+            }
+        if "recording-reminder" not in self.given:
+            self.proposals.append(proposal)
+            return {"result": "refused_terminal", "reason_code": "OBLIGATION_OWED"}
+        return await super().propose(proposal)
+
+
+class TestARequiredDisclosureIsGivenByTheAgentInItsPinnedWords:
+    """Criterion 17: a disclosure is a controller obligation, not a prompt suggestion.
+
+    The controller refuses to let the interview move on while one is owed.
+    That refusal is actionable without a model: the words are in the
+    projection, and the agent delivers them itself, which is also what
+    makes a disclosure survive a provider that is not answering.
+    """
+
+    def _run(self) -> tuple[FakeTTS, ObligatedController]:
+        clock = FakeClock()
+        tts = FakeTTS(clock)
+        timeline = ObligatedController()
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("Welcome. Tell me about yourself.", []),
+            stt=FakeSTT(clock, []),
+            tts=tts,
+            timeline=timeline,
+            clock=clock,
+            context=asyncio.run(timeline.context()),
+        )
+        asyncio.run(conversation.run())
+        return tts, timeline
+
+    def test_the_disclosure_is_spoken_before_the_question_it_was_blocking(self) -> None:
+        """First the pinned words, then what the model wanted to say."""
+        tts, timeline = self._run()
+
+        assert tts.spoken[0] == ObligatedController.PINNED
+        assert len(tts.spoken) == 2, f"the blocked question was never asked: {tts.spoken}"
+        assert timeline.given == ["recording-reminder"]
+
+    def test_the_disclosure_is_proposed_as_its_own_action_with_the_obligation_named(self) -> None:
+        """Not a question that happens to contain the words."""
+        _, timeline = self._run()
+
+        disclosure = next(p for p in timeline.proposals if p["action"] == "give_obliged_disclosure")
+        assert disclosure["obligation_id"] == "recording-reminder"
+        assert disclosure["content"] == ObligatedController.PINNED
+        assert disclosure["model_provenance"]["model"] == "pinned"
+
+    def test_the_words_are_the_projections_and_not_a_models(self) -> None:
+        """A paraphrase is refused, so the agent must not compose one."""
+        _, timeline = self._run()
+
+        refused = [p for p in timeline.proposals if p.get("reason_code") == "REQUIRED_DISCLOSURE"]
+        assert refused and all(p["content"] == ObligatedController.PINNED for p in refused)

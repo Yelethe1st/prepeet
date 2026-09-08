@@ -2299,40 +2299,40 @@
     }
   ],
   "failures": [],
-  "generated": "2026-09-06",
+  "generated": "2026-09-08",
   "governed_inputs": {
     "articulation_policy_version": "articulation-practice-v1",
     "calculation_version": "articulation-features-v2",
     "coaching_version": "articulation-coaching-v1",
     "dataset_manifest_sha256": "0dd4c99abd5241d35115d35839de20d2c9271d5d533ad2c5f3eb41d45caf38ad",
-    "digest": "2e7ebee33cbdfbec20575d7d9d109daff0c892d2f8c8955f01f42b6d758ff250",
+    "digest": "9fc26b1082bd981c6bc12fb31be7e16615e3d5a36224263e9b44b26f26bb740c",
     "evaluation_schema_version": "0.1",
     "extraction_version": "evidence-1",
     "model_policy": "none: evidence-1 consults no model",
     "plans": {
-      "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1": {
-        "reference": "plan/shape_screen",
-        "sha256": "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1",
-        "version": "2.0.0"
-      },
-      "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d": {
-        "reference": "plan/shape_case",
-        "sha256": "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d",
-        "version": "2.0.0"
-      },
-      "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67": {
-        "reference": "plan/shape_panel",
-        "sha256": "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67",
-        "version": "2.0.0"
-      },
-      "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9": {
-        "reference": "plan/shape_technical",
-        "sha256": "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9",
-        "version": "2.0.0"
-      },
-      "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de": {
+      "096a767dac18f04c3f0f5c8646ec0a31d97abf3856096c51ee002f1bdc8db5d6": {
         "reference": "plan/shape_behavioural",
-        "sha256": "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de",
+        "sha256": "096a767dac18f04c3f0f5c8646ec0a31d97abf3856096c51ee002f1bdc8db5d6",
+        "version": "2.0.0"
+      },
+      "0a63b4e88365e19fe44aa717e3a7f0ccc2c988cbe61753847c8ea12fa018495d": {
+        "reference": "plan/shape_case",
+        "sha256": "0a63b4e88365e19fe44aa717e3a7f0ccc2c988cbe61753847c8ea12fa018495d",
+        "version": "2.0.0"
+      },
+      "164792f1f3b63d1a8407886ab2c49796b81ca64f5f9bed00263fe69da7014c1e": {
+        "reference": "plan/shape_panel",
+        "sha256": "164792f1f3b63d1a8407886ab2c49796b81ca64f5f9bed00263fe69da7014c1e",
+        "version": "2.0.0"
+      },
+      "94206a6a025d3765e628e36b63bcc5f6479c20e5256132cdb6a4b454cdfb0b74": {
+        "reference": "plan/shape_technical",
+        "sha256": "94206a6a025d3765e628e36b63bcc5f6479c20e5256132cdb6a4b454cdfb0b74",
+        "version": "2.0.0"
+      },
+      "b1122b55b01b4c2bc8c134c32ffe5728b2c8ac095d2b11c209b2fe796d9130c1": {
+        "reference": "plan/shape_screen",
+        "sha256": "b1122b55b01b4c2bc8c134c32ffe5728b2c8ac095d2b11c209b2fe796d9130c1",
         "version": "2.0.0"
       }
     },
@@ -2351,131 +2351,7 @@
   "harness_version": "evals-harness-1",
   "plans": {
     "evaluated": {
-      "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1": {
-        "findings": [],
-        "measurements": {
-          "budget_fraction": 0.5247,
-          "budget_seconds": 810,
-          "dimensions": [
-            "specific_example",
-            "candidate_action",
-            "reasoning",
-            "tradeoffs",
-            "outcome"
-          ],
-          "reachable_competencies_per_role": {
-            "rl_cne": 4,
-            "rl_em": 4,
-            "rl_fin": 4,
-            "rl_pm": 4,
-            "rl_rn": 4,
-            "rl_sales": 4,
-            "rl_swe": 4,
-            "rl_teach": 4
-          },
-          "required_questions": 5,
-          "required_seconds": 425,
-          "shape": "shape_screen"
-        },
-        "reference": "plan/shape_screen",
-        "sha256": "1e44ed61e26f9f36f164e22fde90a2ef2f08c34f7a34f650852b2df4d0110fc1",
-        "version": "2.0.0",
-        "violations": 0
-      },
-      "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d": {
-        "findings": [],
-        "measurements": {
-          "budget_fraction": 0.308,
-          "budget_seconds": 1380,
-          "dimensions": [
-            "specific_example",
-            "candidate_action",
-            "reasoning",
-            "tradeoffs",
-            "outcome"
-          ],
-          "reachable_competencies_per_role": {
-            "rl_cne": 4,
-            "rl_em": 4,
-            "rl_fin": 4,
-            "rl_pm": 4,
-            "rl_rn": 4,
-            "rl_sales": 4,
-            "rl_swe": 4,
-            "rl_teach": 4
-          },
-          "required_questions": 5,
-          "required_seconds": 425,
-          "shape": "shape_case"
-        },
-        "reference": "plan/shape_case",
-        "sha256": "5049dc42a6504a5415e485cb4b60445c97f7eecbc0b77f1900f21a69064ce95d",
-        "version": "2.0.0",
-        "violations": 0
-      },
-      "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67": {
-        "findings": [],
-        "measurements": {
-          "budget_fraction": 0.1914,
-          "budget_seconds": 2220,
-          "dimensions": [
-            "specific_example",
-            "candidate_action",
-            "reasoning",
-            "tradeoffs",
-            "outcome"
-          ],
-          "reachable_competencies_per_role": {
-            "rl_cne": 4,
-            "rl_em": 4,
-            "rl_fin": 4,
-            "rl_pm": 4,
-            "rl_rn": 4,
-            "rl_sales": 4,
-            "rl_swe": 4,
-            "rl_teach": 4
-          },
-          "required_questions": 5,
-          "required_seconds": 425,
-          "shape": "shape_panel"
-        },
-        "reference": "plan/shape_panel",
-        "sha256": "5e973e98c73250bd65aa9ed7ad733615fe3f9192e910c696a3eeb58a1a037a67",
-        "version": "2.0.0",
-        "violations": 0
-      },
-      "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9": {
-        "findings": [],
-        "measurements": {
-          "budget_fraction": 0.308,
-          "budget_seconds": 1380,
-          "dimensions": [
-            "specific_example",
-            "candidate_action",
-            "reasoning",
-            "tradeoffs",
-            "outcome"
-          ],
-          "reachable_competencies_per_role": {
-            "rl_cne": 4,
-            "rl_em": 4,
-            "rl_fin": 4,
-            "rl_pm": 4,
-            "rl_rn": 4,
-            "rl_sales": 4,
-            "rl_swe": 4,
-            "rl_teach": 4
-          },
-          "required_questions": 5,
-          "required_seconds": 425,
-          "shape": "shape_technical"
-        },
-        "reference": "plan/shape_technical",
-        "sha256": "92b5cad2d9661662323be026df798151ba17b57e00a9cee7b4175ed1b2e964d9",
-        "version": "2.0.0",
-        "violations": 0
-      },
-      "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de": {
+      "096a767dac18f04c3f0f5c8646ec0a31d97abf3856096c51ee002f1bdc8db5d6": {
         "findings": [],
         "measurements": {
           "budget_fraction": 0.5247,
@@ -2502,7 +2378,131 @@
           "shape": "shape_behavioural"
         },
         "reference": "plan/shape_behavioural",
-        "sha256": "b9e946287d01e02396d45e0494455968147fc196c02715290041628a12fe84de",
+        "sha256": "096a767dac18f04c3f0f5c8646ec0a31d97abf3856096c51ee002f1bdc8db5d6",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "0a63b4e88365e19fe44aa717e3a7f0ccc2c988cbe61753847c8ea12fa018495d": {
+        "findings": [],
+        "measurements": {
+          "budget_fraction": 0.308,
+          "budget_seconds": 1380,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
+          },
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_case"
+        },
+        "reference": "plan/shape_case",
+        "sha256": "0a63b4e88365e19fe44aa717e3a7f0ccc2c988cbe61753847c8ea12fa018495d",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "164792f1f3b63d1a8407886ab2c49796b81ca64f5f9bed00263fe69da7014c1e": {
+        "findings": [],
+        "measurements": {
+          "budget_fraction": 0.1914,
+          "budget_seconds": 2220,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
+          },
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_panel"
+        },
+        "reference": "plan/shape_panel",
+        "sha256": "164792f1f3b63d1a8407886ab2c49796b81ca64f5f9bed00263fe69da7014c1e",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "94206a6a025d3765e628e36b63bcc5f6479c20e5256132cdb6a4b454cdfb0b74": {
+        "findings": [],
+        "measurements": {
+          "budget_fraction": 0.308,
+          "budget_seconds": 1380,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
+          },
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_technical"
+        },
+        "reference": "plan/shape_technical",
+        "sha256": "94206a6a025d3765e628e36b63bcc5f6479c20e5256132cdb6a4b454cdfb0b74",
+        "version": "2.0.0",
+        "violations": 0
+      },
+      "b1122b55b01b4c2bc8c134c32ffe5728b2c8ac095d2b11c209b2fe796d9130c1": {
+        "findings": [],
+        "measurements": {
+          "budget_fraction": 0.5247,
+          "budget_seconds": 810,
+          "dimensions": [
+            "specific_example",
+            "candidate_action",
+            "reasoning",
+            "tradeoffs",
+            "outcome"
+          ],
+          "reachable_competencies_per_role": {
+            "rl_cne": 4,
+            "rl_em": 4,
+            "rl_fin": 4,
+            "rl_pm": 4,
+            "rl_rn": 4,
+            "rl_sales": 4,
+            "rl_swe": 4,
+            "rl_teach": 4
+          },
+          "required_questions": 5,
+          "required_seconds": 425,
+          "shape": "shape_screen"
+        },
+        "reference": "plan/shape_screen",
+        "sha256": "b1122b55b01b4c2bc8c134c32ffe5728b2c8ac095d2b11c209b2fe796d9130c1",
         "version": "2.0.0",
         "violations": 0
       }
@@ -2521,7 +2521,7 @@
     "violations": 0
   },
   "report_schema_version": "1.0",
-  "results_digest": "8052a0973ffc89c3c0e7b79ba65995ca3bf79c113cbb203f526363b6e11f56f5",
+  "results_digest": "cc7271c951276e07ebd75301feea7ff54ae8cfc32379c379cc856434c403fee5",
   "totals": {
     "by_profession": {
       "engineering": {

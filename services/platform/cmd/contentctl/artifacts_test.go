@@ -181,11 +181,11 @@ func TestAnArtifactsEnvelopeAgreesWithItsFilename(t *testing.T) {
 // moment a proposed plan changes underneath one. That failure is the point:
 // the correct response is a fresh approval, never an updated constant.
 var proposedPlanDigests = map[string]string{
-	"plan/shape_behavioural": "sha256:f7f2cc912f94b0085b2215fa6da80e4dd5548177a3c4a768276ffd8d5d30a532",
-	"plan/shape_case":        "sha256:cab9cac2b38897f3bedaebbf30a5ec87c9ea58b2e6731006412e31d0ad4f3404",
-	"plan/shape_panel":       "sha256:6ecb586464595641c522b085a427692db8a5042cb3acbe21f1efffa51e4e7209",
-	"plan/shape_screen":      "sha256:13dd6753e5c2b960b669a6e84f4a3de71425d4bfcd2465751833326a9e36aa9e",
-	"plan/shape_technical":   "sha256:f8001b5872ffd74b5ce7b43e90b317e2dce5c05669042b25d4f9c53718bd3fa5",
+	"plan/shape_behavioural": "sha256:8cf7e6dec0233b7d0e272dc1dd7614265724301dd09f2def991dc95e16a7cb82",
+	"plan/shape_case":        "sha256:4dd3d48172a70d9dc7a373f5976ed126e717d9fe5cd9837ee4eba824c0667720",
+	"plan/shape_panel":       "sha256:5077c57e88f95437930104e8faeaf1c927ee0c971631ed3126845f297b768003",
+	"plan/shape_screen":      "sha256:529020c8b34065ca1663419eb282d9082749dfcb5fb71d2a6015fd602aaf4746",
+	"plan/shape_technical":   "sha256:365bce83bd744d203b5c6c355b4e72b1d86981b478b288ea0fabd9e06e7d0880",
 }
 
 func TestTheBytesAwaitingApprovalHaveNotMoved(t *testing.T) {

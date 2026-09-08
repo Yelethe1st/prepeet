@@ -197,6 +197,13 @@ export function requiredFallbacks(body: PlanBody): string[] {
       []) {
       add(dimension);
     }
+    // An obligation's words are its template. The platform holds a
+    // disclosure to them verbatim and refuses to end the interview while
+    // one is owed, so a plan that names an obligation without them names
+    // something nobody could ever say and an interview that could never end.
+    for (const obligation of stage.required_obligations ?? []) {
+      add(obligation);
+    }
   }
   return needed;
 }

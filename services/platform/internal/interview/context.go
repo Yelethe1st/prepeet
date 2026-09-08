@@ -107,6 +107,17 @@ type ControllerContext struct {
 	// NextRequired is what the fair-opportunity scheduler says to reach
 	// next, so the model does not have to derive fairness for itself.
 	NextRequired string `json:"next_required,omitempty"`
+	// Schedule is the scheduler's whole answer, rule and reason included,
+	// so a model told to reach something next is also told why, and a
+	// reviewer can read the same why afterwards.
+	Schedule Schedule `json:"schedule"`
+
+	// ObligationsOwed are the required disclosures the interview has not
+	// yet delivered, with the pinned words each must be spoken in. A
+	// controller obligation rather than a prompt suggestion: the validator
+	// refuses to leave a stage, or to end, while one is owed, and refuses a
+	// disclosure spoken in any other words.
+	ObligationsOwed []ObligationBrief `json:"obligations_owed,omitempty"`
 
 	// RecentQuestions are the words already used, so a repeat is something
 	// the model can avoid rather than something it is refused for.
@@ -260,7 +271,14 @@ func Project(inputs ProjectionInputs) ControllerContext {
 
 	if inputs.Coverage != nil {
 		context.Coverage = coverageBriefs(plan, inputs.Coverage)
-		context.NextRequired = inputs.Coverage.NextRequired()
+		// The scheduler's answer, rule and reason included. NextRequired stays
+		// as the model's one-line instruction; Schedule is the same decision
+		// with its justification, which a reviewer reads and a test checks.
+		context.Schedule = Decide(ScheduleInputs{
+			Ledger: inputs.Coverage, Stage: scheduledStage(plan, inputs.State), Standing: standing,
+		})
+		context.NextRequired = context.Schedule.NextRequired
+		context.ObligationsOwed = ObligationsOwed(plan, inputs.State)
 	}
 	context.AllowedActions = allowedActions(inputs.State.Phase, standing,
 		context.QuestionsRemainingInStage)
@@ -287,6 +305,51 @@ func Project(inputs ProjectionInputs) ControllerContext {
 	return context
 }
 
+// ObligationBrief is one required disclosure the interview still owes.
+type ObligationBrief struct {
+	ID      string `json:"id"`
+	StageID string `json:"stage_id"`
+	// Text is what must be said, verbatim. The template is the obligation.
+	Text string `json:"text"`
+	// Due is "now" for the stage the interview is in, or "before_ending"
+	// for the closing stage's, which may be given at any point but must be
+	// given before the interview ends.
+	Due string `json:"due"`
+}
+
+// ObligationsOwed answers what the interview still has to say.
+//
+// The current stage's obligations are due now, because the validator will
+// not let a question leave the stage while one is outstanding. The closing
+// stage's are due before ending, wherever the interview is: a closing
+// disclosure is what the candidate is told about what happens next, and an
+// interview that ended without it would have assessed somebody without
+// telling them so.
+func ObligationsOwed(plan Plan, state RuntimeState) []ObligationBrief {
+	given := map[string]bool{}
+	for _, id := range state.ObligationsGiven {
+		given[id] = true
+	}
+	var owed []ObligationBrief
+	seen := map[string]bool{}
+	add := func(stageID, due string) {
+		for _, id := range plan.Obligations(stageID) {
+			if given[id] || seen[id] {
+				continue
+			}
+			seen[id] = true
+			owed = append(owed, ObligationBrief{
+				ID: id, StageID: stageID, Text: plan.ObligationText(id), Due: due,
+			})
+		}
+	}
+	add(state.Stage.ID, "now")
+	if len(plan.Stages) > 0 {
+		add(plan.Closing().ID, "before_ending")
+	}
+	return owed
+}
+
 // PendingDirective is the projection's view of an utterance still owed.
 type PendingDirective struct {
 	DirectiveID string `json:"directive_id"`
@@ -308,8 +371,10 @@ func allowedActions(phase Phase, standing TimeStanding, questionsLeft int) []Act
 	if standing.PastHardDeadline {
 		// Past here the controller is ending the interview whatever the
 		// model proposes, so offering anything else invites a proposal that
-		// will be refused and a turn the candidate waits through.
-		return []ActionKind{ActionEndSession}
+		// will be refused and a turn the candidate waits through. The
+		// disclosure is offered because ending is refused while one is owed,
+		// and the validator admits it here for the same reason.
+		return []ActionKind{ActionEndSession, ActionGiveObligedDisclosure}
 	}
 
 	offered := map[ActionKind]bool{}
@@ -436,4 +501,19 @@ func rulesFor(mode string) []string {
 		rules = append(rules, screeningRules...)
 	}
 	return rules
+}
+
+// scheduledStage is the stage the scheduler bounds follow-ups by: the one a
+// next question would enter, or the current one when no stage can take
+// another question.
+func scheduledStage(plan Plan, state RuntimeState) Stage {
+	if next, room := plan.StageForNextQuestion(state.Stage); room {
+		return next
+	}
+	for _, stage := range plan.Stages {
+		if stage.ID == state.Stage.ID {
+			return stage
+		}
+	}
+	return Stage{}
 }

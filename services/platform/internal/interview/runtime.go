@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
 )
 
 // Runtime state as a deterministic fold over accepted events (ICT-06).
@@ -80,6 +82,13 @@ type RuntimeState struct {
 	QuestionsAsked    int `json:"questions_asked"`
 	CandidateTurns    int `json:"candidate_turns"`
 	InterruptionCount int `json:"interruption_count"`
+
+	// ObligationsGiven are the required disclosures the interviewer has
+	// delivered, by id, sorted. Folded from the durable fact the adapter
+	// records when a disclosure directive is accepted, so a resumed session
+	// owes exactly what a replayed one owes and neither can be talked out of
+	// a disclosure by a model that believes it already gave it.
+	ObligationsGiven []string `json:"obligations_given,omitempty"`
 
 	// FirstEventMS and LastEventMS bound the elapsed clock, and PausedAtMS
 	// marks a connection loss that has not yet resumed.
@@ -261,6 +270,18 @@ func apply(inputs RuntimeInputs, state RuntimeState, event ControlEvent) (Runtim
 
 	case "interruption":
 		state.InterruptionCount++
+
+	case "runtime.obligation.given":
+		var given struct {
+			ObligationID string `json:"obligation_id"`
+		}
+		if err := json.Unmarshal(event.Payload, &given); err != nil {
+			return RuntimeState{}, fmt.Errorf("interview: decoding the obligation fact: %w", err)
+		}
+		if given.ObligationID != "" && !slices.Contains(state.ObligationsGiven, given.ObligationID) {
+			state.ObligationsGiven = append(state.ObligationsGiven, given.ObligationID)
+			sort.Strings(state.ObligationsGiven)
+		}
 
 	case "session.leave":
 		state.Phase = PhaseEnding

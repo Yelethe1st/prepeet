@@ -66,13 +66,17 @@ func planBody() map[string]any {
 			},
 		},
 		"fallback_templates": map[string]any{
-			"opening":          "Welcome. Tell me about a relevant piece of work you led.",
-			"specific_example": "Could you ground that in one specific example?",
-			"candidate_action": "What part did you personally own?",
-			"reasoning":        "What led you to that decision?",
-			"tradeoffs":        "What alternatives did you consider, and what did you trade off?",
-			"outcome":          "What happened as a result?",
-			"close":            "Thank you. Your interview is complete.",
+			// An obligation's words are its template: the validator holds a
+			// disclosure to them verbatim.
+			"recording-reminder":     "Before we begin: this interview is being recorded and transcribed.",
+			"completion-explanation": "That is the end of the interview. What happens next is on the page you return to.",
+			"opening":                "Welcome. Tell me about a relevant piece of work you led.",
+			"specific_example":       "Could you ground that in one specific example?",
+			"candidate_action":       "What part did you personally own?",
+			"reasoning":              "What led you to that decision?",
+			"tradeoffs":              "What alternatives did you consider, and what did you trade off?",
+			"outcome":                "What happened as a result?",
+			"close":                  "Thank you. Your interview is complete.",
 		},
 	}
 }

@@ -169,6 +169,11 @@ type ActionProposal struct {
 	Interpretation  *AnswerInterpretation `json:"interpretation,omitempty"`
 	RequestedWaitMS int                   `json:"requested_wait_ms"`
 	Provenance      ModelProvenance       `json:"model_provenance"`
+	// ObligationID names the required disclosure a give_obliged_disclosure
+	// proposal delivers. The validator holds Content to that obligation's
+	// pinned words, so a disclosure is either the approved sentence or it
+	// is refused; there is no paraphrase.
+	ObligationID string `json:"obligation_id,omitempty"`
 }
 
 // ProposalResult is what validation decided.
@@ -230,6 +235,22 @@ const (
 	// problems would be unreadable as a measurement, which is the one thing
 	// shadow is for.
 	RefusalControllerNotDriving = "CONTROLLER_NOT_DRIVING"
+	// RefusalObligationOwed means the interview may not leave this stage,
+	// or end, until a required disclosure has been delivered. Actionable:
+	// the projection carries the words, and the agent can give them
+	// without a model.
+	RefusalObligationOwed = "OBLIGATION_OWED"
+	// RefusalUnknownObligation means the disclosure names something the
+	// plan does not owe here, or has already given.
+	RefusalUnknownObligation = "UNKNOWN_OBLIGATION"
+	// RefusalDisclosureNotVerbatim means a disclosure was proposed in words
+	// other than the approved ones. A paraphrase of a legal disclosure is a
+	// different disclosure.
+	RefusalDisclosureNotVerbatim = "DISCLOSURE_NOT_VERBATIM"
+	// RefusalFollowUpsExhausted means this item has had every probe the
+	// stage allows. One interesting answer must not monopolize the
+	// interview, whatever the model thinks of it.
+	RefusalFollowUpsExhausted = "FOLLOW_UPS_EXHAUSTED"
 )
 
 // RefusalCodes lists every code this validator can produce, so monitoring and
@@ -246,7 +267,8 @@ func RefusalCodes() []string {
 		RefusalWaitTooLong, RefusalMissingProvenance, RefusalNoProposalIdentifier,
 		RefusalCloseReserve, RefusalPastHardDeadline,
 		RefusalUncertaintyForbidsAction, RefusalUngroundedInterpretation,
-		RefusalControllerNotDriving,
+		RefusalControllerNotDriving, RefusalObligationOwed, RefusalUnknownObligation,
+		RefusalDisclosureNotVerbatim, RefusalFollowUpsExhausted,
 	}
 	sort.Strings(codes)
 	return codes
@@ -281,6 +303,10 @@ type Validation struct {
 	// CandidateSegments are the segments the candidate authored, which is
 	// what an attached interpretation must be grounded in.
 	CandidateSegments map[string]bool
+	// Coverage is the ledger as it stands, which bounds follow-ups. Nil
+	// where the caller has none, and then nothing is bounded, which is the
+	// caller's problem to know about.
+	Coverage *Coverage
 }
 
 // Validate judges one proposal against the state as it now stands.
@@ -310,7 +336,67 @@ func (v Validation) Validate(proposal ActionProposal) ProposalOutcome {
 	if outcome, refused := v.checkPlan(proposal); refused {
 		return outcome
 	}
+	if outcome, refused := v.checkObligations(proposal); refused {
+		return outcome
+	}
 	return v.checkContent(proposal)
+}
+
+// checkObligations holds the interview to the disclosures the plan requires.
+//
+// Three rules. A disclosure names an obligation this stage or the closing
+// stage owes and has not given, and speaks it verbatim. A question may not
+// leave a stage whose obligations are outstanding. And the interview may not
+// end, or begin ending, while the closing stage's are. Each refusal is
+// actionable in the same way: the projection carries the words, and giving
+// them is admissible from every phase the interview can be in.
+func (v Validation) checkObligations(proposal ActionProposal) (ProposalOutcome, bool) {
+	owed := ObligationsOwed(v.Inputs.Plan, v.State)
+
+	if proposal.Action == ActionGiveObligedDisclosure {
+		for _, obligation := range owed {
+			if obligation.ID != proposal.ObligationID {
+				continue
+			}
+			if collapseWhitespace(proposal.Content) != collapseWhitespace(obligation.Text) {
+				return terminal(RefusalDisclosureNotVerbatim, fmt.Sprintf(
+					"%q must be spoken in its approved words and the proposal says something else",
+					obligation.ID)), true
+			}
+			return ProposalOutcome{}, false
+		}
+		return terminal(RefusalUnknownObligation, fmt.Sprintf(
+			"the interview owes no disclosure %q here", proposal.ObligationID)), true
+	}
+
+	var dueNow, dueBeforeEnding []string
+	for _, obligation := range owed {
+		if obligation.Due == "now" {
+			dueNow = append(dueNow, obligation.ID)
+		} else {
+			dueBeforeEnding = append(dueBeforeEnding, obligation.ID)
+		}
+	}
+	if proposal.Action.asksAQuestion() && len(dueNow) > 0 {
+		if next, room := v.Inputs.Plan.StageForNextQuestion(v.State.Stage); room && next.ID != v.State.Stage.ID {
+			return terminal(RefusalObligationOwed, fmt.Sprintf(
+				"stage %q still owes %v, which must be given before the interview moves on",
+				v.State.Stage.ID, dueNow)), true
+		}
+	}
+	// Ending, and only ending: wrapping up is the moment the closing
+	// disclosure gets given, so refusing it would refuse the way to satisfy
+	// the rule. Past the ceiling ending is always admissible, because the
+	// alternative is a candidate held past their deadline by a disclosure
+	// the agent is already trying to give; a disclosure skipped there is
+	// measured as a breach rather than prevented by a deadlock.
+	if proposal.Action == ActionEndSession && !StandingOf(v.Inputs.Plan, v.State, v.Timing).PastHardDeadline {
+		if outstanding := append(dueNow, dueBeforeEnding...); len(outstanding) > 0 {
+			return terminal(RefusalObligationOwed, fmt.Sprintf(
+				"the interview owes %v and may not end until they are given", outstanding)), true
+		}
+	}
+	return ProposalOutcome{}, false
 }
 
 // checkIdentity answers whether the proposal is about this interview, as it
@@ -468,6 +554,16 @@ func (v Validation) checkPlan(proposal ActionProposal) (ProposalOutcome, bool) {
 		if !owed {
 			return terminal(RefusalUnknownCoverageItem, fmt.Sprintf(
 				"stage %q owes no coverage of %q", stage.ID, target.ItemID)), true
+		}
+		// A follow-up spends one of the item's probes, and the stage says
+		// how many it has. The scheduler tells the model how many remain,
+		// so this is the refusal for a model that did not listen.
+		if proposal.Action == ActionFollowUp && v.Coverage != nil && stage.MaxFollowUpsPerTopic != nil {
+			if spent := v.Coverage.followUpsOn(target.ItemID); spent >= *stage.MaxFollowUpsPerTopic {
+				return terminal(RefusalFollowUpsExhausted, fmt.Sprintf(
+					"%q has had %d follow-ups, which is every probe stage %q allows",
+					target.ItemID, spent, stage.ID)), true
+			}
 		}
 		for _, dimension := range target.Dimensions {
 			if !explores(item, dimension) {

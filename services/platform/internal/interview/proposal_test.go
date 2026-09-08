@@ -27,7 +27,7 @@ func aProposal(t *testing.T, state interview.RuntimeState) interview.ActionPropo
 	// The stage a next question belongs to, which is what the projection
 	// handed to the model resolves too, so a valid proposal names the stage
 	// it will actually be judged against.
-	stage, room := runtimePlan(t).StageForNextQuestion(state.Stage)
+	stage, room := unobligatedPlan(t).StageForNextQuestion(state.Stage)
 	if !room {
 		t.Fatalf("the fixture state has no stage left to ask in: %+v", state.Stage)
 	}
@@ -59,7 +59,7 @@ func aProposal(t *testing.T, state interview.RuntimeState) interview.ActionPropo
 func decidingState(t *testing.T) interview.RuntimeState {
 	t.Helper()
 	state, err := interview.Fold(interview.RuntimeInputs{
-		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: runtimePlan(t),
+		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: unobligatedPlan(t),
 	}, aFullInterview()[:4])
 	if err != nil {
 		t.Fatalf("folding: %v", err)
@@ -71,7 +71,7 @@ func validation(t *testing.T, state interview.RuntimeState) interview.Validation
 	t.Helper()
 	return interview.Validation{
 		Inputs: interview.RuntimeInputs{
-			SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: runtimePlan(t),
+			SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: unobligatedPlan(t),
 		},
 		State: state,
 		Mode:  "practice",
@@ -254,7 +254,7 @@ func TestAnActionTheCurrentPhaseDoesNotAdmitIsRefused(t *testing.T) {
 	// following up before anyone has answered, are both proposals a fluent
 	// model will make and neither is a thing the interview can do.
 	inputs := interview.RuntimeInputs{
-		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: runtimePlan(t),
+		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: unobligatedPlan(t),
 	}
 	listening, err := interview.Fold(inputs, aFullInterview()[:2])
 	if err != nil {
@@ -288,7 +288,7 @@ func TestAQuestionEntersTheNextStageWhenTheCurrentOneIsSpent(t *testing.T) {
 	// validator that conflated them would refuse every first question of
 	// every stage.
 	inputs := interview.RuntimeInputs{
-		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: runtimePlan(t),
+		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: unobligatedPlan(t),
 	}
 	state, err := interview.Fold(inputs, aFullInterview()[:4])
 	if err != nil {
@@ -315,7 +315,7 @@ func TestAProposalPastThePlansWholeBudgetIsRefused(t *testing.T) {
 	// limit in a prompt will exceed it eventually, and the interview it
 	// exceeds it in is a real one.
 	inputs := interview.RuntimeInputs{
-		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: runtimePlan(t),
+		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: unobligatedPlan(t),
 	}
 	state, err := interview.Fold(inputs, aFullInterview()[:4])
 	if err != nil {
@@ -380,7 +380,7 @@ func TestEndSessionIsAcceptedFromAnyLivePhase(t *testing.T) {
 	// ICT-10's whole point, and an end refused because the interviewer was
 	// mid-sentence is an interview that cannot be stopped.
 	inputs := interview.RuntimeInputs{
-		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: runtimePlan(t),
+		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: unobligatedPlan(t),
 	}
 	for _, cut := range []int{2, 4, 7} {
 		state, err := interview.Fold(inputs, aFullInterview()[:cut])

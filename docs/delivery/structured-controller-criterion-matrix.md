@@ -11,7 +11,7 @@ Collapsing these is how "implemented" gets reported as "working".
 
 | Count | Meaning | Today |
 |---|---|---|
-| **Implemented in code** | The behaviour exists, on the path a session takes, and tests exercise it | **19 of 21** |
+| **Implemented in code** | The behaviour exists, on the path a session takes, and tests exercise it | **20 of 21** |
 | **Integrated and reachable** | A production caller or a person can reach it | **18 of 21** |
 | **Configured for runtime** | Real configuration would exercise it | **0 of 21** |
 | **Demonstrated by a completed interview** | Observed in a session that ran | **0 of 21** |
@@ -66,12 +66,11 @@ some code exists. "Reachable" means a production caller reaches it.
 | 17 | Screening disclosures and equivalent opportunities | yes | yes | yes | no | no | obligations enforced; `equivalence.go`; `EquivalenceScreen.tsx` | plan approval |
 | 18 | Corrections preserve acted-on and final-evaluation versions | yes | yes | yes | no | no | `HeardDigest`, `acted_on_digest` | plan approval |
 | 19 | Accessibility survives reconnect and agent restart | yes | yes | yes | no | no | captions and alternative path as interaction policy, read on every projection | plan approval |
-| 20 | Latency, cost, coverage, fairness monitored with rollback | partial | yes | yes | no | no | `metrics.go`, migrations 0074/0075, `opsctl controller metrics` | **fairness governance**, product with legal |
+| 20 | Latency, cost, coverage, fairness monitored with rollback | yes | yes | yes | no | no | `metrics.go`, migrations 0074/0075, `opsctl controller metrics`; fairness is DEC-19's opportunity measure | revisit DEC-19 before production |
 | 21 | All provider routes pass the same contract tests | partial | yes | **no** | no | no | `qualify.py`, shared `qualification-checks.json`, readiness prerequisite | **provider selection**, then a run of the suite |
 
-Rows 20 and 21 are partial for one reason each, and neither is code: no
-demographic fairness measure is defined, and no route has been selected to
-qualify.
+Row 21 is partial for one reason, and it is not code: the route DEC-22
+chose has not been run through the suite, which costs provider calls.
 
 ## Delivered in this pass
 
@@ -132,7 +131,8 @@ automation; the approval is not. Then the five files move from
 
 ### Provider selection
 
-`PREPEET_LLM_PROVIDER` and `PREPEET_LLM_MODEL` are unset. An `OPENAI_API_KEY`
+Decided provisionally for development by DEC-22, which names the variables to
+set. `PREPEET_LLM_PROVIDER` and `PREPEET_LLM_MODEL` are unset. An `OPENAI_API_KEY`
 exists in the local environment and a provider selection does not, and the
 difference is the point: choosing a route commits cost and data processing
 under terms ADR-0019 requires and DEC-10 leaves open. No provider call has
@@ -140,18 +140,21 @@ been made and no cost has been incurred. Once selected, the route is
 qualified with `python -m prepeet_ai.evals.qualify`, which costs provider
 calls, and the record's path goes in `PREPEET_LLM_QUALIFICATION`.
 
-### Fairness governance
+### Fairness
 
-Unresolved. Reported as `blocked_by_governance` on every read, never as
-passed. See [fairness-measurement.md](../architecture/fairness-measurement.md).
-Screening rollout stays behind `ScreeningGates.FairnessMeasurementApproved`.
+Decided provisionally by DEC-19: opportunity fairness, measured on every seal
+and read by `opsctl controller metrics`; outcome fairness undefined, no
+demographic data held. Revisit before a screening campaign runs for a real
+employer. See
+[fairness-measurement.md](../architecture/fairness-measurement.md).
 
 ## Not delivered
 
 - A browser flow to draft, pin and open a campaign. The API exists; the web
   application has no screen for it, so the marker that says which plans run
   the controller is read by nobody yet.
-- Any demographic fairness measure. None is defined and none is inferred.
+- Outcome fairness. None is defined, and no demographic data is held or
+  inferred; DEC-19 says so and is revisited before production.
 - A real route through the qualification suite.
 
 ## Commands and results

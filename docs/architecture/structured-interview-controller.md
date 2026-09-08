@@ -152,10 +152,10 @@ ports, and the loop is now:
 
 | Item | State | Owner |
 | --- | --- | --- |
-| Plan publication | Five schema-2.0 plans under `artifacts-proposed`, now carrying the words for every disclosure they name. Digests pinned; awaiting a named approver who is not the author (QUA-04). | Content approver |
-| Provider selection | No route selected, no provider call made, no cost incurred. | DEC-10 terms owner |
-| Route qualification | The suite exists and passes against scripted routes; no real route has run it, because that needs the selection above and costs provider calls. | Whoever runs it against the selected route |
-| Fairness measurement | Blocked by governance. Reported as `blocked_by_governance` on every read and never as passed; screening rollout stays behind the gate that requires it. | Product with legal |
+| Plan publication | Five schema-2.0 plans under `artifacts-proposed`, carrying the words for every disclosure they name (DEC-20). Digests pinned. In development the repository owner approves them (DEC-21); production keeps QUA-04's second person. | The owner, then a second person for production |
+| Provider route | Decided provisionally for development (DEC-22); no provider call made, no cost incurred. | The owner sets the variables |
+| Route qualification | The suite exists and passes against scripted routes. Running it against the chosen route is one command and costs provider calls. | The owner runs it once |
+| Fairness measurement | Decided provisionally (DEC-19): opportunity fairness, measured and read; outcome fairness undefined. Revisited before screening runs for a real employer. | Product with legal, before production |
 | A browser flow to draft, pin and open a campaign | The API exists and the web application has no screen for it, so the plan marker that says which plans run the controller is read by nobody yet. | Product |
 
 ### Two former live defects
@@ -2343,12 +2343,11 @@ count, and the two between, are kept apart in
 - [x] Transcript corrections preserve both what the interviewer acted on and
       what final evaluation used.
 - [x] Accessibility behavior survives reconnect and agent restart.
-- [ ] Latency, repetition, fallback, coverage, interruption, reconstruction,
+- [x] Latency, repetition, fallback, coverage, interruption, reconstruction,
       completion, cost, and fairness metrics are monitored with rollback.
-      Eight of the nine are measured, checked against the objectives on every
-      seal, and read with a rollback recommendation and its lever. Fairness is
-      reported as blocked by governance and no demographic measure is defined
-      or inferred; the box stays open until that decision is made.
+      Fairness is the provisional opportunity measure of
+      [DEC-19](../delivery/tickets/01-decisions-and-adrs.md); outcome fairness
+      is not measured and every surface that reports the measure says so.
 - [ ] All provider routes, including local models, pass the same controller and
       behavior contract tests. The suite exists, its checks are the verifier's
       own names, and a compliant scripted route passes it; no real route has
@@ -2356,31 +2355,58 @@ count, and the two between, are kept apart in
 
 ## Open decisions
 
-These require named owners before their boundary is implemented:
+Each of these was a decision the document said needed an owner before its
+boundary was implemented. Under the owner's instruction that decisions are
+made, recorded and revisited rather than left to block, each now says where
+it was settled or what was provisionally decided and where that is recorded.
 
 - ~~Canonical owner/process for the deterministic runtime reducer.~~ Settled
   under [Target topology](#target-topology): Go owns the fold, and Python builds
   the model's context as a projection of the snapshot Go supplies.
-- Exact candidate end-of-turn thresholds and how user/persona/accommodation
-  policies combine.
-- Whether semantic end-of-turn prediction is permitted as an advisory signal.
-- TTS provider cancellation and actually-heard-word measurement capabilities.
-- Plan-v2 feasibility assumptions for average question and answer duration.
-- Semantic duplicate-question detection implementation and false-positive
-  tolerance.
-- Allowed informational answers when a screening candidate asks the interviewer
-  an unscripted question mid-stage.
-- Emergency/safeguarding escalation language and operational owner by mode and
-  jurisdiction.
-- Raw rejected-proposal retention and privileged debugging access.
-- Maximum model-context strategy for long interviews: full transcript,
-  deterministic summary, or hierarchical retrieval.
-- Screening policy when the preferred model is unavailable but only a
-  deterministic fallback remains.
-- Whether closing speech must complete before sealing when the candidate has
-  already requested an immediate stop.
-- Required equivalence and fairness thresholds for adaptive follow-ups.
-- Production ownership and capacity requirements for local inference.
+- ~~Exact candidate end-of-turn thresholds and how user/persona/accommodation
+  policies combine.~~ Settled in code: the platform default is 2s of silence,
+  scaled by the accommodation factor and the persona's patience, pinned in
+  `turn-assembly.json`; the alternative path switches to an explicit turn mode.
+- **Semantic end-of-turn prediction as an advisory signal.** Provisional: not
+  permitted. The assembler reads only the signals in the shared table. Revisit
+  if silence timeouts prove to be the dominant way answers end in practice.
+- ~~TTS provider cancellation and actually-heard-word measurement.~~ Settled:
+  Cartesia frames are cancelled between chunks, the heard duration is measured
+  from frame lengths, and the transcript carries what was heard.
+- **Plan-v2 feasibility assumptions.** Provisional: the feasibility arithmetic
+  in `plan.go` stands, and a tight plan is a warning rather than a refusal.
+- **Semantic duplicate-question detection.** Provisional: exact match after
+  case and whitespace normalisation, in the validator and the seal's measure.
+  Semantic matching is not attempted; a false positive would refuse a good
+  question and a false negative costs one repeated question, which the measure
+  counts.
+- **Informational answers to a screening candidate's unscripted question.**
+  Provisional: the interviewer may answer questions about process and timing
+  in its own words and nothing about the role's assessment; the prohibited
+  phrase list and the screening rules in the projection bound it.
+- **Emergency and safeguarding escalation.** Provisional: none is built. A
+  candidate can end the interview at any moment by the end control, and
+  nothing in the loop overrides that. Revisit before screening runs for a real
+  employer.
+- **Raw rejected-proposal retention.** Provisional: refused proposals keep
+  their result, reason code and detail in the outcomes table and never the
+  proposed content; there is no privileged debugging surface for content.
+- **Maximum model-context strategy.** Provisional: the projection carries the
+  assembled last turn, the recent questions and the coverage ledger, and the
+  agent keeps the chat history in memory; no summarisation or retrieval.
+  Revisit at the first plan whose length outgrows a context window.
+- ~~Screening policy when only a deterministic fallback remains.~~ Settled:
+  the ladder ends at the plan's template, and the seal counts every fallback
+  question so a screening review sees it.
+- **Closing speech versus an immediate stop.** Provisional: a candidate's end
+  request seals at once; the closing disclosure is owed and, if not given, is
+  measured as a skipped disclosure rather than spoken over somebody who asked
+  to stop.
+- **Equivalence and fairness thresholds.** Provisionally
+  [DEC-19](../delivery/tickets/01-decisions-and-adrs.md): opportunity
+  fairness, no threshold yet, reported as a rate.
+- **Production ownership and capacity for local inference.** Open, and a
+  production item: nothing runs locally until somebody owns the hardware.
 
 The controller is implemented. The alternating loop remains what every
 deployment runs until a schema-current plan is published and the rollout

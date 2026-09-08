@@ -459,3 +459,90 @@ the surfaces where a *screen* candidate meets the boundary cannot yet carry it, 
 ones the guarantee matters most on.
 
 **Spec** [product-requirements.md](../../product/product-requirements.md) · [user-journeys.md](../../product/user-journeys.md)
+
+### DEC-19 · Decide what "fairness" the controller measures
+
+**Depends on** nothing · **Blocks** structured-controller criterion 20 · **Provisional** 2026-09-08
+
+Made by Claude to unblock, on the owner's instruction that open decisions are made, recorded and
+revisited before production rather than left to block delivery. Revisit before any screening
+campaign runs for a real employer.
+
+[fairness-measurement.md](../../architecture/fairness-measurement.md) lays out the choice. The
+decision is its measurable option:
+
+- **Opportunity fairness is the measure.** The system's conduct compared across candidates: did each
+  receive every required opportunity the plan named, within the same bounded probing and the same
+  honoured accommodations. Reported per session by the seal and per campaign by the equivalence
+  report. Read by `opsctl controller metrics` as "fairness (opportunity)".
+- **Outcome fairness is not measured**, and every surface that reports the measure says so in the
+  same line. No demographic or protected-characteristic data is collected, stored or inferred, and
+  the code that would need it does not exist.
+- **The screening gate is set on this decision.** A non-production deployment may set
+  `PREPEET_CONTROLLER_FAIRNESS_APPROVED=true` citing DEC-19. Production requires this entry to be
+  revisited with product and legal, and the revisit is what closes the box below.
+
+**Done when**
+- [x] A measure exists, is stored on every seal, and is read with the other eight.
+- [ ] Revisited before production: outcome fairness, groups, and the lawful basis for any of it.
+
+### DEC-20 · Decide the words of the required disclosures
+
+**Depends on** nothing · **Blocks** plan publication · **Provisional** 2026-09-08
+
+Made by Claude to unblock. The five proposed plans named disclosures with no words, and a plan that
+owes a disclosure it cannot speak owes an interview that cannot end. The words are in each plan's
+`fallback_templates` under the obligation's id, and the validator holds the spoken disclosure to
+them verbatim. Three sentences: a recording reminder before the first question, a completion
+explanation at the close, and a screening disclosure in the screening shape. They are plain and
+say what the platform actually does; they are not reviewed wording.
+
+**Done when**
+- [x] Every obligation a plan names has pinned words, enforced at parse time.
+- [ ] The wording is reviewed before a screening campaign runs for a real employer.
+
+### DEC-21 · Decide who may approve a platform plan in non-production
+
+**Depends on** DEC-20 · **Blocks** structured-controller criterion 3 reachability · **Provisional** 2026-09-08
+
+Made by Claude to unblock. QUA-04 requires a named approver who is not the author and an evaluation
+report over the exact bytes. In non-production the repository owner is that approver: the plans
+were authored by the controller work, the owner did not write them, and the committed evaluation
+report already covers the pinned bytes. Publishing is `contentctl` with the owner named as approver.
+Production keeps QUA-04's second-person rule as written. Nothing here performs the approval: it is
+an act a person takes, and the tool records who.
+
+**Done when**
+- [ ] The five plans are published in the development registry with the owner as approver.
+- [ ] Production publication is by a second person, per QUA-04.
+
+### DEC-22 · Decide the model route for practice in development
+
+**Depends on** DEC-10 · **Blocks** structured-controller criterion 21 · **Provisional** 2026-09-08
+
+Made by Claude to unblock, without incurring cost: choosing is free and running is not. The route
+for practice interviews in development is Anthropic, model `claude-sonnet-5`, under ADR-0019's
+Anthropic adapter, with a 20 second turn budget. Set:
+
+```text
+PREPEET_LLM_PROVIDER=anthropic
+PREPEET_LLM_MODEL=claude-sonnet-5
+PREPEET_LLM_API_KEY=<the key>
+PREPEET_CONTROLLER_STAGE=structured-practice
+```
+
+Then qualify it once, which makes provider calls and is the owner's to run:
+
+```text
+cd services/intelligence && uv run python -m prepeet_ai.evals.qualify \
+  --route-id anthropic:claude-sonnet-5 --out ../../.local/qualification.json
+PREPEET_LLM_QUALIFICATION=.local/qualification.json
+```
+
+An OpenAI key exists in the local environment; if that is the preferred spend, the same variables
+take `openai` and a model name, and the suite is indifferent to which. DEC-10's open box, the
+provider's data-processing terms, stays open and is a production item.
+
+**Done when**
+- [ ] The suite has run against the route and its record verifies (`make controller-readiness`).
+- [ ] Terms reviewed before production, per DEC-10.

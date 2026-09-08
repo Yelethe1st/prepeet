@@ -155,6 +155,13 @@ type Summary struct {
 	InputTokens  *int
 	OutputTokens *int
 	UnknownUsage int
+	// Opportunity fairness, provisionally the platform's fairness measure
+	// (DEC-19): of the sessions whose plan named required opportunities,
+	// how many gave every one of them. A comparison across candidates'
+	// conduct by the system, not across outcomes, and needing no data about
+	// who the candidates are.
+	OpportunityMeasured int
+	OpportunityFull     int
 	// BreachesByObjective is how many sessions breached each objective.
 	BreachesByObjective map[string]int
 	// EndingsByOrigin is how interviews ended.
@@ -195,6 +202,12 @@ func Summarize(sessions []MeasuredSession) Summary {
 		}
 		summary.RequiredItems += deref(s.RequiredItems)
 		summary.RequiredReached += deref(s.RequiredReached)
+		if s.RequiredItems != nil && *s.RequiredItems > 0 {
+			summary.OpportunityMeasured++
+			if deref(s.RequiredReached) == *s.RequiredItems {
+				summary.OpportunityFull++
+			}
+		}
 		summary.ClosedByTime += deref(s.ClosedByTime)
 		summary.Reconstructions += deref(s.Reconstructions)
 		summary.RouteFallbacks += deref(s.RouteFallbacks)

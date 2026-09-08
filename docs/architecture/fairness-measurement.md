@@ -1,6 +1,11 @@
 # Fairness measurement: what has to be decided before it can be built
 
-Status: open decision brief. Nothing here is implemented except where marked.
+Status: decided provisionally by
+[DEC-19](../delivery/tickets/01-decisions-and-adrs.md): opportunity fairness
+is the measure, outcome fairness is not measured, and no demographic data is
+held. The decision is provisional and is revisited before any screening
+campaign runs for a real employer. The rest of this document is the brief that
+decision was made against, kept as written.
 
 [structured-interview-controller.md](structured-interview-controller.md)'s
 twentieth acceptance criterion requires that "latency, repetition, fallback,

@@ -89,11 +89,12 @@ type ScreeningGates struct {
 	// JurisdictionDetermined is ADR-0020's stored per-jurisdiction
 	// determination for the campaign's jurisdiction.
 	JurisdictionDetermined bool
-	// FairnessMeasurementApproved is the governance decision behind criterion
-	// 20. Unresolved today, and a screening pilot must not proceed without it:
-	// running hiring decisions through a controller whose fairness nobody has
-	// defined how to measure is the decision this gate exists to stop being
-	// made by default.
+	// FairnessMeasurementApproved is the decision behind criterion 20's
+	// fairness measure. DEC-19 makes it provisionally: opportunity fairness,
+	// the system's conduct compared across candidates, with no demographic
+	// data held. That decision is what a non-production deployment sets this
+	// gate on; production revisits it. The gate still exists so that setting
+	// it is a recorded act rather than a default.
 	FairnessMeasurementApproved bool
 	// EquivalenceReporting is criterion 17's report being reachable by the
 	// people making the decisions.

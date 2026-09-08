@@ -123,7 +123,13 @@ func renderSummary(summary interview.Summary, days int) string {
 		}
 		line("  cost                     %d in, %d out tokens%s", deref(summary.InputTokens), deref(summary.OutputTokens), known)
 	}
-	line("  fairness                 blocked_by_governance: no demographic measure is defined, and none is inferred")
+	// Opportunity fairness, the provisional measure DEC-19 chose so that a
+	// number exists to act on: the system's conduct compared across
+	// candidates, needing nothing about who they are. Outcome fairness
+	// stays undefined and unmeasured, and the line says which this is.
+	line("  fairness (opportunity)   %d of %d sessions received every required opportunity (%s); "+
+		"outcome fairness undefined, no demographic data held",
+		summary.OpportunityFull, summary.OpportunityMeasured, rate(summary.OpportunityFull, summary.OpportunityMeasured))
 
 	if len(summary.BreachesByObjective) > 0 {
 		ids := make([]string, 0, len(summary.BreachesByObjective))

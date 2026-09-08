@@ -94,3 +94,19 @@ func TestTheTailIsThe95thPercentileOfTheSlowestDecisions(t *testing.T) {
 		t.Fatalf("p95 of 100..2000 = %d, want 1900", summary.TailDecisionMS)
 	}
 }
+
+func TestOpportunityFairnessCountsSessionsThatReceivedEveryRequiredOpportunity(t *testing.T) {
+	// DEC-19's provisional measure: the system's conduct compared across
+	// candidates. A session with no required items says nothing, a session
+	// that reached all of them counts fully, and one that reached some does
+	// not.
+	summary := interview.Summarize([]interview.MeasuredSession{
+		{SessionID: "full", RequiredItems: count(3), RequiredReached: count(3)},
+		{SessionID: "partial", RequiredItems: count(3), RequiredReached: count(2)},
+		{SessionID: "unmeasured"},
+	})
+
+	if summary.OpportunityMeasured != 2 || summary.OpportunityFull != 1 {
+		t.Fatalf("measured=%d full=%d", summary.OpportunityMeasured, summary.OpportunityFull)
+	}
+}

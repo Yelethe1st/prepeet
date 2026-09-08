@@ -620,6 +620,7 @@ class Conversation:
         abandoned an interview they had completed.
         """
         try:
+            await self._note_reconstruction()
             if not await self._resume_owed_speech():
                 opening = await self._interviewer.opening()
                 await self._offer(opening)
@@ -725,6 +726,22 @@ class Conversation:
         ending as unreachable, which is the opposite of the truth.
         """
         return self._out_of_time
+
+    async def _note_reconstruction(self) -> None:
+        """Record that this worker joined a session with state to rebuild.
+
+        Criterion 20 counts reconstructions, and the only party that knows
+        one happened is the agent at the moment it happens: the server sees
+        a projection read like any other. A cursor above zero at join is the
+        definition - something was already folded before this process
+        existed - and the fact is posted before anything is spoken so a
+        worker that dies again a moment later still left the count.
+        """
+        if not self._controlled:
+            return
+        cursor = self._context.get("based_on_cursor")
+        if isinstance(cursor, int) and cursor > 0:
+            await self._timeline.post([_event("agent.resumed", {"cursor": cursor})])
 
     async def _resume_owed_speech(self) -> bool:
         """Speak the directive a previous worker left owed, if there is one.

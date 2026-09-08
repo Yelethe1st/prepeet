@@ -1251,6 +1251,129 @@ func (q *Queries) ListSessions(ctx context.Context) ([]ListSessionsRow, error) {
 	return items, nil
 }
 
+const loopMetricsSince = `-- name: LoopMetricsSince :many
+SELECT session_id::text AS session_id, mode, shape, model_version, sealed_by,
+       questions_asked, candidate_turns, fallback_questions, interruptions, active_seconds,
+       decisions_measured, median_decision_ms, slowest_decision_ms,
+       coalesce(proposals_judged, 0)::int AS proposals_judged,
+       coalesce(proposals_accepted, 0)::int AS proposals_accepted,
+       coalesce(proposals_stale, 0)::int AS proposals_stale,
+       coalesce(proposals_refused, 0)::int AS proposals_refused,
+       coalesce(turns_closed_by_explicit_end, 0)::int AS turns_closed_by_explicit_end,
+       coalesce(barge_ins, 0)::int AS barge_ins,
+       coalesce(reconnections, 0)::int AS reconnections,
+       coalesce(overran_target_seconds, 0)::int AS overran_target_seconds,
+       coalesce(closing_reserve_breach, false)::boolean AS closing_reserve_breach,
+       coalesce(corrections_after_action, 0)::int AS corrections_after_action,
+       input_tokens, output_tokens,
+       coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
+       required_items, required_reached, closed_by_time, reconstructions, route_fallbacks,
+       skipped_disclosures, duplicate_spoken_questions, unapproved_spoken_questions,
+       objective_breaches, measured_at
+FROM interview.loop_metrics
+WHERE measured_at >= $1::timestamptz
+ORDER BY measured_at
+`
+
+type LoopMetricsSinceRow struct {
+	SessionID                 string
+	Mode                      string
+	Shape                     string
+	ModelVersion              string
+	SealedBy                  string
+	QuestionsAsked            int32
+	CandidateTurns            int32
+	FallbackQuestions         int32
+	Interruptions             int32
+	ActiveSeconds             int32
+	DecisionsMeasured         int32
+	MedianDecisionMs          int64
+	SlowestDecisionMs         int64
+	ProposalsJudged           int32
+	ProposalsAccepted         int32
+	ProposalsStale            int32
+	ProposalsRefused          int32
+	TurnsClosedByExplicitEnd  int32
+	BargeIns                  int32
+	Reconnections             int32
+	OverranTargetSeconds      int32
+	ClosingReserveBreach      bool
+	CorrectionsAfterAction    int32
+	InputTokens               pgtype.Int4
+	OutputTokens              pgtype.Int4
+	ProposalsWithUnknownUsage int32
+	RequiredItems             pgtype.Int4
+	RequiredReached           pgtype.Int4
+	ClosedByTime              pgtype.Int4
+	Reconstructions           pgtype.Int4
+	RouteFallbacks            pgtype.Int4
+	SkippedDisclosures        pgtype.Int4
+	DuplicateSpokenQuestions  pgtype.Int4
+	UnapprovedSpokenQuestions pgtype.Int4
+	ObjectiveBreaches         []byte
+	MeasuredAt                time.Time
+}
+
+// Every measured session since a moment, for the rollout's reader. No tenant
+// scope: the reader is an operator's tool that aggregates across the
+// deployment and names no candidate, and it runs under the operator role.
+func (q *Queries) LoopMetricsSince(ctx context.Context, since time.Time) ([]LoopMetricsSinceRow, error) {
+	rows, err := q.db.Query(ctx, loopMetricsSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LoopMetricsSinceRow{}
+	for rows.Next() {
+		var i LoopMetricsSinceRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Mode,
+			&i.Shape,
+			&i.ModelVersion,
+			&i.SealedBy,
+			&i.QuestionsAsked,
+			&i.CandidateTurns,
+			&i.FallbackQuestions,
+			&i.Interruptions,
+			&i.ActiveSeconds,
+			&i.DecisionsMeasured,
+			&i.MedianDecisionMs,
+			&i.SlowestDecisionMs,
+			&i.ProposalsJudged,
+			&i.ProposalsAccepted,
+			&i.ProposalsStale,
+			&i.ProposalsRefused,
+			&i.TurnsClosedByExplicitEnd,
+			&i.BargeIns,
+			&i.Reconnections,
+			&i.OverranTargetSeconds,
+			&i.ClosingReserveBreach,
+			&i.CorrectionsAfterAction,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.ProposalsWithUnknownUsage,
+			&i.RequiredItems,
+			&i.RequiredReached,
+			&i.ClosedByTime,
+			&i.Reconstructions,
+			&i.RouteFallbacks,
+			&i.SkippedDisclosures,
+			&i.DuplicateSpokenQuestions,
+			&i.UnapprovedSpokenQuestions,
+			&i.ObjectiveBreaches,
+			&i.MeasuredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const persistCursor = `-- name: PersistCursor :execrows
 UPDATE interview.sessions
 SET accepted_sequence = $1::integer
@@ -1316,6 +1439,52 @@ func (q *Queries) ProposalOutcomesFor(ctx context.Context, sessionID string) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordLoopOutcomes = `-- name: RecordLoopOutcomes :exec
+UPDATE interview.loop_metrics
+SET required_items = $1::int,
+    required_reached = $2::int,
+    closed_by_time = $3::int,
+    reconstructions = $4::int,
+    route_fallbacks = $5::int,
+    skipped_disclosures = $6::int,
+    duplicate_spoken_questions = $7::int,
+    unapproved_spoken_questions = $8::int,
+    objective_breaches = $9::jsonb
+WHERE session_id = $10::uuid
+`
+
+type RecordLoopOutcomesParams struct {
+	RequiredItems             int32
+	RequiredReached           int32
+	ClosedByTime              int32
+	Reconstructions           int32
+	RouteFallbacks            int32
+	SkippedDisclosures        int32
+	DuplicateSpokenQuestions  int32
+	UnapprovedSpokenQuestions int32
+	ObjectiveBreaches         []byte
+	SessionID                 string
+}
+
+// The measures 0074 added, written beside the counts and the quality line by
+// the same completion. Nullable through, so a session measured before these
+// existed keeps none of them rather than acquiring zeroes.
+func (q *Queries) RecordLoopOutcomes(ctx context.Context, arg RecordLoopOutcomesParams) error {
+	_, err := q.db.Exec(ctx, recordLoopOutcomes,
+		arg.RequiredItems,
+		arg.RequiredReached,
+		arg.ClosedByTime,
+		arg.Reconstructions,
+		arg.RouteFallbacks,
+		arg.SkippedDisclosures,
+		arg.DuplicateSpokenQuestions,
+		arg.UnapprovedSpokenQuestions,
+		arg.ObjectiveBreaches,
+		arg.SessionID,
+	)
+	return err
 }
 
 const recordLoopQuality = `-- name: RecordLoopQuality :exec
@@ -1642,6 +1811,71 @@ func (q *Queries) ScreeningSessionsForCampaign(ctx context.Context, campaignID s
 			&i.State,
 			&i.StateChangedAt,
 			&i.BundleDigest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sessionDirectives = `-- name: SessionDirectives :many
+SELECT id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+       acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+       spoken_text, accepted_at, speech_started_at, speech_ended_at
+FROM interview.directive
+WHERE session_id = $1::uuid
+ORDER BY accepted_at
+`
+
+type SessionDirectivesRow struct {
+	ID              string
+	SessionID       string
+	ConnectionEpoch int32
+	BasedOnCursor   int32
+	ActedOnDigest   string
+	Action          string
+	StageID         string
+	TopicID         string
+	Content         string
+	ReasonCode      string
+	Status          string
+	SpokenText      string
+	AcceptedAt      time.Time
+	SpeechStartedAt *time.Time
+	SpeechEndedAt   *time.Time
+}
+
+// Every directive a session accepted, for the measures that compare what the
+// interviewer said with what it was authorized to say.
+func (q *Queries) SessionDirectives(ctx context.Context, sessionID string) ([]SessionDirectivesRow, error) {
+	rows, err := q.db.Query(ctx, sessionDirectives, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionDirectivesRow{}
+	for rows.Next() {
+		var i SessionDirectivesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.ConnectionEpoch,
+			&i.BasedOnCursor,
+			&i.ActedOnDigest,
+			&i.Action,
+			&i.StageID,
+			&i.TopicID,
+			&i.Content,
+			&i.ReasonCode,
+			&i.Status,
+			&i.SpokenText,
+			&i.AcceptedAt,
+			&i.SpeechStartedAt,
+			&i.SpeechEndedAt,
 		); err != nil {
 			return nil, err
 		}

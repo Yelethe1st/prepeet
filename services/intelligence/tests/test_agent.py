@@ -1383,3 +1383,41 @@ class TestTheCandidateCanEndAnAnswerThemselves:
         assert interviewer.answers == []
         boundaries = boundaries_of(timeline, "candidate")
         assert boundaries and boundaries[0]["completion_kind"] == "end_of_stream"
+
+
+class TestAReconstructionIsRecordedByTheOnlyPartyThatKnows:
+    """Criterion 20 counts reconstructions, and the agent is where they happen."""
+
+    def test_joining_a_session_with_state_posts_the_fact_first(self) -> None:
+        """Before anything is spoken, so a second death still leaves the count."""
+        clock = FakeClock()
+        timeline = FakeTimeline(ACCEPTED)
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("Welcome.", []),
+            stt=FakeSTT(clock, []),
+            tts=FakeTTS(clock),
+            timeline=timeline,
+            clock=clock,
+            context={**LIVE_CONTEXT, "based_on_cursor": 17},
+        )
+        asyncio.run(conversation.run())
+
+        first = timeline.batches[0][0]
+        assert first["type"] == "agent.resumed"
+        assert first["payload"] == {"cursor": 17}
+
+    def test_a_fresh_session_is_not_a_reconstruction(self) -> None:
+        """Cursor zero means nothing was folded before this process existed."""
+        clock = FakeClock()
+        timeline = FakeTimeline(ACCEPTED)
+        conversation = Conversation(
+            interviewer=ScriptedInterviewer("Welcome.", []),
+            stt=FakeSTT(clock, []),
+            tts=FakeTTS(clock),
+            timeline=timeline,
+            clock=clock,
+            context={**LIVE_CONTEXT, "based_on_cursor": 0},
+        )
+        asyncio.run(conversation.run())
+
+        assert all(e["type"] != "agent.resumed" for batch in timeline.batches for e in batch)

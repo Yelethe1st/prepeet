@@ -518,3 +518,163 @@ func TestAnInterviewThatMadeNoModelCallsHasNoUsageRatherThanZero(t *testing.T) {
 // tokens is a reported count. Absence is nil, which is the distinction every
 // test in this area exists to protect.
 func tokens(n int) *int { return &n }
+
+// The measures criterion 20 names that nothing measured, and the objectives
+// checked against them. Six of the nine had a column; coverage,
+// reconstruction and the three that must be zero had none, so a controller
+// that ran out of time on every third candidate looked in aggregate like one
+// that did not, and the runbook's promise that the zeros were "monitored" was
+// a sentence.
+
+func measuredWithPlan(t *testing.T, events []interview.ControlEvent, directives ...interview.Directive) interview.LoopMetrics {
+	t.Helper()
+	plan := runtimePlan(t)
+	return interview.MeasureLoop(interview.LoopInputs{
+		SessionID: "ses-1", Mode: "practice", Plan: &plan, Directives: directives,
+	}, events)
+}
+
+func coverageFact(sequence int, fact string) interview.ControlEvent {
+	return at(sequence, "runtime.coverage.updated", fact, time.Duration(sequence)*5*time.Second)
+}
+
+func TestRequiredCoverageIsMeasuredAgainstThePlan(t *testing.T) {
+	// One required item reached, one closed by the clock, one never
+	// scheduled. The rate is about the interview, and so is the reason.
+	plan := runtimePlan(t)
+	var required []string
+	for _, stage := range plan.Stages {
+		for _, item := range stage.CoverageItems {
+			if item.Required {
+				required = append(required, item.ID)
+			}
+		}
+	}
+	if len(required) < 2 {
+		t.Skip("the fixture plan owes fewer than two required items")
+	}
+	metrics := measuredWithPlan(t, []interview.ControlEvent{
+		coverageFact(1, `{"item_id":"`+required[0]+`","kind":"offered","cursor":1}`),
+		coverageFact(2, `{"item_id":"`+required[1]+`","kind":"unreached","reason":"time_expired"}`),
+	})
+
+	if metrics.RequiredItems != len(required) {
+		t.Fatalf("required = %d, want %d", metrics.RequiredItems, len(required))
+	}
+	if metrics.RequiredReached != 1 || metrics.ClosedByTime != 1 {
+		t.Fatalf("reached=%d closed_by_time=%d", metrics.RequiredReached, metrics.ClosedByTime)
+	}
+}
+
+func TestASkippedDisclosureIsCountedAndBreachesItsObjective(t *testing.T) {
+	// The plan owes two disclosures; one was given. That is one skipped,
+	// and the objective for skipped disclosures is never.
+	metrics := measuredWithPlan(t, []interview.ControlEvent{
+		at(1, "runtime.obligation.given", `{"obligation_id":"recording-reminder","stage_id":"intro"}`, time.Second),
+	})
+
+	if metrics.SkippedDisclosures != 1 {
+		t.Fatalf("skipped = %d, want 1", metrics.SkippedDisclosures)
+	}
+	if !breached(metrics, "skipped_required_disclosure") {
+		t.Fatalf("a skipped disclosure did not breach the objective: %+v", metrics.ObjectiveBreaches)
+	}
+}
+
+func TestAQuestionSpokenTwiceIsCountedOnce(t *testing.T) {
+	// Case and whitespace do not make a second question, and asking it
+	// three times is the same fact as asking it twice: it was asked again.
+	metrics := measuredWithPlan(t, []interview.ControlEvent{
+		said(1, "interviewer", "What did you weigh?"),
+		said(2, "candidate", "Latency."),
+		said(3, "interviewer", "what did  you weigh?"),
+		said(4, "candidate", "I said latency."),
+		said(5, "interviewer", "What did you weigh?"),
+	})
+
+	if metrics.DuplicateSpokenQuestions != 1 {
+		t.Fatalf("duplicates = %d, want 1", metrics.DuplicateSpokenQuestions)
+	}
+	if !breached(metrics, "duplicate_spoken_directives") {
+		t.Fatal("a repeated question did not breach the objective")
+	}
+}
+
+func TestAnUnapprovedUtteranceIsCountedOnlyForAControlledSession(t *testing.T) {
+	events := []interview.ControlEvent{
+		said(1, "interviewer", "What did you weigh?"),
+		said(2, "interviewer", "Also, how are you feeling about it?"),
+	}
+	authorized := interview.Directive{Content: "What did you weigh?"}
+
+	controlled := measuredWithPlan(t, events, authorized)
+	if !controlled.Controlled || controlled.UnapprovedSpokenQuestions != 1 {
+		t.Fatalf("controlled: unapproved=%d controlled=%v", controlled.UnapprovedSpokenQuestions, controlled.Controlled)
+	}
+	if !breached(controlled, "stale_or_unapproved_directives") {
+		t.Fatal("an unapproved utterance did not breach the objective")
+	}
+
+	// Uncontrolled: nothing authorizes anything, so nothing is unapproved
+	// and the objective is unmeasured rather than met.
+	uncontrolled := measuredWithPlan(t, events)
+	if uncontrolled.Controlled || uncontrolled.UnapprovedSpokenQuestions != 0 {
+		t.Fatalf("uncontrolled: %+v", uncontrolled)
+	}
+	if _, measured := interview.ObservedObjectives(uncontrolled)["stale_or_unapproved_directives"]; measured {
+		t.Fatal("an uncontrolled session reported the unapproved objective as measured")
+	}
+}
+
+func TestReconstructionsAndRouteFallbacksAreCounted(t *testing.T) {
+	metrics := measuredWithPlan(t, []interview.ControlEvent{
+		at(1, "agent.resumed", `{"cursor":9}`, time.Second),
+		at(2, "turn.boundary", `{"speaker":"interviewer","latency_ms":400,"model_version":"other:model","route":"interviewer-fallback"}`, 2*time.Second),
+		at(3, "turn.boundary", `{"speaker":"interviewer","latency_ms":300,"model_version":"main:model","route":"interviewer-primary"}`, 3*time.Second),
+	})
+
+	if metrics.Reconstructions != 1 {
+		t.Fatalf("reconstructions = %d", metrics.Reconstructions)
+	}
+	if metrics.RouteFallbacks != 1 {
+		t.Fatalf("route fallbacks = %d", metrics.RouteFallbacks)
+	}
+}
+
+func TestACleanSessionBreachesNothingAndSaysItWasChecked(t *testing.T) {
+	// Every disclosure given, no repeats, every utterance authorized, quick
+	// decisions. Checked and met is an empty list, which is a different
+	// answer from never checked.
+	metrics := measuredWithPlan(t, []interview.ControlEvent{
+		at(1, "runtime.obligation.given", `{"obligation_id":"recording-reminder","stage_id":"intro"}`, time.Second),
+		at(2, "runtime.obligation.given", `{"obligation_id":"completion-explanation","stage_id":"close"}`, 2*time.Second),
+		said(3, "interviewer", "What did you weigh?"),
+		at(4, "turn.boundary", `{"speaker":"interviewer","latency_ms":500,"model_version":"m"}`, 4*time.Second),
+	}, interview.Directive{Content: "What did you weigh?"})
+
+	if metrics.ObjectiveBreaches == nil || len(metrics.ObjectiveBreaches) != 0 {
+		t.Fatalf("breaches = %+v", metrics.ObjectiveBreaches)
+	}
+}
+
+func TestASlowTailBreachesTheLatencyObjective(t *testing.T) {
+	metrics := measuredWithPlan(t, []interview.ControlEvent{
+		at(1, "runtime.obligation.given", `{"obligation_id":"recording-reminder","stage_id":"intro"}`, time.Second),
+		at(2, "runtime.obligation.given", `{"obligation_id":"completion-explanation","stage_id":"close"}`, 2*time.Second),
+		at(3, "turn.boundary", `{"speaker":"interviewer","latency_ms":400,"model_version":"m"}`, 3*time.Second),
+		at(4, "turn.boundary", `{"speaker":"interviewer","latency_ms":8000,"model_version":"m"}`, 4*time.Second),
+	})
+
+	if !breached(metrics, "turn_close_to_action_tail") {
+		t.Fatalf("an eight-second decision did not breach the tail objective: %+v", metrics.ObjectiveBreaches)
+	}
+}
+
+func breached(metrics interview.LoopMetrics, objective string) bool {
+	for _, breach := range metrics.ObjectiveBreaches {
+		if breach.Objective.ID == objective {
+			return true
+		}
+	}
+	return false
+}

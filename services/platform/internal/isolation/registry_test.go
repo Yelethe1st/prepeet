@@ -205,7 +205,18 @@ var (
 // token, which is the only authority a screening candidate has before they
 // accept (SCR-05, migration 0057). A policy keyed to it admits exactly the one
 // row whose stored hash the caller has proven they hold.
-var settingsThatIdentifyTheCaller = []string{"app.tenant_id", "app.user_id", "app.invitation_token_hash"}
+//
+// app.operator_id is the fourth, and the widest: it identifies the caller as
+// a named operator running an operator's tool, and the one policy keyed to it
+// (migration 0075) is select-only over loop_metrics, the controller's
+// per-session measurements, which carry counts and durations and never
+// content. It is set only by opsctl, under the same PREPEET_OPERATOR every
+// operator action is audited against, and the read writes its own audit row
+// before the policy is consulted, so a cross-scope read is a read a real
+// account made and left a record of.
+var settingsThatIdentifyTheCaller = []string{
+	"app.tenant_id", "app.user_id", "app.invitation_token_hash", "app.operator_id",
+}
 
 // qualify gives an unqualified table name the schema PostgreSQL would give it.
 func qualify(name string) string {

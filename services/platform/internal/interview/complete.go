@@ -118,6 +118,18 @@ type Completer struct {
 	// pinned plan. Optional, and supplied by cmd, because resolving a plan
 	// means reading the registry and this context must not.
 	planBudget func(context.Context, Session) (target, asking int)
+	// planSource answers the pinned plan itself, for the measures that are
+	// about what the plan owed. Optional and supplied by cmd for the reason
+	// planBudget is; where both are set the plan wins and the budget is
+	// derived from it, so the two cannot disagree.
+	planSource func(context.Context, Session) (Plan, error)
+}
+
+// WithPlanSource adds the pinned-plan reader the coverage and disclosure
+// measures need.
+func (c *Completer) WithPlanSource(source func(context.Context, Session) (Plan, error)) *Completer {
+	c.planSource = source
+	return c
 }
 
 // NewCompleter wires the command.
@@ -668,9 +680,20 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 	if c.planBudget != nil {
 		inputs.TargetSeconds, inputs.AskingSeconds = c.planBudget(ctx, session)
 	}
-	// Read rather than folded, because outcomes live in their own table.
+	if c.planSource != nil {
+		if plan, err := c.planSource(ctx, session); err == nil {
+			inputs.Plan = &plan
+			target := plan.Time.TargetMinutes * 60
+			inputs.TargetSeconds, inputs.AskingSeconds = target, target-plan.Time.CloseReserveSeconds
+		}
+	}
+	// Read rather than folded, because outcomes and directives live in their
+	// own tables.
 	if judgements, err := c.store.JudgementsFor(ctx, session); err == nil {
 		inputs.Judgements = judgements
+	}
+	if directives, err := c.store.DirectivesFor(ctx, session); err == nil {
+		inputs.Directives = directives
 	}
 	metrics := MeasureLoop(inputs, events)
 
@@ -721,6 +744,24 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 		// The count travels with the totals, because a total without it
 		// cannot be told from a floor under one.
 		ProposalsWithUnknownUsage: int32(metrics.ProposalsWithUnknownUsage),
+	}); err != nil {
+		return
+	}
+	breaches, err := json.Marshal(metrics.ObjectiveBreaches)
+	if err != nil {
+		return
+	}
+	if err := db.New(tx).RecordLoopOutcomes(ctx, db.RecordLoopOutcomesParams{
+		SessionID:                 session.ID,
+		RequiredItems:             int32(metrics.RequiredItems),
+		RequiredReached:           int32(metrics.RequiredReached),
+		ClosedByTime:              int32(metrics.ClosedByTime),
+		Reconstructions:           int32(metrics.Reconstructions),
+		RouteFallbacks:            int32(metrics.RouteFallbacks),
+		SkippedDisclosures:        int32(metrics.SkippedDisclosures),
+		DuplicateSpokenQuestions:  int32(metrics.DuplicateSpokenQuestions),
+		UnapprovedSpokenQuestions: int32(metrics.UnapprovedSpokenQuestions),
+		ObjectiveBreaches:         breaches,
 	}); err != nil {
 		return
 	}

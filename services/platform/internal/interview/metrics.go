@@ -54,6 +54,16 @@ type LoopInputs struct {
 	// their outcomes are separate storage, because they answer a different
 	// audit question from the transcript.
 	Judgements []ProposalJudgement
+	// Plan is the session's pinned plan, for the measures that are about
+	// what the plan owed: required coverage, and disclosures. Nil where the
+	// caller could not resolve one, and those measures then stay unset
+	// rather than being computed against a plan nobody chose.
+	Plan *Plan
+	// Directives are what the interviewer was authorized to say, for the
+	// measure that compares it with what was said. Empty for an
+	// uncontrolled session, where there is nothing to compare against and
+	// the measure stays unset.
+	Directives []Directive
 }
 
 // ProposalJudgement is one recorded validation outcome.
@@ -162,6 +172,36 @@ type LoopMetrics struct {
 	// anything else means it understates the interview by an unknown amount.
 	ProposalsWithUnknownUsage int `json:"proposals_with_unknown_usage"`
 
+	// The measures criterion 20 names that nothing measured, each a fact
+	// about the interview and none about the candidate.
+	//
+	// RequiredItems and RequiredReached are the coverage rate the rollout is
+	// judged by: how many required opportunities the plan owed, and how many
+	// were given at least once. ClosedByTime is how many the clock took.
+	RequiredItems   int `json:"required_items"`
+	RequiredReached int `json:"required_reached"`
+	ClosedByTime    int `json:"closed_by_time"`
+	// Reconstructions counts agents that joined with state to rebuild.
+	Reconstructions int `json:"reconstructions"`
+	// RouteFallbacks counts questions the approved equivalent route asked
+	// because the primary did not answer, as distinct from FallbackQuestions
+	// which no model asked at all.
+	RouteFallbacks int `json:"route_fallbacks"`
+	// The three that must be zero. SkippedDisclosures is what the plan owed
+	// and the interview never gave. DuplicateSpokenQuestions is the same
+	// words spoken twice. UnapprovedSpokenQuestions is, for a controlled
+	// session, anything the interviewer said that no accepted directive
+	// authorized; unset for an uncontrolled one, which has no directives to
+	// compare against.
+	SkippedDisclosures        int  `json:"skipped_disclosures"`
+	DuplicateSpokenQuestions  int  `json:"duplicate_spoken_questions"`
+	UnapprovedSpokenQuestions int  `json:"unapproved_spoken_questions"`
+	Controlled                bool `json:"controlled"`
+	// ObjectiveBreaches is what the checker said about this session, stored
+	// beside the numbers it read so a reader does not recompute against a
+	// target that has since moved. Empty means checked and met.
+	ObjectiveBreaches []ObjectiveBreach `json:"objective_breaches"`
+
 	// ModelEndDidNotSeal is the condition the epic asks for by name: the
 	// interviewer asked to end and something else sealed the session. Before
 	// ICT-10 a model returning [END] stopped the agent without sealing, and
@@ -196,6 +236,17 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 	var firstMS, lastMS, pausedAtMS, disconnectedMS int64
 	var actedAtLeastOnce bool
 	metrics.RefusalsByReason = map[string]int{}
+	var ledger *Coverage
+	if inputs.Plan != nil {
+		ledger = NewCoverage(*inputs.Plan)
+	}
+	given := map[string]bool{}
+	spoken := map[string]int{}
+	authorized := map[string]bool{}
+	for _, directive := range inputs.Directives {
+		authorized[normalizedWords(directive.Content)] = true
+	}
+	metrics.Controlled = len(inputs.Directives) > 0
 	for _, judged := range inputs.Judgements {
 		metrics.ProposalsJudged++
 		// Summed only where reported. A missing count contributes nothing to
@@ -241,6 +292,20 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 			case "interviewer":
 				metrics.QuestionsAsked++
 				actedAtLeastOnce = true
+				if event.Type == "transcript.segment.final" {
+					words := normalizedWords(textOf(event.Payload))
+					spoken[words]++
+					if spoken[words] == 2 {
+						// Counted once per repeated question rather than
+						// per repetition, so "asked twice" and "asked
+						// three times" are the same fact: a question was
+						// spoken again.
+						metrics.DuplicateSpokenQuestions++
+					}
+					if metrics.Controlled && words != "" && !authorized[words] {
+						metrics.UnapprovedSpokenQuestions++
+					}
+				}
 			case "candidate":
 				metrics.CandidateFinalSegments++
 			}
@@ -278,6 +343,9 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 					metrics.ModelVersion = version
 				}
 			}
+			if boundary.Route == "interviewer-fallback" {
+				metrics.RouteFallbacks++
+			}
 
 		case "interruption":
 			metrics.Interruptions++
@@ -298,6 +366,25 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 
 		case "interviewer.end_requested":
 			endRequested = true
+
+		case "agent.resumed":
+			metrics.Reconstructions++
+
+		case "runtime.coverage.updated":
+			if ledger != nil {
+				var fact CoverageEvent
+				if err := json.Unmarshal(event.Payload, &fact); err == nil {
+					_ = ledger.Apply(fact)
+				}
+			}
+
+		case "runtime.obligation.given":
+			var fact struct {
+				ObligationID string `json:"obligation_id"`
+			}
+			if err := json.Unmarshal(event.Payload, &fact); err == nil && fact.ObligationID != "" {
+				given[fact.ObligationID] = true
+			}
 
 		case "candidate.push_to_talk_released":
 			metrics.TurnsClosedByExplicitEnd++
@@ -339,7 +426,76 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 
 	metrics.ModelEndDidNotSeal = endRequested &&
 		inputs.SealedBy != "" && inputs.SealedBy != SealByInterviewer
+
+	if inputs.Plan != nil {
+		for _, entry := range ledger.Items() {
+			if !entry.Required {
+				continue
+			}
+			metrics.RequiredItems++
+			switch entry.Status {
+			case CoverageOpportunityOffered, CoverageResponseReceived:
+				metrics.RequiredReached++
+			case CoverageUnreached:
+				if entry.UnreachedReason == UnreachedTimeExpired {
+					metrics.ClosedByTime++
+				}
+			}
+		}
+		for _, stage := range inputs.Plan.Stages {
+			for _, obligation := range stage.RequiredObligations {
+				if !given[obligation] {
+					metrics.SkippedDisclosures++
+				}
+			}
+		}
+	}
+
+	metrics.ObjectiveBreaches = CheckObjectives(ObservedObjectives(metrics))
+	if metrics.ObjectiveBreaches == nil {
+		metrics.ObjectiveBreaches = []ObjectiveBreach{}
+	}
 	return metrics
+}
+
+// ObservedObjectives is what this session measured for each objective it can
+// speak to, keyed by objective id.
+//
+// The three that must be zero are counts from the record. The two latency
+// objectives this session can observe are the median decision time, against
+// the p50 target, and the slowest decision, against the p95 target: one
+// session has no percentile of its own, and its worst turn is the honest
+// stand-in for the tail because it is the turn the candidate noticed. An
+// objective the session cannot observe is absent, and CheckObjectives treats
+// absent as unmeasured rather than as met.
+func ObservedObjectives(metrics LoopMetrics) map[string]int64 {
+	observed := map[string]int64{
+		"duplicate_spoken_directives": int64(metrics.DuplicateSpokenQuestions),
+		"skipped_required_disclosure": int64(metrics.SkippedDisclosures),
+	}
+	if metrics.Controlled {
+		observed["stale_or_unapproved_directives"] = int64(metrics.UnapprovedSpokenQuestions)
+	}
+	if metrics.DecisionsMeasured > 0 {
+		observed["turn_close_to_action_median"] = metrics.MedianDecisionMS
+		observed["turn_close_to_action_tail"] = metrics.SlowestDecisionMS
+	}
+	return observed
+}
+
+// normalizedWords is a question reduced to what a candidate would hear as the
+// same words: case and whitespace do not make a second question.
+func normalizedWords(text string) string {
+	return strings.ToLower(strings.Join(strings.Fields(text), " "))
+}
+
+// textOf reads a segment's text, empty where the payload does not carry one.
+func textOf(payload json.RawMessage) string {
+	var segment struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(payload, &segment)
+	return segment.Text
 }
 
 // boundary is what a turn.boundary event carries about a decision.
@@ -347,6 +503,7 @@ type boundary struct {
 	Speaker      string `json:"speaker"`
 	LatencyMS    int64  `json:"latency_ms"`
 	ModelVersion string `json:"model_version"`
+	Route        string `json:"route"`
 	Interrupted  bool   `json:"interrupted"`
 }
 

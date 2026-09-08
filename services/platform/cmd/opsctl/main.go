@@ -8,13 +8,14 @@
 // The web surface, when it comes, consumes the same operations context and
 // inherits the same guarantees; nothing here is a decision, only a way in.
 //
-// Five subcommands, and no more:
+// Six subcommands, and no more:
 //
 //	opsctl backlog                        how much work is waiting and how old
 //	opsctl failed [limit]                 what has failed and why
 //	opsctl retry <id> <reason>            put one failed item back in the queue
 //	opsctl discard <id> <reason>          decide one item must never be delivered
 //	opsctl controller                     whether a structured interview could run
+//	opsctl controller metrics [--days N]  what the controller's sessions measured, and whether to roll back
 //
 // The acting operator arrives by environment, as PREPEET_OPERATOR, because
 // every action here writes an audit row bound to a real account. There is no
@@ -89,6 +90,9 @@ func run(ctx context.Context, args []string) error {
 		// prerequisite it reports is somebody's decision: a tool that could
 		// satisfy them would be a tool for manufacturing the appearance of
 		// those decisions having been made.
+		if len(args) > 1 && args[1] == "metrics" {
+			return showMetrics(ctx, pool, args[2:])
+		}
 		return showReadiness(ctx, pool)
 	default:
 		return fmt.Errorf("unknown command %q\n%s", args[0], usage)

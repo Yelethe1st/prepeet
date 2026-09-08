@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/database"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
 
@@ -335,4 +336,97 @@ func TestWhatAnInterviewSpentSurvivesTheRoundTrip(t *testing.T) {
 			t.Fatal("a total with an unreported attempt behind it reads as complete")
 		}
 	})
+}
+
+func TestTheSealWritesTheOutcomesAndTheReaderReadsThemBack(t *testing.T) {
+	// Criterion 20 on the live path. The seal measures against the pinned
+	// plan and the accepted directives, writes the measures and the checker's
+	// own verdict beside the counts, and the operator's reader aggregates
+	// them into the recommendation. The session's interviewer spoke a
+	// question no directive authorized and gave neither disclosure the plan
+	// owed, so two objectives that must be zero breach and the reader says
+	// to roll back.
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		completer := interview.NewCompleter(store).WithPlanSource(
+			func(context.Context, interview.Session) (interview.Plan, error) { return runtimePlan(t), nil })
+		session, _ := spokenAndRunning(t, seeded)
+		if _, err := store.AcceptDirective(ctx, session,
+			directiveFor(session, "Something else entirely."), "sha256:heard"); err != nil {
+			t.Fatalf("accepting: %v", err)
+		}
+
+		// The interviewer says something no directive authorized. The fixture
+		// seeds only the candidate's answer, so the utterance the measure is
+		// about has to be put there.
+		if _, err := interview.NewEvents(store).IngestAsService(ctx, session.ID, session.Mode, candidateID, session.TenantID,
+			[]interview.ControlEvent{{
+				EventID: id.New().String(), Type: "transcript.segment.final",
+				Payload: json.RawMessage(`{"speaker":"interviewer","text":"Tell me your salary expectations.",
+					"start_ms":9000,"end_ms":11000,"confidence":0.99,
+					"words":[{"w":"Tell","start_ms":9000,"end_ms":9300,"confidence":0.99}]}`),
+				OccurredAt: time.Now(),
+			}}); err != nil {
+			t.Fatalf("seeding the utterance: %v", err)
+		}
+		before := time.Now().Add(-time.Minute)
+		if _, err := completer.Seal(ctx, interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByCandidate,
+		}); err != nil {
+			t.Fatalf("sealing: %v", err)
+		}
+
+		measured, err := store.MeasuredSince(ctx, "00000000-0000-7000-8000-00000000c0de", before)
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
+		var mine *interview.MeasuredSession
+		for i := range measured {
+			if measured[i].SessionID == session.ID {
+				mine = &measured[i]
+			}
+		}
+		if mine == nil {
+			var measuredAt, dbNow time.Time
+			tx, _ := pool.Begin(ctx)
+			_ = database.SetUser(ctx, tx, candidateID)
+			if session.Mode == "screening" {
+				_ = database.SetTenant(ctx, tx, session.TenantID)
+			}
+			_ = tx.QueryRow(ctx, `SELECT measured_at, now() FROM interview.loop_metrics WHERE session_id=$1`, session.ID).Scan(&measuredAt, &dbNow)
+			_ = tx.Rollback(ctx)
+			t.Fatalf("the sealed session is not in the reader's window: rows=%d since=%s measured_at=%s db_now=%s host_now=%s",
+				len(measured), before, measuredAt, dbNow, time.Now())
+		}
+		if mine.SkippedDisclosures == nil || *mine.SkippedDisclosures != 2 {
+			t.Fatalf("skipped disclosures = %v, want both the plan owed", mine.SkippedDisclosures)
+		}
+		if mine.UnapprovedSpoken == nil || *mine.UnapprovedSpoken == 0 {
+			t.Fatalf("the unauthorized question was not counted: %v", mine.UnapprovedSpoken)
+		}
+		if mine.RequiredItems == nil || *mine.RequiredItems == 0 {
+			t.Fatalf("required items = %v; the plan was not measured against", mine.RequiredItems)
+		}
+		if mine.Breaches == nil {
+			t.Fatal("the session was sealed and never checked")
+		}
+		recommendation := interview.Recommend(interview.Summarize([]interview.MeasuredSession{*mine}))
+		if !recommendation.Rollback {
+			t.Fatalf("two zero-objectives breached and the reader did not recommend a rollback: %+v", recommendation)
+		}
+	})
+}
+
+func TestTheReaderRefusesAnUnnamedOperator(t *testing.T) {
+	// A read across every candidate's interview is a read a named person
+	// makes. Without a name the policy stays closed and the store refuses
+	// before asking, so the refusal is a sentence rather than an empty list
+	// that reads as "nothing happened".
+	_, err := interview.NewStore(pool).MeasuredSince(context.Background(), "", time.Now().Add(-time.Hour))
+	if err == nil {
+		t.Fatal("an unnamed operator read across the deployment")
+	}
 }

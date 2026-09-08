@@ -254,6 +254,24 @@ func (c *Console) act(ctx context.Context, operator Operator, itemID, reason, ac
 	return tx.Commit(ctx)
 }
 
+// Observe records that an operator read across every tenant and candidate.
+//
+// A read is not a recovery action, and it is still something a named person
+// did to data that is scoped away from everyone else. The audit row is
+// written before the read and bound by foreign key to a real account, so an
+// operator identity that names nobody fails here rather than opening the
+// select-only policy the read relies on.
+func (c *Console) Observe(ctx context.Context, operator Operator, subject, detail string) error {
+	if operator.UserID == "" {
+		return ErrOperatorRequired
+	}
+	encoded, err := json.Marshal(map[string]string{"detail": detail})
+	if err != nil {
+		return err
+	}
+	return c.audit(ctx, operator, subject, "observe", "read", encoded)
+}
+
 // audit records an action in a transaction of its own.
 func (c *Console) audit(ctx context.Context, operator Operator, itemID, action, outcome string, detail []byte) error {
 	tx, err := c.pool.Begin(ctx)

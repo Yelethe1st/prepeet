@@ -278,3 +278,20 @@ func short(checksum string) string {
 	}
 	return checksum[:12]
 }
+
+// SetOperator scopes a transaction to a named operator, for the reads an
+// operator's tool makes across every tenant and candidate.
+//
+// Only the policies that name app.operator_id open for it, and they open for
+// select alone. The identity is the one every opsctl action is audited
+// against, so a cross-scope read is a read a named person made rather than a
+// connection that happened to have no scope at all.
+func SetOperator(ctx context.Context, tx pgx.Tx, operatorID string) error {
+	if operatorID == "" {
+		return errors.New("database: an operator read needs an operator")
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.operator_id', $1, true)`, operatorID); err != nil {
+		return fmt.Errorf("database: setting the operator: %w", err)
+	}
+	return nil
+}

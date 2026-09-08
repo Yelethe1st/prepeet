@@ -314,7 +314,7 @@ func completerWith(cfg config.Config, grants *realtime.Grants, uploads *objectst
 	completer := interview.NewCompleter(interview.NewStore(pool)).WithEvaluationInput(
 		sealedInputWriter{store: uploads},
 		competencySource(catalog.NewService(registrySource{registry: content.NewStore(pool)})),
-	).WithPlanBudget(planBudget(pool))
+	).WithPlanBudget(planBudget(pool)).WithPlanSource(planSource(pool))
 	if cfg.LiveKitAPIURL != "" {
 		egress := realtime.NewEgress(grants, realtime.EgressConfig{
 			APIURL: cfg.LiveKitAPIURL,
@@ -375,4 +375,17 @@ func rolloutFrom(settings config.ControllerRollout) interview.RolloutPolicy {
 			EquivalenceReporting:        settings.EquivalenceReports,
 		},
 	}
+}
+
+// planSource answers a session's pinned plan for the measures that are about
+// what the plan owed. The same read boundPlan makes, handed across the
+// context boundary as a function, for the reason planBudget is.
+func planSource(pool *pgxpool.Pool) func(context.Context, interview.Session) (interview.Plan, error) {
+	sessions := interview.NewStore(pool)
+	registry := content.NewStore(pool)
+	adapter := interviewAdapter{
+		sessions: sessions, registry: registry,
+		catalogue: catalog.NewService(registrySource{registry: registry}),
+	}
+	return adapter.boundPlan
 }

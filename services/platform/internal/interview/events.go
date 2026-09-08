@@ -60,6 +60,10 @@ var durableEventTypes = map[string]bool{
 	// speaks it is accepted, so the fold and every resumed worker agree on
 	// what the interview still owes (criterion 17).
 	"runtime.obligation.given": true,
+	// An agent joined a session that already had state to rebuild: the
+	// reconstruction count criterion 20 asks for, recorded by the agent at
+	// the moment it happens rather than inferred later from a gap.
+	"agent.resumed": true,
 	// Releasing push-to-talk is the candidate saying they have finished,
 	// which is better information than any threshold over their audio
 	// (ICT-04). The preference event says they turned the mode on; this

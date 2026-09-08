@@ -74,7 +74,8 @@ func startGraceTimer(workflows sdkclient.Client) outbox.HandlerFunc {
 // configured, because a seal recorded with an honest MEDIA_MISSING warning
 // beats a worker that refuses to finalize anything.
 func graceCompleter(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *interview.Completer {
-	completer := interview.NewCompleter(interview.NewStore(pool))
+	completer := interview.NewCompleter(interview.NewStore(pool)).
+		WithPlanSource(pinnedPlans{sessions: interview.NewStore(pool), registry: content.NewStore(pool)}.PlanFor)
 	if cfg.S3Bucket == "" {
 		return completer
 	}

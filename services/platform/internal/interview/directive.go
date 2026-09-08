@@ -306,3 +306,30 @@ func (s *Store) AbandonStaleSpeech(ctx context.Context, session Session, olderTh
 	})
 	return abandoned > 0, err
 }
+
+// DirectivesFor answers everything a session's interviewer was authorized to
+// say, in acceptance order, for the measures that compare it with what was
+// said.
+func (s *Store) DirectivesFor(ctx context.Context, session Session) ([]Directive, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("interview: beginning the directives read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return nil, err
+	}
+	rows, err := db.New(tx).SessionDirectives(ctx, session.ID)
+	if err != nil {
+		return nil, fmt.Errorf("interview: reading the directives: %w", err)
+	}
+	directives := make([]Directive, 0, len(rows))
+	for _, row := range rows {
+		directives = append(directives, directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch,
+			row.BasedOnCursor, row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content,
+			row.ReasonCode, row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt,
+			row.SpeechEndedAt))
+	}
+	return directives, nil
+}

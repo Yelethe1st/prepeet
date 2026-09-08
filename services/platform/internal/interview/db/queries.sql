@@ -532,3 +532,55 @@ SET status = 'interrupted', spoken_text = '', speech_ended_at = now()
 WHERE session_id = sqlc.arg(session_id)::uuid
   AND status = 'speaking'
   AND speech_started_at < now() - make_interval(secs => sqlc.arg(older_than_seconds)::int);
+
+-- name: SessionDirectives :many
+-- Every directive a session accepted, for the measures that compare what the
+-- interviewer said with what it was authorized to say.
+SELECT id::text AS id, session_id::text AS session_id, connection_epoch, based_on_cursor,
+       acted_on_digest, action, stage_id, topic_id, content, reason_code, status,
+       spoken_text, accepted_at, speech_started_at, speech_ended_at
+FROM interview.directive
+WHERE session_id = sqlc.arg(session_id)::uuid
+ORDER BY accepted_at;
+
+-- name: RecordLoopOutcomes :exec
+-- The measures 0074 added, written beside the counts and the quality line by
+-- the same completion. Nullable through, so a session measured before these
+-- existed keeps none of them rather than acquiring zeroes.
+UPDATE interview.loop_metrics
+SET required_items = sqlc.arg(required_items)::int,
+    required_reached = sqlc.arg(required_reached)::int,
+    closed_by_time = sqlc.arg(closed_by_time)::int,
+    reconstructions = sqlc.arg(reconstructions)::int,
+    route_fallbacks = sqlc.arg(route_fallbacks)::int,
+    skipped_disclosures = sqlc.arg(skipped_disclosures)::int,
+    duplicate_spoken_questions = sqlc.arg(duplicate_spoken_questions)::int,
+    unapproved_spoken_questions = sqlc.arg(unapproved_spoken_questions)::int,
+    objective_breaches = sqlc.arg(objective_breaches)::jsonb
+WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: LoopMetricsSince :many
+-- Every measured session since a moment, for the rollout's reader. No tenant
+-- scope: the reader is an operator's tool that aggregates across the
+-- deployment and names no candidate, and it runs under the operator role.
+SELECT session_id::text AS session_id, mode, shape, model_version, sealed_by,
+       questions_asked, candidate_turns, fallback_questions, interruptions, active_seconds,
+       decisions_measured, median_decision_ms, slowest_decision_ms,
+       coalesce(proposals_judged, 0)::int AS proposals_judged,
+       coalesce(proposals_accepted, 0)::int AS proposals_accepted,
+       coalesce(proposals_stale, 0)::int AS proposals_stale,
+       coalesce(proposals_refused, 0)::int AS proposals_refused,
+       coalesce(turns_closed_by_explicit_end, 0)::int AS turns_closed_by_explicit_end,
+       coalesce(barge_ins, 0)::int AS barge_ins,
+       coalesce(reconnections, 0)::int AS reconnections,
+       coalesce(overran_target_seconds, 0)::int AS overran_target_seconds,
+       coalesce(closing_reserve_breach, false)::boolean AS closing_reserve_breach,
+       coalesce(corrections_after_action, 0)::int AS corrections_after_action,
+       input_tokens, output_tokens,
+       coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
+       required_items, required_reached, closed_by_time, reconstructions, route_fallbacks,
+       skipped_disclosures, duplicate_spoken_questions, unapproved_spoken_questions,
+       objective_breaches, measured_at
+FROM interview.loop_metrics
+WHERE measured_at >= sqlc.arg(since)::timestamptz
+ORDER BY measured_at;

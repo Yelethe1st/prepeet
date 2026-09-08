@@ -45,6 +45,10 @@ BY_EXPLICIT_DONE = "explicit_done"
 BY_MAXIMUM_LENGTH = "maximum_length"
 BY_END_OF_STREAM = "end_of_stream"
 
+# What ends an answer, spelled as Go spells it.
+MODE_AUTOMATIC = "automatic"
+MODE_EXPLICIT = "explicit"
+
 
 def _as_number(value: object, default: float) -> float:
     """A wire number, or the default when it is absent or not one."""
@@ -68,6 +72,17 @@ class PacingPolicy:
     flush_after_done_ms: int = 1_500
     accommodation_factor: float = 1.0
     persona_patience_scale: float = 1.0
+    # What ends an answer. Explicit means only the candidate does, by
+    # releasing push-to-talk or saying they are done, and silence never
+    # closes a turn however long it runs: the accommodation for somebody who
+    # thinks in silences or speaks through a device. A mode rather than a
+    # longer tolerance, because no tolerance is long enough for every pause.
+    turn_mode: str = MODE_AUTOMATIC
+
+    @property
+    def closes_on_silence(self) -> bool:
+        """Whether silence may end an answer under this policy."""
+        return self.turn_mode != MODE_EXPLICIT
 
     @classmethod
     def from_context(cls, context: dict[str, object]) -> PacingPolicy:
@@ -89,6 +104,7 @@ class PacingPolicy:
             flush_after_done_ms=int(_as_number(carried.get("flush_after_done_ms"), 1_500)),
             accommodation_factor=_as_number(carried.get("accommodation_factor"), 1.0),
             persona_patience_scale=_as_number(carried.get("persona_patience_scale"), 1.0),
+            turn_mode=str(carried.get("turn_mode") or MODE_AUTOMATIC),
         )
 
     @property
@@ -188,7 +204,7 @@ class TurnAssembler:
             return self._append(signal)
 
         if signal.kind == SILENCE:
-            if not self._open or self._suspended:
+            if not self._open or self._suspended or not self._policy.closes_on_silence:
                 return None
             if signal.at_ms - self._last_speech_ms >= self._tolerance:
                 return self._close(BY_SILENCE)

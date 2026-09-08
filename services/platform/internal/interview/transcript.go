@@ -145,7 +145,39 @@ func (e *Events) AssembleTranscript(ctx context.Context, sessionID, mode, candid
 	if err != nil {
 		return Transcript{}, err
 	}
+	return TranscriptFrom(events)
+}
 
+// HeardDigest is the identity of the transcript as it stood at a cursor:
+// what the interviewer had actually heard when it decided.
+//
+// The effective text up to and including (epoch, cursor), corrections that
+// had landed by then applied and later ones not. A directive records this as
+// what it acted on, and the seal records the same digest over the whole
+// corrected stream, so the two differ exactly when a correction arrived after
+// the interviewer had already acted - which is the case a reviewer needs
+// pointing at, and the case a record that rewrote history would hide.
+func HeardDigest(events []ControlEvent, epoch, cursor int) (string, error) {
+	heard := make([]ControlEvent, 0, len(events))
+	for _, event := range events {
+		before := event.Epoch < epoch || (event.Epoch == epoch && event.Sequence <= cursor)
+		if before {
+			heard = append(heard, event)
+		}
+	}
+	transcript, err := TranscriptFrom(heard)
+	if err != nil {
+		return "", err
+	}
+	return transcriptDigest(transcript)
+}
+
+// TranscriptFrom folds an event slice into the read model.
+//
+// Pure, so the same events give the same transcript wherever they are folded:
+// the seal's digest over the whole stream and a directive's digest over the
+// stream as it stood are computed by the same function and comparable.
+func TranscriptFrom(events []ControlEvent) (Transcript, error) {
 	var transcript Transcript
 	// bySequence keyed by (epoch, sequence) of ORIGINAL final segments;
 	// corrections chain onto their target.

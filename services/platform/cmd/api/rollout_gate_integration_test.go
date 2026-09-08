@@ -14,6 +14,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
 
@@ -731,5 +732,95 @@ func TestADisclosureOwedIsEnforcedByTheServerAndDischargedInTheRecord(t *testing
 	}
 	if len(owed) != 1 {
 		t.Fatalf("owed after the opening's = %v, want only the closing's", owed)
+	}
+}
+
+// Criterion 19 on the live path: captions and the alternative path are
+// interaction policy, resolved from the accommodation on every projection,
+// and so survive a restart by construction.
+
+func fulfilled(t *testing.T, session interview.Session, adjustment recruiting.Adjustment) {
+	t.Helper()
+	ctx := context.Background()
+	recruit := recruiting.NewStore(usagePool)
+	request, err := recruiting.NewAccommodationRequest(recruiting.AccommodationRequestInput{
+		TenantID: usageTenant, CampaignID: session.CampaignID, CandidateID: agentCandidate,
+		Adjustment: adjustment, Phase: recruiting.PhasePreparation,
+	})
+	if err != nil {
+		t.Fatalf("building the request: %v", err)
+	}
+	stored, err := recruit.RequestAccommodation(ctx, request)
+	if err != nil {
+		t.Fatalf("requesting: %v", err)
+	}
+	decision, err := recruiting.NewAccommodationDecision(stored.ID, true, id.New().String())
+	if err != nil {
+		t.Fatalf("building the decision: %v", err)
+	}
+	if err := recruit.DecideAccommodation(ctx, usageTenant, session.CampaignID, decision); err != nil {
+		t.Fatalf("granting: %v", err)
+	}
+	if _, err := recruit.FulfilAccommodation(ctx, usageTenant, stored.ID, session.ID); err != nil {
+		t.Fatalf("fulfilling: %v", err)
+	}
+}
+
+func accommodatedAdapter() interviewAdapter {
+	store := interview.NewStore(usagePool)
+	registry := content.NewStore(usagePool)
+	return interviewAdapter{
+		sessions: store, events: interview.NewEvents(store), registry: registry,
+		catalogue:      catalog.NewService(registrySource{registry: registry}),
+		accommodations: recruiting.NewStore(usagePool),
+		rollout:        drivingRollout(),
+	}
+}
+
+func TestCaptionsSlowTheVoiceAndWidenTheSilenceAndSurviveARestart(t *testing.T) {
+	ctx := context.Background()
+	session := controlledSession(t, "screening")
+	fulfilled(t, session, recruiting.AdjustmentCaptions)
+
+	var seen []map[string]any
+	for range 2 {
+		// Two adapters, which is what a restart looks like from the
+		// database's side: nothing in memory carries over.
+		document, err := accommodatedAdapter().ControllerContext(ctx, session.ID, session.CandidateID)
+		if err != nil {
+			t.Fatalf("projecting: %v", err)
+		}
+		seen = append(seen, document)
+	}
+	for _, document := range seen {
+		speech, _ := document["speech"].(map[string]any)
+		if speech["rate"] != captionsRate || speech["from_accommodation"] != true {
+			t.Fatalf("speech = %v, want the captions rate from the accommodation", speech)
+		}
+		pacing, _ := document["pacing"].(map[string]any)
+		if pacing["accommodation_factor"] != captionsFactor {
+			t.Fatalf("pacing factor = %v, want %v", pacing["accommodation_factor"], captionsFactor)
+		}
+	}
+}
+
+func TestTheAlternativePathMakesTheEndingTheCandidatesAndSurvivesARestart(t *testing.T) {
+	ctx := context.Background()
+	session := controlledSession(t, "screening")
+	fulfilled(t, session, recruiting.AdjustmentAlternativePath)
+
+	for range 2 {
+		document, err := accommodatedAdapter().ControllerContext(ctx, session.ID, session.CandidateID)
+		if err != nil {
+			t.Fatalf("projecting: %v", err)
+		}
+		pacing, _ := document["pacing"].(map[string]any)
+		if pacing["turn_mode"] != string(interview.TurnModeExplicit) {
+			t.Fatalf("turn mode = %v, want explicit: a pause is a pause for this candidate", pacing["turn_mode"])
+		}
+		bargeIn, _ := document["barge_in"].(map[string]any)
+		if bargeIn["mode"] != string(interview.BargeInDisabled) || bargeIn["from_accommodation"] != true {
+			t.Fatalf("barge-in = %v, want disabled by the accommodation", bargeIn)
+		}
 	}
 }

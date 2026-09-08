@@ -81,6 +81,7 @@ function renderSurface(
     paused?: boolean;
     onEndConfirmed?: () => void;
     onDoneSpeaking?: () => void;
+    onDoneAnswering?: () => void;
   } = {},
 ) {
   const micCalls: boolean[] = [];
@@ -95,6 +96,7 @@ function renderSurface(
         } as liveApi.InterviewSession
       }
       onDoneSpeaking={overrides.onDoneSpeaking}
+      onDoneAnswering={overrides.onDoneAnswering}
       mic={{
         setMicrophoneEnabled: async (enabled) => {
           micCalls.push(enabled);
@@ -288,6 +290,29 @@ describe("push-to-talk, by pointer and by keyboard", () => {
 
     await user.pointer(["[/MouseLeft]"]);
     expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("pressing done answering tells the platform, by button and by key", async () => {
+    // The accessible explicit ending. Under an explicit turn mode nothing
+    // else ends an answer, so a candidate who cannot reach this control
+    // would never be asked another question.
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+    const user = userEvent.setup();
+    const done = vi.fn();
+
+    renderSurface({ onDoneAnswering: done });
+    await screen.findByText("Ravi");
+
+    await user.click(screen.getByRole("button", { name: /done answering/i }));
+    expect(done).toHaveBeenCalledTimes(1);
+
+    await user.keyboard("d");
+    expect(done).toHaveBeenCalledTimes(2);
+    const announced = screen
+      .getAllByRole("status")
+      .some((region) => /done answering/i.test(region.textContent ?? ""));
+    expect(announced).toBe(true);
   });
 
   it("turning push-to-talk on is not an answer ending", async () => {

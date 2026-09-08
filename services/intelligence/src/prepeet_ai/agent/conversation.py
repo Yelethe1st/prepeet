@@ -35,6 +35,7 @@ from prepeet_ai.agent.ports import (
     Turn,
 )
 from prepeet_ai.agent.turns import (
+    DONE_ANSWERING,
     FINAL_SEGMENT,
     SILENCE,
     CandidateTurn,
@@ -199,6 +200,11 @@ class Conversation:
         # None before the candidate has said anything at all, which is a
         # different state from "they finished speaking at zero".
         self._heard_until: int | None = None
+        # Where an explicit done from the room lands while the loop is
+        # listening. None outside the loop, so a signal from a room nobody is
+        # listening to is dropped rather than queued for a conversation that
+        # has ended.
+        self._signals: asyncio.Queue[TranscriptSegment | SpeechSignal | None] | None = None
         # How long to wait for a recognition before treating the room as
         # quiet. The assembler's own tolerance, so the moment the agent
         # notices an answer ended is the moment the policy says it ended;
@@ -426,7 +432,19 @@ class Conversation:
                 directive_id, "interrupted" if interrupted else "completed", heard
             )
 
-    async def _listen(self) -> AsyncIterator[TranscriptSegment | None]:
+    def done_answering(self) -> None:
+        """The candidate said, by a control they can reach, that the answer is over.
+
+        Arrives from the room's data channel rather than from recognition, so
+        it is queued beside the recognitions and folded in order: a done that
+        jumped the queue would close the answer before the last thing they
+        said had been recognised, and that sentence would open the next turn
+        instead of finishing this one.
+        """
+        if self._signals is not None:
+            self._signals.put_nowait(SpeechSignal(kind=DONE_ANSWERING, at_ms=self._clock.now_ms()))
+
+    async def _listen(self) -> AsyncIterator[TranscriptSegment | SpeechSignal | None]:
         """Yield each recognition, and None where the room has gone quiet.
 
         The quiet is why this exists rather than a plain `async for`. A
@@ -442,7 +460,8 @@ class Conversation:
         generator mid-step can leave it unusable. Cancelling a queue read
         costs nothing.
         """
-        queue: asyncio.Queue[TranscriptSegment | None] = asyncio.Queue()
+        queue: asyncio.Queue[TranscriptSegment | SpeechSignal | None] = asyncio.Queue()
+        self._signals = queue
 
         async def pump() -> None:
             try:
@@ -467,7 +486,17 @@ class Conversation:
                     return
                 yield segment
         finally:
+            self._signals = None
             pumping.cancel()
+
+    async def _told(self, signal: SpeechSignal) -> list[CandidateTurn]:
+        """Fold a deliberate signal from the candidate, answering what it closed."""
+        closed = self._turns.consume(signal)
+        if closed is None:
+            return []
+        await self._boundary(closed)
+        self._heard_until = None
+        return [closed]
 
     async def _quiet(self) -> list[CandidateTurn]:
         """Fold a moment of silence, answering the answer it ended.
@@ -598,7 +627,12 @@ class Conversation:
                 # An empty answer list is mid-answer: the candidate is still
                 # speaking, and asking now is what this mechanism exists to
                 # stop.
-                answers = await self._quiet() if heard is None else await self._hear(heard)
+                if isinstance(heard, SpeechSignal):
+                    answers = await self._told(heard)
+                elif heard is None:
+                    answers = await self._quiet()
+                else:
+                    answers = await self._hear(heard)
                 for answer in answers:
                     turn = await self._interviewer.next_question(answer.text)
                     if turn is None:

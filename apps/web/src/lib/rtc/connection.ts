@@ -18,6 +18,15 @@ export interface RoomLike {
   disconnect(): Promise<void>;
   localParticipant: {
     setMicrophoneEnabled(enabled: boolean): Promise<unknown>;
+    /**
+     * The room's data channel, for the controls the agent has to hear at
+     * once: an explicit "done answering" cannot wait for the timeline to
+     * be polled. Optional because a room stub in a test has none.
+     */
+    publishData?(
+      data: Uint8Array,
+      options?: { reliable?: boolean; topic?: string },
+    ): Promise<void>;
   };
   on(event: string, handler: () => void): unknown;
   off(event: string, handler: () => void): unknown;

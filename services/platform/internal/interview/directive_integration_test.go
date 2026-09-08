@@ -44,7 +44,7 @@ func TestADirectiveIsDurableBeforeAnythingIsSpoken(t *testing.T) {
 		ctx := context.Background()
 		store := interview.NewStore(pool)
 
-		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"))
+		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"), "sha256:heard")
 		if err != nil {
 			t.Fatalf("accepting: %v", err)
 		}
@@ -76,11 +76,11 @@ func TestARedeliveredDirectiveIsSpokenOnce(t *testing.T) {
 		// Delivered twice: a retried activity, a duplicated message. The
 		// second must land on the row the first wrote rather than authorize
 		// the same question again.
-		first, err := store.AcceptDirective(ctx, session, proposal)
+		first, err := store.AcceptDirective(ctx, session, proposal, "sha256:heard")
 		if err != nil {
 			t.Fatalf("first: %v", err)
 		}
-		second, err := store.AcceptDirective(ctx, session, proposal)
+		second, err := store.AcceptDirective(ctx, session, proposal, "sha256:heard")
 		if err != nil {
 			t.Fatalf("second delivery: %v", err)
 		}
@@ -123,7 +123,7 @@ func TestAWorkerDeathBetweenAcceptanceAndSpeechLosesNothing(t *testing.T) {
 		store := interview.NewStore(pool)
 
 		// A worker accepts, claims, and dies mid-sentence.
-		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"))
+		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"), "sha256:heard")
 		if err != nil {
 			t.Fatalf("accepting: %v", err)
 		}
@@ -156,8 +156,7 @@ func TestWhatWasHeardIsRecordedRatherThanInferred(t *testing.T) {
 		ctx := context.Background()
 		store := interview.NewStore(pool)
 
-		accepted, err := store.AcceptDirective(ctx, session,
-			directiveFor(session, "What alternatives did you weigh, and what did you give up?"))
+		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What alternatives did you weigh, and what did you give up?"), "sha256:heard")
 		if err != nil {
 			t.Fatalf("accepting: %v", err)
 		}
@@ -195,7 +194,7 @@ func TestAFinishedDirectiveDoesNotChangeAgain(t *testing.T) {
 		ctx := context.Background()
 		store := interview.NewStore(pool)
 
-		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"))
+		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"), "sha256:heard")
 		if err != nil {
 			t.Fatalf("accepting: %v", err)
 		}
@@ -227,10 +226,10 @@ func TestASecondDirectiveCannotRaceTheFirstIntoTheCandidatesEars(t *testing.T) {
 		ctx := context.Background()
 		store := interview.NewStore(pool)
 
-		if _, err := store.AcceptDirective(ctx, session, directiveFor(session, "First question?")); err != nil {
+		if _, err := store.AcceptDirective(ctx, session, directiveFor(session, "First question?"), "sha256:heard"); err != nil {
 			t.Fatalf("first: %v", err)
 		}
-		_, err := store.AcceptDirective(ctx, session, directiveFor(session, "Second question?"))
+		_, err := store.AcceptDirective(ctx, session, directiveFor(session, "Second question?"), "sha256:heard")
 		if !errors.Is(err, interview.ErrDirectiveInFlight) {
 			t.Fatalf("err = %v, want two questions racing to be refused", err)
 		}
@@ -242,7 +241,7 @@ func TestASupersededDirectiveIsNeverSpokenAndSaysSo(t *testing.T) {
 		ctx := context.Background()
 		store := interview.NewStore(pool)
 
-		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"))
+		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"), "sha256:heard")
 		if err != nil {
 			t.Fatalf("accepting: %v", err)
 		}
@@ -259,7 +258,7 @@ func TestASupersededDirectiveIsNeverSpokenAndSaysSo(t *testing.T) {
 		}
 
 		// And the next directive is now free to be accepted.
-		if _, err := store.AcceptDirective(ctx, session, directiveFor(session, "What happened next?")); err != nil {
+		if _, err := store.AcceptDirective(ctx, session, directiveFor(session, "What happened next?"), "sha256:heard"); err != nil {
 			t.Fatalf("the next directive was blocked by a superseded one: %v", err)
 		}
 	})
@@ -270,7 +269,7 @@ func TestADirectiveBeingSpokenCannotBeSuperseded(t *testing.T) {
 		ctx := context.Background()
 		store := interview.NewStore(pool)
 
-		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"))
+		accepted, err := store.AcceptDirective(ctx, session, directiveFor(session, "What did you weigh?"), "sha256:heard")
 		if err != nil {
 			t.Fatalf("accepting: %v", err)
 		}
@@ -302,7 +301,7 @@ func TestADirectiveIsOnlyVisibleToWhoeverMaySeeTheSession(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 	if _, err := store.AcceptDirective(ctx, started.Session,
-		directiveFor(started.Session, "What did you weigh?")); err != nil {
+		directiveFor(started.Session, "What did you weigh?"), "sha256:heard"); err != nil {
 		t.Fatalf("accepting: %v", err)
 	}
 
@@ -351,10 +350,14 @@ func TestADirectiveRecordsWhatTheInterviewerHadActuallyHeard(t *testing.T) {
 		ctx := context.Background()
 		store := interview.NewStore(pool)
 
+		// The transcript's own identity at the cursor, as the adapter
+		// computes it with HeardDigest. It used to be the state hash, which
+		// moves with every folded event and so could never be compared with
+		// the seal's transcript digest; this can, and the two differ exactly
+		// when a correction arrived after the interviewer had acted.
 		proposal := directiveFor(session, "What did you weigh?")
-		proposal.ExpectedStateDigest = "sha256:whattheinterviewerheard"
 
-		accepted, err := store.AcceptDirective(ctx, session, proposal)
+		accepted, err := store.AcceptDirective(ctx, session, proposal, "sha256:whattheinterviewerheard")
 		if err != nil {
 			t.Fatalf("accepting: %v", err)
 		}

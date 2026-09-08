@@ -65,6 +65,11 @@ var durableEventTypes = map[string]bool{
 	// (ICT-04). The preference event says they turned the mode on; this
 	// says they let go, and only the second one ends a turn.
 	"candidate.push_to_talk_released": true,
+	// The accessible explicit ending: the candidate said, by a control they
+	// can reach, that the answer is over. Better information than any
+	// threshold over their audio, and the only ending available to somebody
+	// whose turn mode does not close on silence.
+	"candidate.done_answering": true,
 }
 
 // Ephemeral types: acknowledged, never stored, sequence-less.

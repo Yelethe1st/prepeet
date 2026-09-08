@@ -152,6 +152,11 @@ type ControllerContext struct {
 	// Pacing is the policy the agent waits by, so the silence that ends an
 	// answer is the platform's number and not one compiled into the agent.
 	Pacing PacingPolicy `json:"pacing"`
+	// Speech is how the interviewer's own voice is delivered: rate, for a
+	// candidate who reads captions alongside or needs slower speech. Read
+	// from the accommodation on every projection, so it survives a
+	// reconnect and an agent restart by construction.
+	Speech SpeechPolicy `json:"speech"`
 
 	// Grounding is the job somebody is practising for and the work they have
 	// actually done, where the session is a practice one.
@@ -212,6 +217,7 @@ type ProjectionInputs struct {
 	// is what the model reasons about.
 	Turns     []CandidateTurn
 	Pacing    PacingPolicy
+	Speech    SpeechPolicy
 	BargeIn   BargeInPolicy
 	Grounding Grounding
 }
@@ -284,6 +290,12 @@ func Project(inputs ProjectionInputs) ControllerContext {
 		context.QuestionsRemainingInStage)
 
 	context.Pacing = inputs.Pacing
+	context.Speech = inputs.Speech
+	if context.Speech.Version == "" {
+		// A caller that resolved no speech policy gets the unaccommodated
+		// voice rather than a rate of zero, which no voice can speak at.
+		context.Speech = DefaultSpeechPolicy()
+	}
 	context.BargeIn = inputs.BargeIn
 	context.Grounding = inputs.Grounding
 	if len(inputs.Turns) > 0 {
@@ -303,6 +315,26 @@ func Project(inputs ProjectionInputs) ControllerContext {
 			"This interview was interrupted. Time lost to the interruption is not the candidate's, and nothing they missed is theirs to account for.")
 	}
 	return context
+}
+
+// SpeechPolicyVersion names the rules a speech policy was resolved under.
+const SpeechPolicyVersion = "speech-delivery-1"
+
+// SpeechPolicy is how the interviewer's voice is delivered to this candidate.
+type SpeechPolicy struct {
+	Version string `json:"version"`
+	// Rate multiplies the voice's natural speed. One is unchanged; the
+	// captions accommodation slows it so the words and the captions arrive
+	// together. Bounded by the agent to what the voice can do.
+	Rate float64 `json:"rate"`
+	// FromAccommodation says a fulfilled accommodation set this, recorded so
+	// a reviewer can see why one interview sounded slower.
+	FromAccommodation bool `json:"from_accommodation"`
+}
+
+// DefaultSpeechPolicy is the unaccommodated voice.
+func DefaultSpeechPolicy() SpeechPolicy {
+	return SpeechPolicy{Version: SpeechPolicyVersion, Rate: 1}
 }
 
 // ObligationBrief is one required disclosure the interview still owes.

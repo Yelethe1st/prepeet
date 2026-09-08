@@ -66,6 +66,7 @@ def policy_from(document: dict[str, object]) -> PacingPolicy:
         flush_after_done_ms=int(document["flush_after_done_ms"]),
         accommodation_factor=float(document["accommodation_factor"]),
         persona_patience_scale=float(document["persona_patience_scale"]),
+        turn_mode=str(document.get("turn_mode") or "automatic"),
     )
 
 
@@ -305,3 +306,51 @@ class TestWhatTheAssemblerWillNotDo:
 
         assert turn is not None
         assert turn.completion_kind == BY_EXPLICIT_DONE
+
+
+class TestTheTurnMode:
+    """Explicit mode: a pause is a pause, and only the candidate ends an answer."""
+
+    def test_in_explicit_mode_silence_never_closes_the_answer(self) -> None:
+        """However long it runs. The accommodation is that no tolerance is enough."""
+        assembler = TurnAssembler(PacingPolicy(turn_mode="explicit", silence_tolerance_ms=100))
+        assembler.consume(
+            SpeechSignal(
+                kind=FINAL_SEGMENT,
+                segment_id="s1",
+                text="let me think",
+                start_ms=0,
+                end_ms=1_000,
+                confidence=0.9,
+            )
+        )
+
+        closed = assembler.consume(SpeechSignal(kind=SILENCE, at_ms=600_000))
+
+        assert closed is None
+
+    def test_in_explicit_mode_saying_done_still_ends_it(self) -> None:
+        """The one ending that is theirs to give."""
+        assembler = TurnAssembler(PacingPolicy(turn_mode="explicit"))
+        assembler.consume(
+            SpeechSignal(
+                kind=FINAL_SEGMENT,
+                segment_id="s1",
+                text="that is everything",
+                start_ms=0,
+                end_ms=1_000,
+                confidence=0.9,
+            )
+        )
+
+        closed = assembler.consume(SpeechSignal(kind=DONE_ANSWERING, at_ms=90_000))
+
+        assert closed is not None and closed.completion_kind == BY_EXPLICIT_DONE
+
+    def test_the_mode_is_read_from_the_projection(self) -> None:
+        """The platform decides it from the accommodation; the agent applies it."""
+        policy = PacingPolicy.from_context(
+            {"pacing": {"version": "turn-pacing-1", "turn_mode": "explicit"}}
+        )
+
+        assert policy.closes_on_silence is False

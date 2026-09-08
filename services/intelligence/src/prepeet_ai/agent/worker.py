@@ -31,6 +31,20 @@ class _TimedChunk:
 
 logger = logging.getLogger(__name__)
 
+CONTROLLER_TOPIC = "controller"
+"""The room data topic the browser's controls publish on."""
+
+
+def speech_rate_of(context: dict[str, object]) -> float:
+    """The voice rate the projection resolved, or one where it resolved none."""
+    speech = context.get("speech")
+    if not isinstance(speech, dict):
+        return 1.0
+    rate = speech.get("rate")
+    if isinstance(rate, bool) or not isinstance(rate, int | float) or rate <= 0:
+        return 1.0
+    return float(rate)
+
 
 def main() -> None:  # pragma: no cover - LiveKit process entrypoint
     """Start the agent worker against the configured SFU."""
@@ -109,7 +123,9 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
             stt = NoSpeech()
             tts = _SilentSpeaker()
         else:
-            stt, tts = _live_providers(ctx, room, clock, providers, barge_in)
+            stt, tts = _live_providers(
+                ctx, room, clock, providers, barge_in, speech_rate_of(context)
+            )
 
         interviewer: Interviewer = ScriptedInterviewer(
             "Welcome to your practice interview. When you are ready, tell me about a piece "
@@ -157,6 +173,31 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
             context=context,
             ending="retake" if brief is not None and brief.redo_question else "interviewer",
         )
+
+        @room.on("data_received")
+        def _on_data(packet: Any) -> None:
+            """The candidate's explicit done, over the room's data channel.
+
+            The browser's button publishes a small packet on the controller
+            topic. It is the only ending available to somebody whose turn
+            mode does not close on silence, and the one the specification
+            names as the accessible ending: a control they can reach, rather
+            than a threshold over their audio.
+            """
+            try:
+                if getattr(packet, "topic", None) != CONTROLLER_TOPIC:
+                    return
+                participant = getattr(packet, "participant", None)
+                if participant is not None and participant.identity == "interviewer":
+                    return
+                import json
+
+                message = json.loads(bytes(packet.data).decode())
+            except (ValueError, UnicodeDecodeError, AttributeError):
+                return
+            if isinstance(message, dict) and message.get("type") == "done_answering":
+                conversation.done_answering()
+
         await conversation.run()
 
     agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint, agent_name="interviewer"))
@@ -169,7 +210,7 @@ class _SilentSpeaker:  # pragma: no cover - misconfiguration fallback
 
 
 def _live_providers(  # pragma: no cover
-    ctx: Any, room: Any, clock: Any, providers: Any, barge_in: Any
+    ctx: Any, room: Any, clock: Any, providers: Any, barge_in: Any, speech_rate: float = 1.0
 ) -> tuple[Any, Any]:
     """Deepgram and Cartesia through LiveKit's plugins, mapped onto our ports.
 
@@ -186,11 +227,16 @@ def _live_providers(  # pragma: no cover
     from prepeet_ai.agent.providers import segment_from_deepgram
 
     stt_plugin = deepgram.STT(api_key=providers.deepgram_api_key, model="nova-3")
-    tts_plugin = (
-        cartesia.TTS(api_key=providers.cartesia_api_key, voice=providers.cartesia_voice)
-        if providers.cartesia_voice
-        else cartesia.TTS(api_key=providers.cartesia_api_key)
-    )
+    # The voice's rate is the projection's, for a candidate reading captions
+    # alongside or needing slower speech. Bounded to what the voice can do;
+    # a rate the projection did not set is one, and one is unchanged.
+    rate = float(speech_rate)
+    tts_options: dict[str, Any] = {"api_key": providers.cartesia_api_key}
+    if providers.cartesia_voice:
+        tts_options["voice"] = providers.cartesia_voice
+    if rate != 1.0:
+        tts_options["speed"] = max(0.6, min(2.0, rate))
+    tts_plugin = cartesia.TTS(**tts_options)
 
     meter = SpeechMeter()
 

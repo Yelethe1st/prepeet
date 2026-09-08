@@ -59,6 +59,32 @@ type PacingPolicy struct {
 	// never mean the turn closes the instant somebody draws breath.
 	AccommodationFactor  float64 `json:"accommodation_factor"`
 	PersonaPatienceScale float64 `json:"persona_patience_scale"`
+
+	// TurnMode is what ends an answer. Empty or "automatic" means silence
+	// does, under the tolerance above; "explicit" means only the candidate
+	// does, by releasing push-to-talk or saying they are done, and silence
+	// never closes a turn however long it runs. The accommodation for
+	// somebody who pauses to think, or uses a speech device, is that a pause
+	// is not an answer ending, and that is a mode rather than a longer
+	// tolerance because no tolerance is long enough for every pause.
+	TurnMode TurnMode `json:"turn_mode,omitempty"`
+}
+
+// TurnMode is what ends a candidate's answer.
+type TurnMode string
+
+const (
+	// TurnModeAutomatic closes an answer on silence, push-to-talk or an
+	// explicit done, whichever comes first.
+	TurnModeAutomatic TurnMode = "automatic"
+	// TurnModeExplicit closes an answer only on push-to-talk or an explicit
+	// done. Silence is a pause.
+	TurnModeExplicit TurnMode = "explicit"
+)
+
+// closesOnSilence answers whether silence may end an answer under this policy.
+func (p PacingPolicy) closesOnSilence() bool {
+	return p.TurnMode != TurnModeExplicit
 }
 
 // EffectiveSilenceMS is how long this candidate's silence may run.
@@ -201,7 +227,7 @@ func (a *turnAssembler) consume(signal SpeechSignal) {
 		a.appendSegment(signal)
 
 	case SignalSilence:
-		if !a.open || a.suspended {
+		if !a.open || a.suspended || !a.policy.closesOnSilence() {
 			return
 		}
 		if signal.AtMS-a.lastSpeechMS >= a.tolerance {

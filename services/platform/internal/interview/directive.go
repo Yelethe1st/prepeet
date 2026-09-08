@@ -91,7 +91,7 @@ var ErrDirectiveInFlight = errors.New("interview: DIRECTIVE_IN_FLIGHT: this sess
 // that row back rather than authorizing the same question twice. The caller
 // reads the returned status to find out whether it is the one that has to
 // speak.
-func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal ActionProposal) (Directive, error) {
+func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal ActionProposal, actedOn string) (Directive, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Directive{}, fmt.Errorf("interview: beginning the directive write: %w", err)
@@ -106,8 +106,12 @@ func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal A
 		CandidateID: session.CandidateID, TenantID: session.TenantID,
 		ConnectionEpoch: int32(proposal.ConnectionEpoch),
 		BasedOnCursor:   int32(proposal.BasedOnCursor),
-		ActedOnDigest:   proposal.ExpectedStateDigest,
-		Action:          string(proposal.Action), StageID: proposal.StageID,
+		// What the interviewer had heard, as a transcript digest rather
+		// than the state hash it used to be. The state hash changed with
+		// every folded event including the interviewer's own, so it could
+		// never be compared with the seal's transcript digest; this can.
+		ActedOnDigest: actedOn,
+		Action:        string(proposal.Action), StageID: proposal.StageID,
 		TopicID: proposal.TopicID, Content: proposal.Content,
 		ReasonCode: proposal.ReasonCode,
 		Route:      proposal.Provenance.Route, Model: proposal.Provenance.Model,

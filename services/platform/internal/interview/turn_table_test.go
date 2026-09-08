@@ -200,7 +200,30 @@ func turnCases() []turnCase {
 			[]turnSignal{
 				turnFinal("s1", "and then we shipped it", 1_000, 2_000, 0.95),
 			}),
+
+		build("in explicit mode a long silence is a pause and not an ending", explicitPacing(),
+			[]turnSignal{
+				turnFinal("s1", "we migrated the payments service", 1_000, 3_000, 0.95),
+				turnMoment(interview.SignalSilence, 60_000),
+				turnFinal("s2", "and it took four months", 61_000, 62_000, 0.95),
+				turnMoment(interview.SignalSilence, 120_000),
+			}),
+
+		build("in explicit mode saying done still ends the answer", explicitPacing(),
+			[]turnSignal{
+				turnFinal("s1", "that is everything", 1_000, 2_000, 0.9),
+				turnMoment(interview.SignalSilence, 30_000),
+				turnMoment(interview.SignalDoneAnswering, 30_500),
+			}),
 	}
+}
+
+// explicitPacing is the accommodation for somebody for whom a pause is not an
+// answer ending: silence never closes a turn, only they do.
+func explicitPacing() interview.PacingPolicy {
+	policy := standardPacing()
+	policy.TurnMode = interview.TurnModeExplicit
+	return policy
 }
 
 func TestTurnAssemblyTableMatchesTheSharedFile(t *testing.T) {

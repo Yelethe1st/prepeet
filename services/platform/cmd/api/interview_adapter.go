@@ -1231,7 +1231,14 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 
 	// Persist before speak. Everything above this line is a computation that
 	// could be repeated; from here the interviewer owes the candidate words.
-	directive, err := a.sessions.AcceptDirective(ctx, session, outcome.Normalized)
+	// What the interviewer acted on, as the transcript stood when the
+	// proposal was computed. A correction landing afterwards changes the
+	// record and never this, which is criterion 18's whole requirement.
+	actedOn, err := interview.HeardDigest(events, proposal.ConnectionEpoch, proposal.BasedOnCursor)
+	if err != nil {
+		return api.ProposalOutcomeView{}, err
+	}
+	directive, err := a.sessions.AcceptDirective(ctx, session, outcome.Normalized, actedOn)
 	if errors.Is(err, interview.ErrDirectiveInFlight) {
 		// Another utterance is already owed or being spoken. Accepting a
 		// second would be two questions racing into one candidate's ears,
@@ -1402,8 +1409,9 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 		timing = interview.TimingPolicy{}
 	}
 
-	pacing, bargeIn := a.interactionPolicy(ctx, session)
+	pacing, bargeIn, speech := a.interactionPolicies(ctx, session)
 	context := interview.Project(interview.ProjectionInputs{
+		Speech:    speech,
 		Pending:   pending,
 		Grounding: a.groundingFor(ctx, session),
 		Runtime:   runtime, State: state, Mode: session.Mode,
@@ -1952,18 +1960,31 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 			})
 			haveSpeech = false
 
+		case "candidate.done_answering":
+			// The accessible explicit ending, from a control the candidate
+			// can reach. Deliberate, like a release, and the only ending
+			// there is for somebody whose turn mode does not close on
+			// silence.
+			signals = append(signals, interview.SpeechSignal{
+				Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS,
+			})
+			haveSpeech = false
+
 		case "turn.boundary":
-			// The agent said the candidate had finished, which is better
-			// information than any threshold over their audio.
+			// The agent's own assembled boundary, which says how the answer
+			// ended. It used to fold to "done answering" whatever the kind,
+			// which counted every silence timeout as an explicit ending and
+			// left the assembler with nothing to assemble. The kind maps to
+			// the signal the agent actually saw, so the server's fold and the
+			// agent's agree turn for turn.
 			var boundary struct {
-				Speaker string `json:"speaker"`
+				Speaker        string `json:"speaker"`
+				CompletionKind string `json:"completion_kind"`
 			}
 			if err := json.Unmarshal(event.Payload, &boundary); err != nil || boundary.Speaker != "candidate" {
 				continue
 			}
-			signals = append(signals, interview.SpeechSignal{
-				Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS,
-			})
+			signals = append(signals, boundarySignal(boundary.CompletionKind, lastSpeechMS, pacing))
 			haveSpeech = false
 
 		case "connection.lost":
@@ -2084,6 +2105,40 @@ func (a interviewAdapter) personaInterruption(
 func (a interviewAdapter) interactionPolicy(
 	ctx context.Context, session interview.Session,
 ) (interview.PacingPolicy, interview.BargeInPolicy) {
+	pacing, bargeIn, _ := a.interactionPolicies(ctx, session)
+	return pacing, bargeIn
+}
+
+// captionsRate is how much slower the interviewer speaks for somebody reading
+// captions alongside. Slow enough that the caption line and the voice arrive
+// together, fast enough that it is still a person talking.
+const captionsRate = 0.85
+
+// captionsFactor widens the silence tolerance for the same candidate: reading
+// a caption and then answering takes longer than hearing and answering.
+const captionsFactor = 1.5
+
+// interactionPolicies resolves everything an accommodation changes about how
+// the interview listens and speaks: pacing, interruption and voice.
+//
+// Read from the fulfilled accommodation on every projection rather than held
+// anywhere, which is what makes criterion 19 true by construction: a
+// reconnecting browser and a restarted agent both compute the same policy
+// from the same durable row, and there is no in-memory copy to lose.
+//
+// Four adjustments, each mapped to what it changes and nothing else. Extra
+// time widens the silence tolerance. Push-to-talk switches automatic
+// interruption off, because every audio threshold over that microphone is now
+// measuring something the candidate did not offer as speech. Captions slow
+// the voice and widen the tolerance, because the candidate is reading and
+// then answering. The alternative path puts the turn in explicit mode, so a
+// pause is a pause and only the candidate ends an answer - the accommodation
+// for somebody who thinks in silences or speaks through a device, and a mode
+// rather than a longer tolerance because no tolerance is long enough for
+// every pause.
+func (a interviewAdapter) interactionPolicies(
+	ctx context.Context, session interview.Session,
+) (interview.PacingPolicy, interview.BargeInPolicy, interview.SpeechPolicy) {
 	pacing := interview.PacingPolicy{
 		Version:              interview.PacingPolicyVersion,
 		SilenceToleranceMS:   2_000,
@@ -2112,19 +2167,33 @@ func (a interviewAdapter) interactionPolicy(
 		bargeIn.Mode = mode
 	}
 
+	speech := interview.DefaultSpeechPolicy()
 	if a.accommodations == nil || session.TenantID == "" {
 		// Practice has no accommodation record to read; its policy is the
 		// default until a candidate-facing path to one exists.
-		return pacing, bargeIn
+		return pacing, bargeIn, speech
 	}
 	applied, err := a.accommodations.AccommodationsForSession(ctx, session.TenantID, session.ID)
 	if err != nil {
-		return pacing, bargeIn
+		return pacing, bargeIn, speech
 	}
 	for _, adjustment := range applied {
 		switch adjustment.Adjustment {
 		case recruiting.AdjustmentExtraTime:
 			pacing.AccommodationFactor = extraTimeFactor
+		case recruiting.AdjustmentCaptions:
+			speech = interview.SpeechPolicy{
+				Version: interview.SpeechPolicyVersion, Rate: captionsRate, FromAccommodation: true,
+			}
+			if pacing.AccommodationFactor < captionsFactor {
+				pacing.AccommodationFactor = captionsFactor
+			}
+		case recruiting.AdjustmentAlternativePath:
+			pacing.TurnMode = interview.TurnModeExplicit
+			// Nothing over the open microphone may interrupt somebody whose
+			// answer is ended only by them; the deliberate press still does.
+			bargeIn.Mode = interview.BargeInDisabled
+			bargeIn.FromAccommodation = true
 		case recruiting.AdjustmentPushToTalk:
 			// Push-to-talk replaces the open microphone with a control the
 			// candidate holds, so every audio threshold over that microphone
@@ -2139,7 +2208,7 @@ func (a interviewAdapter) interactionPolicy(
 			bargeIn.FromAccommodation = true
 		}
 	}
-	return pacing, bargeIn
+	return pacing, bargeIn, speech
 }
 
 // questionsAsked lists the interviewer's own words from the event stream, so
@@ -2501,4 +2570,24 @@ func (a interviewAdapter) foldedState(
 		return nil, interview.RuntimeState{}, err
 	}
 	return events, state, nil
+}
+
+// boundarySignal is the speech signal an assembled boundary stands for.
+//
+// A silence timeout is placed one tolerance after the last speech, which is
+// where the agent's assembler saw it; an explicit ending is placed at the
+// last speech, which is when the candidate acted. A boundary that names no
+// kind is from an agent that predates the field, and is read as the explicit
+// ending it always was.
+func boundarySignal(kind string, lastSpeechMS int64, pacing interview.PacingPolicy) interview.SpeechSignal {
+	switch interview.CompletionKind(kind) {
+	case interview.CompletedBySilence, interview.CompletedByMaximumLength, interview.CompletedByEndOfStream:
+		return interview.SpeechSignal{
+			Kind: interview.SignalSilence, AtMS: lastSpeechMS + pacing.EffectiveSilenceMS(),
+		}
+	case interview.CompletedByPushToTalk:
+		return interview.SpeechSignal{Kind: interview.SignalPushToTalkReleased, AtMS: lastSpeechMS}
+	default:
+		return interview.SpeechSignal{Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS}
+	}
 }

@@ -47,6 +47,7 @@ export function InterviewSurface({
   paused,
   onEndConfirmed,
   onDoneSpeaking,
+  onDoneAnswering,
 }: {
   sessionId: string;
   session: InterviewSession;
@@ -63,6 +64,13 @@ export function InterviewSurface({
    * this removes.
    */
   onDoneSpeaking?: () => void;
+  /**
+   * Called when the candidate presses "Done answering": the accessible
+   * explicit ending, from a control they can reach rather than a threshold
+   * over their audio. Under an explicit turn mode it is the only way an
+   * answer ends, so it has to be keyboard and screen-reader operable.
+   */
+  onDoneAnswering?: () => void;
 }) {
   const isScreening = session.mode === "screening";
   const plannedMinutes = session.config.minutes;
@@ -255,6 +263,11 @@ export function InterviewSurface({
         setCaptionsOn((on) => !on);
         return;
       }
+      if ((event.key === "d" || event.key === "D") && !endOpen) {
+        onDoneAnswering?.();
+        announce("You said you are done answering.");
+        return;
+      }
       if (event.key === " " && pttOn && !endOpen) {
         event.preventDefault();
         startTalking();
@@ -272,7 +285,16 @@ export function InterviewSurface({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [pttOn, muted, endOpen, setMutedAnnounced, startTalking, stopTalking]);
+  }, [
+    pttOn,
+    muted,
+    endOpen,
+    setMutedAnnounced,
+    startTalking,
+    stopTalking,
+    onDoneAnswering,
+    announce,
+  ]);
 
   const latest = captions.lines.at(-1);
   const blockedWhileSpeaking = speaker === "user" && !transmitting;
@@ -507,6 +529,21 @@ export function InterviewSurface({
           </Button>
         </Control>
 
+        <Control label="Done">
+          <Button
+            type="button"
+            size="lg"
+            variant="secondary"
+            aria-label="Done answering. Tells the interviewer you have finished this answer."
+            onClick={() => {
+              onDoneAnswering?.();
+              announce("You said you are done answering.");
+            }}
+          >
+            Done answering
+          </Button>
+        </Control>
+
         <Control label="End">
           <Button
             type="button"
@@ -589,6 +626,10 @@ function HelpMenu({ isScreening }: { isScreening: boolean }) {
             <li className="flex justify-between gap-4">
               <span>Hold to talk (push-to-talk)</span>
               <kbd>Space</kbd>
+            </li>
+            <li className="flex justify-between gap-4">
+              <span>Done answering</span>
+              <kbd>D</kbd>
             </li>
             <li className="flex justify-between gap-4">
               <span>Leave the interview</span>

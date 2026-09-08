@@ -448,6 +448,21 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
           onDoneSpeaking={() =>
             timeline.current?.record("candidate.push_to_talk_released")
           }
+          // The explicit ending goes two ways. Into the timeline, so the
+          // record and the server's own assembly see it; and onto the room's
+          // data channel, because the agent assembles turns live and cannot
+          // wait for the timeline to tell it the candidate has finished.
+          onDoneAnswering={() => {
+            timeline.current?.record("candidate.done_answering");
+            void connection.current?.room.localParticipant
+              ?.publishData?.(
+                new TextEncoder().encode(
+                  JSON.stringify({ type: "done_answering" }),
+                ),
+                { reliable: true, topic: "controller" },
+              )
+              ?.catch(() => undefined);
+          }}
         />
       ) : (
         // The session read failed but the room is up: the interview works,

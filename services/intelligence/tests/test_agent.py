@@ -13,7 +13,7 @@ import asyncio
 import http.server
 import json
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import ClassVar
 
 from prepeet_ai.agent.clock import RoomClock
@@ -1277,3 +1277,109 @@ class TestARequiredDisclosureIsGivenByTheAgentInItsPinnedWords:
 
         refused = [p for p in timeline.proposals if p.get("reason_code") == "REQUIRED_DISCLOSURE"]
         assert refused and all(p["content"] == ObligatedController.PINNED for p in refused)
+
+
+class PausingSTT:
+    """A candidate who says one thing and then thinks, for longer than any tolerance.
+
+    The stream stays open the whole time. This is the candidate the explicit
+    ending exists for: under an explicit turn mode silence never closes the
+    answer, so without a control they can reach they would never be asked
+    another question.
+    """
+
+    def __init__(self, clock: FakeClock, on_pause: Callable[[], None]) -> None:
+        """Say one thing, then call back while pausing so a test can press done."""
+        self._clock = clock
+        self._on_pause = on_pause
+
+    async def segments(self) -> AsyncIterator[TranscriptSegment]:
+        """One recognition, then a long think."""
+        self._clock.advance(200)
+        start = self._clock.now_ms()
+        self._clock.advance(900)
+        yield TranscriptSegment(
+            speaker="candidate",
+            text="let me think about that",
+            start_ms=start,
+            end_ms=self._clock.now_ms(),
+            confidence=0.9,
+            words=(
+                TranscriptWord(
+                    text="let", start_ms=start, end_ms=self._clock.now_ms(), confidence=0.9
+                ),
+            ),
+        )
+        await asyncio.sleep(0.05)
+        self._on_pause()
+        await asyncio.sleep(0.3)
+
+
+class TestTheCandidateCanEndAnAnswerThemselves:
+    """Criterion 2: the explicit ending, from a control the candidate can reach.
+
+    It arrives over the room's data channel rather than from recognition, and
+    it has to be folded in order with the recognitions: a done that jumped the
+    queue would close the answer before the last thing they said had been
+    recognised, and that sentence would open the next turn instead of ending
+    this one.
+    """
+
+    def _run(self, turn_mode: str) -> tuple[CountingInterviewer, FakeTimeline]:
+        clock = FakeClock()
+        timeline = FakeTimeline(ACCEPTED)
+        interviewer = CountingInterviewer("Tell me about a project.", ["And then?"])
+        context = {
+            **LIVE_CONTEXT,
+            "pacing": {**LIVE_CONTEXT["pacing"], "turn_mode": turn_mode},  # type: ignore[dict-item]
+        }
+        holder: list[Conversation] = []
+
+        def press_done() -> None:
+            holder[0].done_answering()
+
+        conversation = Conversation(
+            interviewer=interviewer,
+            stt=PausingSTT(clock, press_done),
+            tts=FakeTTS(clock),
+            timeline=timeline,
+            clock=clock,
+            context=context,
+        )
+        holder.append(conversation)
+        asyncio.run(conversation.run())
+        return interviewer, timeline
+
+    def test_pressing_done_closes_the_answer_and_asks_the_next_question(self) -> None:
+        """Under explicit mode nothing else would have."""
+        interviewer, timeline = self._run("explicit")
+
+        assert interviewer.answers == ["let me think about that"]
+        boundaries = boundaries_of(timeline, "candidate")
+        assert boundaries and boundaries[0]["completion_kind"] == "explicit_done"
+
+    def test_without_the_press_an_explicit_mode_answer_stays_open(self) -> None:
+        """The property that makes the control necessary rather than nice."""
+        clock = FakeClock()
+        timeline = FakeTimeline(ACCEPTED)
+        interviewer = CountingInterviewer("Tell me about a project.", ["And then?"])
+        context = {
+            **LIVE_CONTEXT,
+            "pacing": {**LIVE_CONTEXT["pacing"], "turn_mode": "explicit"},  # type: ignore[dict-item]
+        }
+        conversation = Conversation(
+            interviewer=interviewer,
+            stt=PausingSTT(clock, lambda: None),
+            tts=FakeTTS(clock),
+            timeline=timeline,
+            clock=clock,
+            context=context,
+        )
+        asyncio.run(conversation.run())
+
+        # The stream ended with the answer still open, so it closed as end of
+        # stream and nobody was asked anything: correct, because they never
+        # said they had finished.
+        assert interviewer.answers == []
+        boundaries = boundaries_of(timeline, "candidate")
+        assert boundaries and boundaries[0]["completion_kind"] == "end_of_stream"

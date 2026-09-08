@@ -1,6 +1,6 @@
 # Structured interview controller: criterion matrix
 
-Verified 2026-09-06 against code, migrations, tests, published artifacts,
+Verified 2026-09-08 against code, migrations, tests, published artifacts,
 configuration and the live execution path. The criteria are
 [structured-interview-controller.md](../architecture/structured-interview-controller.md)'s
 own twenty-one, in document order.
@@ -11,78 +11,106 @@ Collapsing these is how "implemented" gets reported as "working".
 
 | Count | Meaning | Today |
 |---|---|---|
-| **Implemented in code** | The behaviour exists and tests exercise it | **18 of 21** |
-| **Integrated and reachable** | A production caller or a person can reach it | **17 of 21** |
+| **Implemented in code** | The behaviour exists, on the path a session takes, and tests exercise it | **19 of 21** |
+| **Integrated and reachable** | A production caller or a person can reach it | **18 of 21** |
 | **Configured for runtime** | Real configuration would exercise it | **0 of 21** |
 | **Demonstrated by a completed interview** | Observed in a session that ran | **0 of 21** |
 
-The last two columns have one cause and it is stated once rather than
-twenty-one times. `make controller-readiness` reports **4 of 4 prerequisites
-unmet**:
+The last two columns have one cause, stated once. `make controller-readiness`
+checks five prerequisites, and by the state of the registry and the
+environment none is met:
 
-```
+```text
 NOT  A published plan at the current schema
 NOT  An explicitly selected model route
 NOT  A capability profile for that route
+NOT  A verified qualification record for that route
 NOT  The rollout admits practice
 ```
 
-Every published plan is schema 1.0, `ParsePlan` requires 2.0, so `boundPlan`
-fails, `ControllerContext` errors, the agent swallows it, and every session runs
-the uncontrolled loop. The controller is complete enough to run and nothing runs
-it.
+That list is the runbook's own, held by its unit tests. In the shell this
+matrix was written from, the command itself could not reach a database
+(`password authentication failed for user "prepeet_app"`), so the run above
+is not an observed one; the environment and registry facts it would report
+are verified separately below.
+
+Every published plan is schema 1.0, `ParsePlan` requires 2.0, the rollout
+stage defaults to `current-only`, and so every session runs the uncontrolled
+loop. The controller is complete enough to run and nothing runs it. That is a
+different statement from the last matrix, which said the same words about a
+controller that could not hold a conversation past its opening question.
 
 ## Matrix
 
+"Code" means the criterion's requirement is met on the live path, not that
+some code exists. "Reachable" means a production caller reaches it.
+
 | # | Criterion | Code | Tests | Reachable | Runtime | Demonstrated | Evidence | Blocker and owner |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Turns assembled by a versioned end-of-turn policy | yes | yes | yes | no | no | `turn.go`; `turn_test.go` | plan approval, QUA-04 approver |
-| 2 | Push-to-talk, silence, explicit-done, accommodation pacing | yes | yes | yes | no | no | `interactionPolicy`; `controller_context_integration_test.go` | plan approval |
-| 3 | Pinned plan defines stages, coverage, limits, reserve, fallbacks | yes | yes | **no** | no | no | `plan.go`; five v2 plans in `artifacts-proposed/`, digests pinned | **plan approval**, named non-author approver |
-| 4 | Runtime state reconstructable from snapshot plus events | yes | yes | yes | no | no | `runtime.go`, migration 0065 | plan approval |
-| 5 | Agent restart loses no position, duplicates no heard question | yes | yes | yes | no | no | `directive.go`, migration 0066 | plan approval |
-| 6 | Typed proposal bound to epoch, cursor, digest | yes | yes | yes | no | no | `proposal.go`; `conversation.py` `_authorize` | plan approval |
-| 7 | Nothing spoken before Go validates and durably accepts | yes | yes | yes | no | no | `_controlled`/`_offer`; `directive_integration_test.go` | plan approval |
-| 8 | Refusals by stable reason code | yes | yes | yes | no | no | `proposal.go`, 24 codes | plan approval |
-| 9 | Authoritative stage, coverage, obligation, time context | yes | yes | yes | no | no | `context.go`; `GetControllerContext` | plan approval |
-| 10 | Required opportunities scheduled fairly, unreached keep a reason | yes | yes | yes | no | no | `coverage.go` | plan approval |
-| 11 | Coverage never a hidden score; every item carries its reason | yes | yes | yes | no | no | `CoverageBrief`; `ReviewScreen.tsx` | plan approval |
-| 12 | Time, pause, reserve, overrun, deadline enforced outside the model | yes | yes | yes | no | no | `deadline.go` | plan approval |
-| 13 | Barge-in stops/ducks TTS, records only what was heard | yes | yes | partial | no | no | `bargein.go`, `barge_in.py`, shared decision table | LiveKit glue unexercised; provider selection |
-| 14 | All endings converge on one idempotent seal | yes | yes | yes | no | no | `complete.go`; `seal_convergence_integration_test.go` | plan approval |
-| 15 | Provider failure follows a pinned, plan-aware, measured fallback | yes | yes | yes | no | no | `model.py` `_fallback` | plan approval |
+| 1 | Turns assembled by a versioned end-of-turn policy | yes | yes | yes | no | no | `turns.py`, `turn.go`, shared `turn-assembly.json` | plan approval |
+| 2 | Push-to-talk, silence, explicit-done, accommodation pacing | yes | yes | yes | no | no | `InterviewSurface.tsx` done control, `candidate.done_answering`, turn modes | plan approval |
+| 3 | Pinned plan defines stages, coverage, limits, reserve, fallbacks, obligations | yes | yes | **no** | no | no | `plan.go`; five v2 plans in `artifacts-proposed/`, digests pinned below | **plan approval**, named non-author approver |
+| 4 | Runtime state reconstructable from snapshot plus events | yes | yes | yes | no | no | `foldedState`, `Resume`; tampered-snapshot test | plan approval |
+| 5 | Agent restart loses no position, duplicates no heard question | yes | yes | yes | no | no | `pending_directive`, `_resume_owed_speech`, abandoned-speech release | plan approval |
+| 6 | Typed proposal bound to epoch, cursor, digest | yes | yes | yes | no | no | `proposal.go`; `_authorize` re-reads before every proposal | plan approval |
+| 7 | Nothing spoken before Go validates and durably accepts | yes | yes | yes | no | no | `_offer`; `directive_integration_test.go` | plan approval |
+| 8 | Refusals by stable reason code | yes | yes | yes | no | no | `proposal.go`, 29 codes | plan approval |
+| 9 | Authoritative stage, coverage, obligation, time context | yes | yes | yes | no | no | `context.go`: schedule, obligations owed, must-wrap-up, allowed actions | plan approval |
+| 10 | Required opportunities scheduled fairly, unreached keep a reason | yes | yes | yes | no | no | `scheduler.go`, eight named rules | plan approval |
+| 11 | Coverage never a hidden score; every item carries its reason | yes | yes | yes | no | no | `ReviewScreen.tsx`, `ResultsScreen.tsx`, `coverageLedger` | none for the surfaces |
+| 12 | Time, pause, reserve, overrun, deadline enforced outside the model | yes | yes | yes | no | no | `deadline.go`, `DeadlineWorkflow` registered in the worker | plan approval |
+| 13 | Barge-in stops/ducks TTS, records only what was heard | yes | yes | yes | no | no | `barge_in.py` attenuates; persona `interruption` field | provider selection for the audio path |
+| 14 | All endings converge on one idempotent seal | yes | yes | yes | no | no | `complete.go`; deadline and retake origins produced | plan approval |
+| 15 | Provider failure follows a pinned, plan-aware, measured fallback | yes | yes | yes | no | no | `_second_route`, route on every turn | provider selection |
 | 16 | Practice and screening explicit and isolated through every hop | yes | yes | yes | yes | n/a | `scope()`; `internal/isolation` | none |
-| 17 | Screening disclosures and equivalent opportunities | yes | yes | **yes** | no | no | `equivalence.go`, `GET /campaigns/{id}/equivalence`, `EquivalenceScreen.tsx` | plan approval for the interviews it measures |
-| 18 | Corrections preserve acted-on and final-evaluation versions | yes | yes | yes | no | no | `redo.go`, `ActedOnDigest` | plan approval |
-| 19 | Accessibility survives reconnect and agent restart | yes | yes | yes | no | no | `TestExtendedThinkingTimeSurvivesARestart` | plan approval |
-| 20 | Latency, cost, coverage, fairness monitored with rollback | partial | yes | partial | no | no | `metrics.go`, migrations 0068/0070/0072/0073; `rollout.go` | **fairness governance**, product with legal; dashboards not built |
-| 21 | All provider routes pass the same contract tests | partial | yes | **no** | no | no | `capability.go`, typed `CapabilityMismatch`, `CheckRevision` | **provider selection**, DEC-10 terms owner |
+| 17 | Screening disclosures and equivalent opportunities | yes | yes | yes | no | no | obligations enforced; `equivalence.go`; `EquivalenceScreen.tsx` | plan approval |
+| 18 | Corrections preserve acted-on and final-evaluation versions | yes | yes | yes | no | no | `HeardDigest`, `acted_on_digest` | plan approval |
+| 19 | Accessibility survives reconnect and agent restart | yes | yes | yes | no | no | captions and alternative path as interaction policy, read on every projection | plan approval |
+| 20 | Latency, cost, coverage, fairness monitored with rollback | partial | yes | yes | no | no | `metrics.go`, migrations 0074/0075, `opsctl controller metrics` | **fairness governance**, product with legal |
+| 21 | All provider routes pass the same contract tests | partial | yes | **no** | no | no | `qualify.py`, shared `qualification-checks.json`, readiness prerequisite | **provider selection**, then a run of the suite |
 
-## Delivered since the last matrix
+Rows 20 and 21 are partial for one reason each, and neither is code: no
+demographic fairness measure is defined, and no route has been selected to
+qualify.
 
-- **Campaign-equivalence UI.** `EquivalenceScreen.tsx` and
-  `/campaigns/[id]/equivalence`. Three-valued status with no derived boolean,
-  every finding's cause in plain language, unreadable sessions shown rather
-  than dropped, twelve tests including an axe pass. Criterion 17 moves from
-  reachable-by-nobody to reachable.
-- **Capability profiles.** Typed `CapabilityMismatch` with six named reasons,
-  provider separated from route id, `CheckRevision` for silent revision drift,
-  usage reporting made a core feature, local capacity required of local routes
-  and refused for cloud ones.
-- **Rollout controls.** Five stages, default `current-only`, `MaySpeak()` as
-  the single gate every speech path asks, screening behind five individually
-  named conditions of which fairness measurement is one.
-- **Readiness runbook.** `make controller-readiness` /
-  `opsctl controller`, which reports what is missing and cannot make it not
-  missing.
-- **Pinned approval bytes.** The five digests below are asserted by a test.
+## Delivered in this pass
+
+Fourteen commits from `78fd263`. In the order they were found to matter:
+
+- The agent could not hold a conversation past its opening question: it
+  froze the projection at room-join and every later proposal was refused
+  stale. Fixed, with the fake that can tell a frozen agent from a live one.
+- The rollout stage decided nothing; now the projection is withheld under it
+  and a proposal refuses under it, so rolling back takes effect.
+- The agent assembles turns; the server maps each boundary to the signal the
+  agent saw; an explicit "Done answering" control exists end to end.
+- Ducking lowers the voice, and a persona can ask for it. Captions slow the
+  voice and widen the silence. The alternative path makes a pause a pause.
+- Required disclosures are controller obligations: the plan must give them
+  words, the fold remembers them, the validator refuses to move on or end
+  without them, and the agent delivers them without a model.
+- The scheduler states its eight rules; follow-ups and declines are ledger
+  facts the validator and the scheduler both read.
+- A restarted worker resumes from the snapshot and speaks the directive still
+  owed; speech a dead worker left in flight is released.
+- The hard deadline is a durable timer. Deadline and retake endings have
+  producers. A seal race no longer hands the loser the winner's receipt.
+- The acted-on digest is the transcript as heard at the cursor, comparable
+  with the seal's.
+- The fallback ladder has its second rung, gated on a qualification record.
+- The qualification suite exists in both languages' terms; a compliant route's
+  record verifies in Go.
+- Eight of nine measures are stored, checked against the objectives on every
+  seal, and read by `opsctl controller metrics` with a rollback lever.
+- Coverage is never shown as a fraction, in either surface.
 
 ## The exact bytes awaiting approval
 
-An approval covers bytes, not filenames. A file edited after somebody approved
-it is a different artifact wearing an approval it never received, so these are
-pinned and a test fails if any moves. The correct response to that failure is a
-fresh approval, never an updated constant.
+An approval covers bytes, not filenames. These moved in this pass: every
+proposed plan now carries the words for the disclosures it names, because a
+plan that owes a disclosure it cannot speak owes an interview that cannot
+end. A test fails if any digest moves again. The correct response to that
+failure is a fresh approval, never an updated constant.
 
 | Artifact | Version | Digest |
 |---|---|---|
@@ -97,69 +125,64 @@ fresh approval, never an updated constant.
 ### Plan publication
 
 A named approver who is not the author, plus an evaluation report covering
-exactly the bytes above, no more than thirty days old. Then the five files move
-from `artifacts-proposed/plan/` to `artifacts/plan/` and `contentctl` runs.
+exactly the bytes above, no more than thirty days old. The committed
+evaluation report was regenerated over these bytes by the harness, which is
+automation; the approval is not. Then the five files move from
+`artifacts-proposed/plan/` to `artifacts/plan/` and `contentctl` runs.
 
 ### Provider selection
 
 `PREPEET_LLM_PROVIDER` and `PREPEET_LLM_MODEL` are unset. An `OPENAI_API_KEY`
 exists in the local environment and a provider selection does not, and the
 difference is the point: choosing a route commits cost and data processing
-under terms ADR-0019 requires and DEC-10 leaves open. The information needed is
-
-- the provider (`anthropic`, `openai`, `openai-compatible`, `huggingface`, or a
-  local endpoint);
-- the exact model revision to qualify against;
-- confirmation that zero-retention, no-training, UK/EU terms are signed;
-- the approved modes, which should be practice only to begin with.
-
-No provider call has been made and no cost has been incurred.
+under terms ADR-0019 requires and DEC-10 leaves open. No provider call has
+been made and no cost has been incurred. Once selected, the route is
+qualified with `python -m prepeet_ai.evals.qualify`, which costs provider
+calls, and the record's path goes in `PREPEET_LLM_QUALIFICATION`.
 
 ### Fairness governance
 
-Unresolved. Reported as `blocked_by_governance`, never as passed. See
-[fairness-measurement.md](../architecture/fairness-measurement.md). Screening
-rollout stays behind it, enforced by `ScreeningGates.FairnessMeasurementApproved`
-rather than by convention.
+Unresolved. Reported as `blocked_by_governance` on every read, never as
+passed. See [fairness-measurement.md](../architecture/fairness-measurement.md).
+Screening rollout stays behind `ScreeningGates.FairnessMeasurementApproved`.
 
 ## Not delivered
 
-- The qualification suite (item 3). The capability contract it would run
-  against exists; the harness does not.
-- Operational dashboards and the non-demographic quality monitoring (item 5).
-  The metrics they would read exist in `loop_metrics`; nothing renders them.
-- Capability enforcement at the dispatch point, which is in the Python agent.
-- The rollout policy's deployment configuration and its call sites: `rollout.go`
-  decides correctly and nothing consults it yet.
+- A browser flow to draft, pin and open a campaign. The API exists; the web
+  application has no screen for it, so the marker that says which plans run
+  the controller is read by nobody yet.
+- Any demographic fairness measure. None is defined and none is inferred.
+- A real route through the qualification suite.
 
 ## Commands and results
 
-```
-git show --stat 01d5621                            both loader fixes present
+```text
 go build ./...                                     clean
 go test ./...                                      pass
-uv run pytest -q                                   432 passed
-pnpm vitest run                                    754 passed, 111 files
-pnpm typecheck                                     clean
-pnpm lint                                          0 errors, 1 pre-existing warning
-make lint-contracts                                no errors
-make lint-go                                       clean
-make check-docs                                    721 links resolve
-make check-api                                     no baseline yet
-make controller-readiness                          4 of 4 unmet, exit 1
+go test -tags integration ./...                    pass
+uv run pytest -q                                   541 passed
+pnpm vitest run                                    816 passed, 115 files
+make lint-go / lint-py / lint-web / lint-contracts clean
+make check-docs                                    every link resolves
+make controller-readiness                          could not connect from this shell; see above
 ```
 
-Mutation checks this round, each failing a named test: rendering indeterminate
-as a pass, collapsing the finding causes, filtering out unreadable sessions,
-dropping the reason code, accepting revision drift, dropping usage reporting
-from the core features, letting a cloud route claim hardware, collapsing two
-mismatch reasons, letting shadow speak, letting practice reach screening,
-skipping the screening gates, falling through an unknown rollout stage to
-driving, and ignoring tenant scope.
-
-### Flaky, not failing
-
-`internal/candidate`'s `TestTheWholeUploadPathStoresAVersionedRecordedCV` times
-out under the full integration suite's container load and passes in 56s in
-isolation. Untouched by this work and tracked separately from deterministic
-failures, of which there are none.
+Mutation checks in this pass, each failing a named test: dropping the
+projection refresh, letting a failed refresh overwrite the projection,
+dropping the stale retry, dropping the projection gate, dropping the proposal
+gate, asking the model on every recognition, a fresh id on a citation,
+dropping the completion kind, holding recognitions back, ignoring the
+persona's interruption mode, honouring a persona that asked for disabled,
+ducking without attenuating, restoring the coverage fraction, dropping the
+per-item reason, believing a tampered snapshot, never releasing abandoned
+speech, never serving the owed directive, dropping the agent's rehydration,
+sealing every ending as the interviewer's, dropping the receipt's cursor
+comparison, dropping the reserve filter, never blocking an ending on an owed
+disclosure, accepting a paraphrase, never blocking a stage exit, never
+recording the disclosure fact, the scheduler ignoring declines, the Go
+assembler ignoring the turn mode, the Python assembler ignoring it, every
+boundary folding to an explicit done, the heard digest ignoring the cursor,
+captions changing nothing, trying the fallback route with no budget, the
+verifier accepting nine of ten, the suite never noticing an injection, never
+counting a skipped disclosure, the reader ignoring a breach, never writing
+the outcomes.

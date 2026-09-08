@@ -91,129 +91,83 @@ but it must not display or publish a candidate score during the interview.
 
 ## Current implementation
 
-### What works today
+### What runs today
 
-The current Python `Conversation` composes five ports:
+The controller in this document is implemented and tested, end to end, on
+the code path a session actually takes. Whether a given session runs under it
+is decided by the rollout stage (`PREPEET_CONTROLLER_STAGE`, default
+`current-only`), and by whether the session's pinned plan parses at the
+current schema. Neither condition holds in any deployment yet, so every
+interview today still runs the alternating loop; the controller is complete
+enough to run and nothing runs it. The state of each criterion, kept as four
+separate counts, is in
+[the criterion matrix](../delivery/structured-controller-criterion-matrix.md).
 
-```text
-Interviewer
-SpeechToText
-TextToSpeech
-Timeline
-RoomClock
-```
+Under the controller, the Python `Conversation` still composes the same
+ports, and the loop is now:
 
-The LiveKit worker:
+1. The worker fetches the projection before it builds providers, and refuses
+   to run half-controlled: a client that can propose but cannot re-read the
+   projection runs uncontrolled rather than being refused into silence.
+2. Recognitions are assembled into candidate turns in the agent, by the same
+   pacing policy Go folds by, proven identical against
+   [`turn-assembly.json`](../../packages/contracts/interaction/turn-assembly.json).
+   The model is asked once per answer, never per fragment. Silence, push-to-talk
+   release and an explicit "Done answering" control all end an answer; under an
+   explicit turn mode only the candidate does.
+3. Every model output is a typed proposal bound to the session, bundle, epoch,
+   cursor and state digest. The projection is re-read before every proposal, a
+   stale refusal is recomputed once, and nothing is spoken until Go has
+   validated the proposal against the state as it stands and durably accepted a
+   directive.
+4. Go enforces the plan: stages and budgets, coverage as a ledger the model can
+   only claim into with the candidate's own words, follow-up limits per item,
+   required disclosures in their pinned words before a stage may be left or the
+   interview ended, and the clock: close reserve, overrun, and a hard deadline
+   enforced by a durable timer rather than by refusing until the model
+   volunteers to stop.
+5. A restarted worker reads the snapshot and the directive still owed, speaks
+   that directive through the same claim every utterance makes, and asks the
+   model for nothing until the interview is at a state with no pending action.
+6. Every ending converges on one idempotent seal that names its origin, and the
+   seal measures the session against the plan and the accepted directives,
+   checks the objectives, and stores the verdict beside the numbers.
 
-1. joins the room and subscribes to audio;
-2. derives the session from the room name and candidate from participant
-   identity;
-3. constructs the platform timeline client;
-4. uses Deepgram `nova-3` for candidate STT and Cartesia for interviewer TTS;
-5. starts with a scripted interviewer;
-6. replaces it with `ModelInterviewer` when model configuration and the brief
-   are available;
-7. runs the alternating conversation loop.
+### Where the loop sits in the code
 
-For every spoken interviewer turn, the agent posts a final transcript segment
-and an interviewer turn boundary containing decision latency and model version.
-For every final candidate STT segment, it posts the candidate segment and a
-candidate turn boundary. Go assigns service-event sequence numbers and stores
-the durable timeline.
+| Concern | Boundary |
+| --- | --- |
+| Turn assembly, proposals, directives, disclosures, endings | [`conversation.py`](../../services/intelligence/src/prepeet_ai/agent/conversation.py), [`turns.py`](../../services/intelligence/src/prepeet_ai/agent/turns.py) |
+| Model prompt, structured replies, the fallback ladder | [`model.py`](../../services/intelligence/src/prepeet_ai/agent/model.py) |
+| Room wiring: barge-in, ducking, speech rate, the data channel | [`worker.py`](../../services/intelligence/src/prepeet_ai/agent/worker.py), [`barge_in.py`](../../services/intelligence/src/prepeet_ai/agent/barge_in.py) |
+| Route qualification | [`qualify.py`](../../services/intelligence/src/prepeet_ai/evals/qualify.py) |
+| Fold, snapshot, projection, validation, scheduler, obligations | [`runtime.go`](../../services/platform/internal/interview/runtime.go), [`context.go`](../../services/platform/internal/interview/context.go), [`proposal.go`](../../services/platform/internal/interview/proposal.go), [`scheduler.go`](../../services/platform/internal/interview/scheduler.go) |
+| Clock and the deadline timer | [`deadline.go`](../../services/platform/internal/interview/deadline.go), [`hard_deadline.go`](../../services/platform/internal/interview/hard_deadline.go) |
+| Rollout stage and its gates | [`rollout.go`](../../services/platform/internal/interview/rollout.go) |
+| Seal, measures, objectives, the reader | [`complete.go`](../../services/platform/internal/interview/complete.go), [`metrics.go`](../../services/platform/internal/interview/metrics.go), [`metrics_reader.go`](../../services/platform/internal/interview/metrics_reader.go) |
+| The live entry points | [`interview_adapter.go`](../../services/platform/cmd/api/interview_adapter.go) |
+| The candidate's controls | [`InterviewSurface.tsx`](../../apps/web/src/features/live/InterviewSurface.tsx) |
 
-The model prompt carries persona, role, competencies, duration, plan-stage
-names, and behavioral rules. In-memory chat history contains prior questions
-and candidate segments. Code limits questions to `max(3, 2 * stage_count)`,
-limits a retake to one question, and applies a per-call timeout. A failed call
-uses a generic fallback question and records `/fallback` in model provenance;
-too many consecutive failures stop question generation.
+### What is still open, and whose it is
 
-The browser owns ordinary completion: it records `session.leave`, disconnects,
-reads the accepted cursor, calls the completion endpoint, and navigates to the
-receipt. Go assembles and seals the transcript, finalizes media, writes the
-evaluation input, and advances the lifecycle.
+| Item | State | Owner |
+| --- | --- | --- |
+| Plan publication | Five schema-2.0 plans under `artifacts-proposed`, now carrying the words for every disclosure they name. Digests pinned; awaiting a named approver who is not the author (QUA-04). | Content approver |
+| Provider selection | No route selected, no provider call made, no cost incurred. | DEC-10 terms owner |
+| Route qualification | The suite exists and passes against scripted routes; no real route has run it, because that needs the selection above and costs provider calls. | Whoever runs it against the selected route |
+| Fairness measurement | Blocked by governance. Reported as `blocked_by_governance` on every read and never as passed; screening rollout stays behind the gate that requires it. | Product with legal |
+| A browser flow to draft, pin and open a campaign | The API exists and the web application has no screen for it, so the plan marker that says which plans run the controller is read by nobody yet. | Product |
 
-The realtime protocol already supports connection epochs, stale-epoch refusal,
-durable sequence numbers, gap acknowledgment, resume, and grace-expiry
-finalization.
+### Two former live defects
 
-### Current implementation map
-
-This proposal starts at the following code boundaries. These links describe
-the baseline, not a requirement to preserve today's class or package shapes.
-
-| Concern                                                    | Current boundary                                                                                | First target change                                                                           |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Alternating voice loop                                     | [`conversation.py`](../../services/intelligence/src/prepeet_ai/agent/conversation.py)           | Consume assembled candidate turns and execute only accepted directives                        |
-| Model prompt, history, timeout, fallback, and question cap | [`model.py`](../../services/intelligence/src/prepeet_ai/agent/model.py)                         | Replace plain text/`[END]` with versioned structured proposals                                |
-| LiveKit job and provider wiring                            | [`worker.py`](../../services/intelligence/src/prepeet_ai/agent/worker.py)                       | Propagate mode and pinned brief; support cancellation, recovery, and directive acknowledgment |
-| Timeline client                                            | [`timeline.py`](../../services/intelligence/src/prepeet_ai/agent/timeline.py)                   | Carry turn-assembly, directive, speech, interruption, and reconstruction events               |
-| Browser live-session ownership                             | [`LiveScreen.tsx`](../../apps/web/src/features/live/LiveScreen.tsx)                             | Display authoritative controller state and request, rather than own, completion               |
-| Browser timeline sequencing                                | [`timeline.ts`](../../apps/web/src/lib/rtc/timeline.ts)                                         | Preserve cursor/epoch behavior while consuming controller phase updates                       |
-| Authoritative completion and sealing                       | [`complete.go`](../../services/platform/internal/interview/complete.go)                         | Accept idempotent completion intents from browser, timer, agent, and recovery paths           |
-| Provisional reducer/action RPCs                            | [`intelligence.proto`](../../packages/contracts/rpc/prepeet/intelligence/v1/intelligence.proto) | Evolve them additively into the snapshot and action-proposal contracts below                  |
-
-Before implementation, confirm these boundaries against the then-current code
-and record any ownership change in the relevant ADR. The architecture depends
-on responsibility boundaries and durable facts, not on filenames.
-
-### Current gaps
-
-| Area                  | Current behavior                                                                       | Consequence                                                                                                                 |
-| --------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Candidate turns       | Every STT final segment is treated as a completed answer                               | Long answers may be split and answered prematurely                                                                          |
-| Barge-in              | TTS completes before the loop processes another turn                                   | Candidate interruption does not stop interviewer speech                                                                     |
-| Plan                  | Stage names are prompt text                                                            | No authoritative stage or topic cursor                                                                                      |
-| Coverage              | Competencies are prompt text                                                           | No verified opportunity or exploration ledger                                                                               |
-| Time                  | Minutes are prompt text; question count is the hard limit                              | The loop can finish early or overrun active time                                                                            |
-| State                 | Model history and counters live in Python memory                                       | Worker restart loses cognitive position                                                                                     |
-| Actions               | Model returns plain text or `[END]`                                                    | No typed action, topic, reason, or expected state                                                                           |
-| Approval              | Python speaks its own output                                                           | Go cannot reject stale or policy-invalid questions before speech                                                            |
-| End                   | `None` returns from Python                                                             | Model end does not seal or move browser/session lifecycle                                                                   |
-| Closing               | Question cap can stop after a candidate answer                                         | No guaranteed closing or candidate-question window                                                                          |
-| Repetition            | Model infers history informally                                                        | No deterministic duplicate-question guard                                                                                   |
-| Mode and tenant       | Worker timeline target defaults to practice; the ingest adapter passes an empty tenant | The agent writes a tenant's screening events under the candidate's own authority, and fixing the mode alone makes them fail |
-| Pinning               | Plan is read by digest; role/persona are resolved from current catalogue               | Two candidates on one campaign can be briefed differently while their bundles claim identical configuration                 |
-| Transcript correction | Corrections exist in the timeline but not model-state reconciliation                   | Later corrections can disagree with what the model acted on                                                                 |
-| Observability         | Latency/model version are recorded per spoken turn                                     | No proposal refusal, plan coverage, or turn-assembly metrics                                                                |
-
-### Two of these are live defects, not target work
-
-Most of the table describes a loop that is simpler than the target. Two rows
-describe behaviour that is wrong today, on the screening path, and both should
-be fixed before the roadmap rather than inside it.
-
-**Mode and tenant are one change, and the obvious half of it fails.**
-`TimelineTarget.mode` defaults to `practice` and the agent never passes it, so
-every event the agent writes claims practice. The internal ingest adapter
-separately passes an empty tenant. Because the event scope routes practice to
-the candidate's own database scope and anything else to the tenant's, the two
-defects currently cancel: screening events land through the candidate-owner
-policy and are stored with the session's own `tenant_id`, so the data is
-correct and the authority used to write it is not. Measured against a real
-screening session:
-
-```text
-as the agent sends it today (mode=practice, tenant=""):  accepted
-with the mode fixed but the tenant still empty:          refused - a tenant is required
-with mode and tenant both correct:                       accepted
-```
-
-Correcting mode propagation on its own therefore takes a path that works and
-breaks it. The tenant must be resolved in the same change. This survived
-because every test of the agent ingest path passes `practice` and an empty
-tenant, so the tests agree with the code without exercising the case that
-matters.
-
-**Brief drift is a fairness problem, not an inconvenience.** The plan reaches
-the agent by pinned digest, but persona and role are looked up in the current
-catalogue at brief time. Editing a role's competencies while a campaign is open
-changes what later candidates are briefed on, while every session's bundle
-continues to assert a fixed configuration. On one screening campaign that is
-candidates interviewed to different briefs under an identical pinned record,
-which is exactly the reproducibility claim the bundle exists to make. Pinning
-persona and role the way the plan is already pinned is a correctness fix owed
-now.
+Both defects the earlier version of this section called out are fixed and
+tested. The agent no longer carries a mode: the timeline target is the room
+and the participant, and the server resolves the session's mode and tenant.
+And the brief pins persona and role by catalogue digest the way it pins the
+plan, refusing an unpinned bundle rather than reading the current catalogue.
+They are recorded here because the tests that let them survive, which passed
+`practice` and an empty tenant everywhere, are the shape of test this document
+now warns against.
 
 ## Design principles
 
@@ -2348,48 +2302,57 @@ old version are terminal.
 
 ## Acceptance criteria
 
-The structured controller is complete only when:
+Ticked means implemented in code and exercised by tests on the path a
+session takes. It does not mean demonstrated by a completed interview; that
+count, and the two between, are kept apart in
+[the criterion matrix](../delivery/structured-controller-criterion-matrix.md).
 
-- [ ] Multiple STT final segments are assembled into stable candidate turns by
+- [x] Multiple STT final segments are assembled into stable candidate turns by
       a versioned end-of-turn policy.
-- [ ] Push-to-talk, automatic silence, explicit-done, and accommodation pacing
+- [x] Push-to-talk, automatic silence, explicit-done, and accommodation pacing
       have tested deterministic behavior.
-- [ ] The pinned plan defines validated stages, topics, coverage obligations,
+- [x] The pinned plan defines validated stages, topics, coverage obligations,
       question/follow-up limits, closing reserve, and fallback templates.
-- [ ] Runtime state is reconstructable from a verified snapshot plus accepted
+- [x] Runtime state is reconstructable from a verified snapshot plus accepted
       events.
-- [ ] An agent restart at every live phase neither loses position nor duplicates
+- [x] An agent restart at every live phase neither loses position nor duplicates
       an accepted heard question.
-- [ ] Every model output is a typed proposal bound to session, bundle, epoch,
+- [x] Every model output is a typed proposal bound to session, bundle, epoch,
       cursor, and expected state digest.
-- [ ] No proposal is spoken before Go validates and durably accepts it.
-- [ ] Stale, prohibited, repeated, compound, out-of-plan, over-budget, and
+- [x] No proposal is spoken before Go validates and durably accepts it.
+- [x] Stale, prohibited, repeated, compound, out-of-plan, over-budget, and
       lifecycle-invalid proposals are refused by stable reason code.
-- [ ] The model receives authoritative stage, coverage, obligation, and time
+- [x] The model receives authoritative stage, coverage, obligation, and time
       context and can reason semantically within it.
-- [ ] Required opportunities are scheduled fairly and unreached items retain an
+- [x] Required opportunities are scheduled fairly and unreached items retain an
       explicit process reason.
-- [ ] Live coverage never becomes a hidden evaluation score, and every coverage
+- [x] Live coverage never becomes a hidden evaluation score, and every coverage
       item shown to a reviewer carries the process reason that produced its
       state rather than a bare fraction.
-- [ ] Active time, pause, close reserve, overrun, and hard deadline are enforced
+- [x] Active time, pause, close reserve, overrun, and hard deadline are enforced
       outside the model.
-- [ ] Barge-in stops/ducks TTS and records only interviewer content actually
+- [x] Barge-in stops/ducks TTS and records only interviewer content actually
       heard.
-- [ ] Browser, agent, timer, retake, and grace-expiry endings converge on one
+- [x] Browser, agent, timer, retake, and grace-expiry endings converge on one
       idempotent server seal.
-- [ ] Model/provider failure follows a pinned, plan-aware, measured fallback
+- [x] Model/provider failure follows a pinned, plan-aware, measured fallback
       policy and is visible in provenance.
-- [ ] Practice and screening mode are explicit and isolated through every hop.
-- [ ] Screening delivers required disclosures and equivalent opportunities,
+- [x] Practice and screening mode are explicit and isolated through every hop.
+- [x] Screening delivers required disclosures and equivalent opportunities,
       with no live evaluation or coaching language.
-- [ ] Transcript corrections preserve both what the interviewer acted on and
+- [x] Transcript corrections preserve both what the interviewer acted on and
       what final evaluation used.
-- [ ] Accessibility behavior survives reconnect and agent restart.
+- [x] Accessibility behavior survives reconnect and agent restart.
 - [ ] Latency, repetition, fallback, coverage, interruption, reconstruction,
       completion, cost, and fairness metrics are monitored with rollback.
+      Eight of the nine are measured, checked against the objectives on every
+      seal, and read with a rollback recommendation and its lever. Fairness is
+      reported as blocked by governance and no demographic measure is defined
+      or inferred; the box stays open until that decision is made.
 - [ ] All provider routes, including local models, pass the same controller and
-      behavior contract tests.
+      behavior contract tests. The suite exists, its checks are the verifier's
+      own names, and a compliant scripted route passes it; no real route has
+      run it, because none has been selected.
 
 ## Open decisions
 
@@ -2419,6 +2382,7 @@ These require named owners before their boundary is implemented:
 - Required equivalence and fairness thresholds for adaptive follow-ups.
 - Production ownership and capacity requirements for local inference.
 
-Until these decisions and acceptance criteria are complete, the current
-alternating loop remains the implementation baseline and the structured
-controller remains proposed architecture.
+The controller is implemented. The alternating loop remains what every
+deployment runs until a schema-current plan is published and the rollout
+stage admits a session, and the decisions above that are still open are
+named with their owners under "What is still open, and whose it is".

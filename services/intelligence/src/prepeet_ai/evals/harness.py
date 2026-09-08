@@ -185,7 +185,32 @@ def governed_inputs() -> dict[str, Any]:
         # and a report that could not cover them would leave the gate exactly
         # as shut as it was.
         "plans": _plan_inputs(),
+        # The rich rubric and the routed policy awaiting approval, by digest,
+        # for the same reason the proposed plans are here: a publication
+        # asks whether a report covers specific bytes, and a report that
+        # could not cover them would leave the gate shut on the model
+        # phases the way it was once shut on every plan.
+        "proposed": _proposed_inputs(),
     }
+
+
+def _proposed_inputs() -> dict[str, Any]:
+    """Every proposed rubric and policy, keyed by the digest of its file bytes."""
+    proposed: dict[str, Any] = {}
+    for kind in ("rubric", "policy"):
+        directory = ARTIFACT_ROOT.parent / "artifacts-proposed" / kind
+        if not directory.exists():
+            continue
+        for path in sorted(directory.glob("*.json")):
+            artifact = _artifact(path)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            proposed[digest] = {
+                "type": kind,
+                "reference": artifact["reference"],
+                "version": artifact["version"],
+                "sha256": digest,
+            }
+    return proposed
 
 
 def _plan_inputs() -> dict[str, Any]:

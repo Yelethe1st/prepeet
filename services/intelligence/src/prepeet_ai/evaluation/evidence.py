@@ -38,6 +38,12 @@ class EvidenceSpan:
     start_ms: int
     end_ms: int
     extraction_version: str
+    # What a model-backed extractor adds: which criterion the words bear on
+    # and one bounded sentence saying how. Empty from the floor, which reads
+    # no criteria. Neither is a judgement; both are legibility for a
+    # reviewer.
+    criterion_id: str = ""
+    anchor_relevance: str = ""
 
 
 def _tokens(name: str) -> list[str]:
@@ -45,7 +51,7 @@ def _tokens(name: str) -> list[str]:
     return [token for token in re.split(r"[^a-z0-9]+", name.lower()) if len(token) > 3]
 
 
-def _sentence_clock(turn: dict[str, Any], char_start: int, char_end: int) -> tuple[int, int]:
+def sentence_clock(turn: dict[str, Any], char_start: int, char_end: int) -> tuple[int, int]:
     """The sentence's clock range, from word timing when it exists.
 
     Words carry no character offsets, so the mapping counts whitespace
@@ -114,7 +120,7 @@ def extract_evidence(
                     kind = "claim_unverified"
 
                 quote = text[char_start:quote_end]
-                start_ms, end_ms = _sentence_clock(turn, char_start, quote_end)
+                start_ms, end_ms = sentence_clock(turn, char_start, quote_end)
                 spans.append(
                     EvidenceSpan(
                         competency_id=competency["id"],
@@ -216,16 +222,16 @@ def extract_contradictions(turns: list[dict[str, Any]]) -> list[Contradiction]:
                 quote=turn_a["text"][start_a:end_a],
                 char_start=start_a,
                 char_end=end_a,
-                start_ms=_sentence_clock(turn_a, start_a, end_a)[0],
-                end_ms=_sentence_clock(turn_a, start_a, end_a)[1],
+                start_ms=sentence_clock(turn_a, start_a, end_a)[0],
+                end_ms=sentence_clock(turn_a, start_a, end_a)[1],
             )
             side_b = ContradictionSide(
                 segment_sequence=int(turn_b["sequence"]),
                 quote=turn_b["text"][start_b:end_b],
                 char_start=start_b,
                 char_end=end_b,
-                start_ms=_sentence_clock(turn_b, start_b, end_b)[0],
-                end_ms=_sentence_clock(turn_b, start_b, end_b)[1],
+                start_ms=sentence_clock(turn_b, start_b, end_b)[0],
+                end_ms=sentence_clock(turn_b, start_b, end_b)[1],
             )
             pairs.append(
                 Contradiction(

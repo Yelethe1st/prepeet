@@ -170,7 +170,7 @@ func TestAnArtifactsEnvelopeAgreesWithItsFilename(t *testing.T) {
 	}
 }
 
-// proposedPlanDigests pins the exact bytes awaiting a publication approval.
+// proposedDigests pins the exact bytes awaiting a publication approval.
 //
 // An approval is over bytes, not over a filename. The policy requires an
 // evaluation report covering exactly the artifact being published, so a file
@@ -180,22 +180,29 @@ func TestAnArtifactsEnvelopeAgreesWithItsFilename(t *testing.T) {
 // These are the digests to quote in that approval, and this test fails the
 // moment a proposed plan changes underneath one. That failure is the point:
 // the correct response is a fresh approval, never an updated constant.
-var proposedPlanDigests = map[string]string{
+var proposedDigests = map[string]string{
 	"plan/shape_behavioural": "sha256:8cf7e6dec0233b7d0e272dc1dd7614265724301dd09f2def991dc95e16a7cb82",
 	"plan/shape_case":        "sha256:4dd3d48172a70d9dc7a373f5976ed126e717d9fe5cd9837ee4eba824c0667720",
 	"plan/shape_panel":       "sha256:5077c57e88f95437930104e8faeaf1c927ee0c971631ed3126845f297b768003",
 	"plan/shape_screen":      "sha256:529020c8b34065ca1663419eb282d9082749dfcb5fb71d2a6015fd602aaf4746",
 	"plan/shape_technical":   "sha256:365bce83bd744d203b5c6c355b4e72b1d86981b478b288ea0fabd9e06e7d0880",
+	// The rich rubric and the routed policy (model-backed-evaluation.md,
+	// Phases 1a and 2). Published together: the policy routes the evidence
+	// and assessment stages to the deployment default and the rubric is
+	// what those stages read anchors from. Until they land, every session
+	// pins 1.1.0 and 1.0.0 and evaluates at the deterministic floor.
+	"rubric/practice-default": "sha256:933c41f2e1f0d62ecbd6c8eadacfda53d81a18bad4e9063346500d06eb081a9d",
+	"policy/practice-default": "sha256:de7d502a033d263c9346e45ac36a6f47c375df62087360c2e63f6c68cfc9729b",
 }
 
 func TestTheBytesAwaitingApprovalHaveNotMoved(t *testing.T) {
 	proposals := artifactsUnder(t, proposedDir)
-	if len(proposals) != len(proposedPlanDigests) {
+	if len(proposals) != len(proposedDigests) {
 		t.Fatalf("%d proposed artifacts and %d pinned digests",
-			len(proposals), len(proposedPlanDigests))
+			len(proposals), len(proposedDigests))
 	}
 	for _, artifact := range proposals {
-		want, pinned := proposedPlanDigests[artifact.Reference]
+		want, pinned := proposedDigests[artifact.Reference]
 		if !pinned {
 			t.Errorf("%s is awaiting approval and its digest is not pinned",
 				artifact.Reference)

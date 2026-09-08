@@ -153,7 +153,12 @@ def report_covers(artifact_type: str, digest: str, report: Mapping[str, Any]) ->
         "rubric": inputs.get("rubric", {}).get("sha256"),
         "policy": inputs.get("policy", {}).get("sha256"),
     }
-    return recorded.get(artifact_type) == digest
+    if recorded.get(artifact_type) == digest:
+        return True
+    # A proposed rubric or policy, recorded by digest the way plans are, so
+    # the report can vouch for the bytes an approval is being asked for.
+    proposed = inputs.get("proposed", {}).get(digest)
+    return isinstance(proposed, dict) and proposed.get("type") == artifact_type
 
 
 def _artifact_path(root: pathlib.Path, record: Mapping[str, Any]) -> pathlib.Path:

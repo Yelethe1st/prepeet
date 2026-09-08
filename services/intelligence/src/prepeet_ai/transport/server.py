@@ -33,7 +33,9 @@ from prepeet.rpc.v1 import failure_pb2
 from prepeet_ai.articulation import service as articulation
 from prepeet_ai.composition import composer
 from prepeet_ai.evaluation import service as evidence
+from prepeet_ai.evaluation.pins import read_pins
 from prepeet_ai.extraction import service as extraction
+from prepeet_ai.gateway import Gateway, ModelGateway, RouteRegistry
 from prepeet_ai.transport.envelope import Failure, FailureCode, FailureError
 from prepeet_ai.transport.tracing import tracing_interceptor
 
@@ -79,7 +81,16 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
 
     Capabilities not yet built answer UNIMPLEMENTED, which is the honest
     gRPC vocabulary for exactly that.
+
+    The gateway is optional. Without one every model-backed stage runs its
+    deterministic floor, which is what a deployment with no route
+    configured means, and what the tests that start this server get.
     """
+
+    def __init__(self, gateway: ModelGateway | None = None) -> None:
+        """Serve, with or without a way to reach a model."""
+        super().__init__()
+        self._gateway = gateway
 
     def EvaluateTurns(  # noqa: N802 - the generated stub's casing
         self,
@@ -100,12 +111,21 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
             raise AssertionError("abort returns") from None
 
         try:
+            pins = read_pins(list(request.pinned_inputs))
             spans = []
             contradictions = []
+            outcome = None
             for ref in request.turns:
-                ref_spans, ref_pairs = evidence.evidence_from_ref(ref.fetch_url, ref.digest)
-                spans.extend(ref_spans)
-                contradictions.extend(ref_pairs)
+                outcome = evidence.evidence_from_ref(
+                    ref.fetch_url,
+                    ref.digest,
+                    pins,
+                    self._gateway,
+                    request_id=request.context.request_id or request.session_id,
+                    purpose=_PURPOSES.get(request.context.purpose, "practice"),
+                )
+                spans.extend(outcome.spans)
+                contradictions.extend(outcome.contradictions)
         except FailureError as error:
             logger.info(
                 "evidence extraction refused",
@@ -113,6 +133,7 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
             )
             _abort_with(context, error)
             raise AssertionError("abort returns") from None
+        assert outcome is not None  # request.turns is non-empty
 
         observations = []
         for span in spans:
@@ -126,6 +147,8 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
                     "start_ms": span.start_ms,
                     "end_ms": span.end_ms,
                     "extraction_version": span.extraction_version,
+                    "criterion_id": span.criterion_id,
+                    "anchor_relevance": span.anchor_relevance,
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -162,14 +185,27 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
                 )
             )
 
+        # The provenance is what actually happened: which route answered,
+        # whether it was the fallback, and why the preferred one did not.
         return intelligence_pb2.EvaluateTurnsResponse(
             meta=intelligence_pb2.ResponseMeta(
                 schema_version=evidence.SCHEMA_VERSION,
-                calculation_version=evidence.EXTRACTION_VERSION,
-                policy_version="none",
+                calculation_version=outcome.extraction_version,
+                policy_version=pins.policy.version if pins.policy is not None else "none",
+                prompt_version=outcome.prompt_version,
+                model_version=outcome.model_version,
                 input_digest=request.turns[0].digest,
                 output_validated=True,
-                usage=intelligence_pb2.Usage(cost_units=0, provider_calls=0),
+                warnings=list(outcome.warnings),
+                usage=intelligence_pb2.Usage(
+                    cost_units=outcome.cost_units,
+                    provider_calls=outcome.provider_calls,
+                    latency_ms=outcome.latency_ms,
+                ),
+                route=outcome.route,
+                fallback_used=outcome.fallback_used,
+                attempted_route=outcome.attempted_route,
+                failure_class=outcome.failure_class,
             ),
             observations=observations,
         )
@@ -383,7 +419,9 @@ def _read_file(path: str) -> bytes:
         raise TLSConfigError(f"reading {path}: {error.strerror}") from None
 
 
-def serve(port: int, tls: TLSConfig | None = None) -> tuple[grpc.Server, int]:
+def serve(
+    port: int, tls: TLSConfig | None = None, gateway: ModelGateway | None = None
+) -> tuple[grpc.Server, int]:
     """Start the server; the caller owns its lifetime.
 
     Returns the bound port as well as the server, because port 0 asks the
@@ -402,7 +440,9 @@ def serve(port: int, tls: TLSConfig | None = None) -> tuple[grpc.Server, int]:
         futures.ThreadPoolExecutor(max_workers=8),
         interceptors=[tracing_interceptor()],
     )
-    intelligence_pb2_grpc.add_IntelligenceServiceServicer_to_server(IntelligenceService(), server)
+    intelligence_pb2_grpc.add_IntelligenceServiceServicer_to_server(
+        IntelligenceService(gateway), server
+    )
     if tls is not None and tls.enabled:
         bound = server.add_secure_port(f"[::]:{port}", tls.read())
         transport_name = "mutual-tls" if tls.mutual else "tls"
@@ -429,7 +469,12 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=50051)
     arguments = parser.parse_args()
 
-    server, _ = serve(arguments.port, TLSConfig.from_env(os.environ))
+    # The routes the deployment configured, read once. None configured is
+    # not an error: every model-backed stage then runs its floor, and the
+    # log line says so rather than leaving it to be discovered per session.
+    registry = RouteRegistry.from_env(os.environ)
+    logger.info("model routes configured", extra={"routes": list(registry.names())})
+    server, _ = serve(arguments.port, TLSConfig.from_env(os.environ), Gateway(registry))
     server.wait_for_termination()
 
 

@@ -288,7 +288,7 @@ class Conversation:
             # what it heard could follow up as though it were certain.
             **({"interpretation": turn.interpretation} if turn.interpretation else {}),
             "model_provenance": {
-                "route": "interviewer-primary",
+                "route": turn.route,
                 "model": turn.model_version,
                 # What this turn cost, travelling with the proposal that
                 # spent it. Sent here rather than reported separately so
@@ -418,6 +418,10 @@ class Conversation:
                         "speaker": "interviewer",
                         "latency_ms": turn.latency_ms,
                         "model_version": turn.model_version,
+                        # Which route asked, so a fallback to the approved equivalent
+                        # route is countable from the record and not only from the
+                        # directive it produced.
+                        "route": turn.route,
                         # The difference between what was authorized and what
                         # was heard, so a reviewer sees an interruption rather
                         # than inferring one from a short question.

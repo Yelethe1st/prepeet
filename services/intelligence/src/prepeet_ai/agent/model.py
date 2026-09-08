@@ -135,23 +135,38 @@ class ModelConfig:
     # than waiting, and it is configuration because a self-hosted endpoint on
     # modest hardware is legitimately slower than a hosted one.
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    # The path of this route's qualification record, as the suite in
+    # prepeet_ai.evals.qualify writes it. Empty means the route has not been
+    # qualified, which the worker says out loud at startup.
+    qualification: str = ""
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> ModelConfig | None:
-        """Read the choice; None when no provider is named (the scripted floor runs)."""
-        provider = env.get("PREPEET_LLM_PROVIDER", "").strip().lower()
+    def from_env(cls, env: Mapping[str, str], prefix: str = "PREPEET_LLM_") -> ModelConfig | None:
+        """Read the choice; None when no provider is named (the scripted floor runs).
+
+        The prefix is what lets the same reader describe the fallback route:
+        PREPEET_LLM_FALLBACK_PROVIDER and friends are the second route in the
+        ladder, read by the same rules as the first.
+        """
+        provider = env.get(f"{prefix}PROVIDER", "").strip().lower()
         if not provider:
             return None
         return cls(
             provider=provider,
-            model=env.get("PREPEET_LLM_MODEL", "").strip(),
-            api_key=env.get("PREPEET_LLM_API_KEY", "").strip(),
-            base_url=env.get("PREPEET_LLM_BASE_URL", "").strip(),
+            model=env.get(f"{prefix}MODEL", "").strip(),
+            api_key=env.get(f"{prefix}API_KEY", "").strip(),
+            base_url=env.get(f"{prefix}BASE_URL", "").strip(),
             # Kept as written so validate() can name what was wrong with it;
             # parsing here would turn "thirty" into the default and say
             # nothing.
-            timeout_seconds=_parse_timeout(env.get("PREPEET_LLM_TIMEOUT_SECONDS", "")),
+            timeout_seconds=_parse_timeout(env.get(f"{prefix}TIMEOUT_SECONDS", "")),
+            qualification=env.get(f"{prefix}QUALIFICATION", "").strip(),
         )
+
+    @classmethod
+    def fallback_from_env(cls, env: Mapping[str, str]) -> ModelConfig | None:
+        """The approved equivalent route, if the deployment named one."""
+        return cls.from_env(env, prefix="PREPEET_LLM_FALLBACK_")
 
     @property
     def version(self) -> str:
@@ -554,6 +569,22 @@ class ModelInterviewer:
     # is answering questions no model chose, which is worse than a clean end.
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     max_consecutive_failures: int = 2
+    # The second rung of the fallback ladder: one approved equivalent route,
+    # tried once when the primary does not answer, and only when enough of
+    # the turn's budget remains for its answer to arrive before the
+    # candidate gives up waiting. None is the ordinary case, and the ladder
+    # then goes straight to the plan's own template. The caller is
+    # responsible for the "approved": a route with no verified qualification
+    # record is never handed in here, because equivalence that was not
+    # measured is not equivalence.
+    complete_fallback: Complete | None = None
+    fallback_version: str = ""
+    # What fraction of the turn's budget must remain for the fallback route
+    # to be worth trying. Below it the template answers at once: a second
+    # provider call that arrives after the candidate has started wondering
+    # whether the interviewer is still there is worse than a scripted
+    # question that arrives now.
+    fallback_minimum_budget: float = 0.35
     _history: list[dict[str, str]] = field(default_factory=list)
     _asked: int = 0
     _consecutive_failures: int = 0
@@ -589,13 +620,11 @@ class ModelInterviewer:
         """
         self._history.append({"role": "user", "content": user_text})
         started = time.monotonic()
+        route, version = "interviewer-primary", self.version
+        prompt = system_prompt(self.brief, self.context, self._citable())
         try:
             raw = await asyncio.wait_for(
-                self.complete(
-                    system_prompt(self.brief, self.context, self._citable()),
-                    list(self._history),
-                ),
-                timeout=self.timeout_seconds,
+                self.complete(prompt, list(self._history)), timeout=self.timeout_seconds
             )
         except asyncio.CancelledError:
             # Redundant today, and deliberately kept: CancelledError is a
@@ -606,19 +635,23 @@ class ModelInterviewer:
             # widening; this clause is what the test is describing.
             raise
         except Exception as error:
-            self._consecutive_failures += 1
             logger.warning(
-                "the interviewer's model did not answer; asking a fallback question",
+                "the interviewer's primary route did not answer",
                 exc_info=error,
-                extra={
-                    "model_version": self.version,
-                    "consecutive_failures": self._consecutive_failures,
-                },
+                extra={"model_version": self.version},
             )
-            # The history keeps the candidate's turn but not a question the
-            # model never asked, so a recovered provider sees a truthful
-            # exchange rather than words attributed to it.
-            return self._fallback()
+            answered = await self._second_route(prompt, started)
+            if answered is None:
+                self._consecutive_failures += 1
+                logger.warning(
+                    "asking a fallback question",
+                    extra={"consecutive_failures": self._consecutive_failures},
+                )
+                # The history keeps the candidate's turn but not a question
+                # the model never asked, so a recovered provider sees a
+                # truthful exchange rather than words attributed to it.
+                return self._fallback()
+            raw, route, version = answered, "interviewer-fallback", self.fallback_version
         self._consecutive_failures = 0
         # A provider that reports usage says so by answering a Completion.
         # Zero rather than an estimate for one that does not: an estimated
@@ -654,7 +687,8 @@ class ModelInterviewer:
             return Turn(
                 text=structured.text,
                 latency_ms=latency_ms,
-                model_version=self.version,
+                model_version=version,
+                route=route,
                 action=structured.action,
                 reason_code=structured.reason_code,
                 source_segment_ids=structured.source_segment_ids,
@@ -671,10 +705,41 @@ class ModelInterviewer:
         return Turn(
             text=text,
             latency_ms=latency_ms,
-            model_version=self.version,
+            model_version=version,
+            route=route,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
         )
+
+    async def _second_route(self, prompt: str, started: float) -> str | Completion | None:
+        """The ladder's second rung: the approved equivalent route, once.
+
+        Never a cycle through providers while the candidate waits, and never
+        at all when too little of the budget remains for its answer to be
+        better than a template now. None means the ladder moves on.
+        """
+        if self.complete_fallback is None:
+            return None
+        remaining = self.timeout_seconds - (time.monotonic() - started)
+        if remaining < self.timeout_seconds * self.fallback_minimum_budget:
+            logger.warning(
+                "too little of the turn's budget remains for the fallback route",
+                extra={"remaining_seconds": round(remaining, 3)},
+            )
+            return None
+        try:
+            return await asyncio.wait_for(
+                self.complete_fallback(prompt, list(self._history)), timeout=remaining
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning(
+                "the fallback route did not answer either",
+                exc_info=error,
+                extra={"model_version": self.fallback_version},
+            )
+            return None
 
     def _fallback(self) -> Turn | None:
         """A question to carry one failed turn, or None once the provider is gone.

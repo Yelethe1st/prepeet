@@ -35,6 +35,29 @@ CONTROLLER_TOPIC = "controller"
 """The room data topic the browser's controls publish on."""
 
 
+def qualified(config: Any) -> bool:
+    """Whether a route's qualification record exists, names it, and verifies.
+
+    Every check or none, by the same rule Go applies. A record for a
+    different route is not this route's: the file says which model it was
+    written for.
+    """
+    import json
+    from pathlib import Path
+
+    from prepeet_ai.evals.qualify import verify_record
+
+    if not getattr(config, "qualification", ""):
+        return False
+    try:
+        document = json.loads(Path(config.qualification).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(document, dict) or document.get("model_revision") != config.model:
+        return False
+    return not verify_record(document)
+
+
 def speech_rate_of(context: dict[str, object]) -> float:
     """The voice rate the projection resolved, or one where it resolved none."""
     speech = context.get("speech")
@@ -148,9 +171,32 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
         model_config = ModelConfig.from_env(os.environ)
         if model_config is not None and brief is not None:
             try:
+                # Capability enforcement at the dispatch point. A primary
+                # route with no verified qualification record is said out
+                # loud rather than refused, because the rollout stage is
+                # what decides whether an unqualified route may run practice
+                # interviews; the fallback route is refused outright, since
+                # equivalence that was not measured is not equivalence.
+                if not qualified(model_config):
+                    logger.warning(
+                        "the primary route has no verified qualification record",
+                        extra={"model_version": model_config.version},
+                    )
+                fallback = ModelConfig.fallback_from_env(os.environ)
+                complete_fallback = None
+                if fallback is not None and qualified(fallback):
+                    complete_fallback = completer_from_config(fallback)
+                elif fallback is not None:
+                    logger.warning(
+                        "a fallback route is named and has no verified qualification "
+                        "record; it will not be used",
+                        extra={"model_version": fallback.version},
+                    )
                 interviewer = ModelInterviewer(
                     brief=brief,
                     complete=completer_from_config(model_config),
+                    complete_fallback=complete_fallback,
+                    fallback_version=fallback.version if fallback is not None else "",
                     context=context,
                     version=model_config.version,
                     timeout_seconds=model_config.timeout_seconds,

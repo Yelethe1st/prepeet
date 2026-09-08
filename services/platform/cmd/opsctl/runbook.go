@@ -71,6 +71,14 @@ func checkReadiness(ctx context.Context, pool *pgxpool.Pool) ([]readiness, error
 		Owner:  "platform, once the route is selected",
 	})
 
+	qualification := strings.TrimSpace(os.Getenv("PREPEET_LLM_QUALIFICATION"))
+	checks = append(checks, readiness{
+		Name:   "A verified qualification record for that route",
+		Met:    qualificationVerified(qualification, model),
+		Detail: qualificationDetail(qualification, model),
+		Owner:  "whoever runs the qualification suite against the selected route, which costs provider calls",
+	})
+
 	stage := interview.RolloutStage(strings.TrimSpace(os.Getenv("PREPEET_CONTROLLER_ROLLOUT")))
 	driving := interview.DecideRollout(
 		interview.RolloutPolicy{Stage: stage},
@@ -169,6 +177,68 @@ func profileDetail(path string) string {
 	}
 	return fmt.Sprintf("route %q, provider %q, revision %q, approved for %v",
 		profile.RouteID, profile.Provider, profile.ModelRevision, profile.ApprovedModes)
+}
+
+// qualificationVerified answers whether a record at the path verifies for the
+// selected model.
+func qualificationVerified(path, model string) bool {
+	record, err := readQualification(path)
+	if err != nil {
+		return false
+	}
+	return (model == "" || record.RouteID == model || recordRevision(path) == model) &&
+		interview.VerifyQualification(record) == nil
+}
+
+// recordRevision reads the model revision the record was written for.
+//
+// The Go record type carries the checks; the revision is read separately
+// because it is the suite's own field and the verifier does not need it. A
+// record for a different revision is a record for a different route.
+func recordRevision(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var revision struct {
+		ModelRevision string `json:"model_revision"`
+	}
+	_ = json.Unmarshal(raw, &revision)
+	return revision.ModelRevision
+}
+
+func readQualification(path string) (interview.QualificationRecord, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return interview.QualificationRecord{}, err
+	}
+	var record interview.QualificationRecord
+	if err := json.Unmarshal(raw, &record); err != nil {
+		return interview.QualificationRecord{}, err
+	}
+	return record, nil
+}
+
+// qualificationDetail says what a qualification record establishes, or what
+// goes unestablished without one.
+func qualificationDetail(path, model string) string {
+	if path == "" {
+		return "PREPEET_LLM_QUALIFICATION names no record, so nothing demonstrates that " +
+			"the route grounds, abstains, resists injection or holds its revision; " +
+			"run prepeet_ai.evals.qualify against the route to produce one"
+	}
+	record, err := readQualification(path)
+	if err != nil {
+		return fmt.Sprintf("the record at %s could not be read: %v", path, err)
+	}
+	if err := interview.VerifyQualification(record); err != nil {
+		return fmt.Sprintf("the record at %s does not qualify the route: %v", path, err)
+	}
+	if revision := recordRevision(path); model != "" && revision != model && record.RouteID != model {
+		return fmt.Sprintf("the record at %s is for revision %q and the selected model is %q",
+			path, revision, model)
+	}
+	return fmt.Sprintf("route %q demonstrated every check for %s", record.RouteID, record.Mode)
 }
 
 // showReadiness prints the readiness check and refuses when anything is unmet.

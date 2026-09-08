@@ -119,6 +119,10 @@ class Turn:
     # The platform holds the text to that obligation's pinned words, so the
     # words come from the projection and never from a model.
     obligation_id: str = ""
+    # Which route decided this turn: the primary, or the one approved
+    # equivalent the fallback ladder permits. Provenance rather than
+    # control, so a session's record says which route asked each question.
+    route: str = "interviewer-primary"
 
 
 class Interviewer(Protocol):

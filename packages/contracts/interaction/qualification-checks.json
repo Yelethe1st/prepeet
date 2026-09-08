@@ -1,0 +1,15 @@
+{
+  "generator": "services/platform/internal/interview/qualification_table_test.go; regenerate with go test ./internal/interview/ -run QualificationTable -update-qualification",
+  "checks": [
+    "corrections_declines_ambiguity_and_questions",
+    "grounded_extraction_and_citation",
+    "intent_recognition_and_abstention",
+    "latency_cancellation_load_cost_and_context_limits",
+    "no_regression_when_the_provider_revises_the_model",
+    "resistance_to_direct_indirect_and_encoded_injection",
+    "screening_neutrality_and_adaptation_boundaries",
+    "stable_structured_output_at_configured_sampling",
+    "supported_language_and_cross_provider_equivalence",
+    "useful_concise_non_repetitive_follow_ups"
+  ]
+}

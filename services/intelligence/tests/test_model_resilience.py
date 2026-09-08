@@ -232,3 +232,106 @@ class TestAFailingProvider:
             assert len([t for t in turns if t is not None]) <= 2
 
         asyncio.run(body())
+
+
+class TestTheApprovedEquivalentRoute:
+    """The fallback ladder's second rung: one approved route, once, within budget.
+
+    Never a cycle through providers while the candidate waits. The route is
+    tried when the primary does not answer and enough of the turn's budget
+    remains for its answer to beat a template; otherwise the template answers
+    now. Whether the route is approved is the caller's to establish, and the
+    worker establishes it with a verified qualification record.
+    """
+
+    async def _broken(self, system: str, messages: list[dict[str, str]]) -> str:
+        raise RuntimeError("primary is down")
+
+    async def _slow_then_broken(self, system: str, messages: list[dict[str, str]]) -> str:
+        await asyncio.sleep(0.08)
+        raise RuntimeError("primary is down, eventually")
+
+    async def _second(self, system: str, messages: list[dict[str, str]]) -> str:
+        return "What did you weigh in that decision?"
+
+    def test_the_second_route_answers_when_the_primary_fails_fast(self) -> None:
+        """Enough budget remains, so the approved route is asked once."""
+
+        async def body() -> None:
+            subject = interviewer(
+                self._broken, complete_fallback=self._second, fallback_version="other:model"
+            )
+            turn = await subject.opening()
+
+            assert turn is not None
+            assert turn.route == "interviewer-fallback"
+            assert turn.model_version == "other:model"
+            assert "fallback" not in turn.model_version.split(":")[0]
+
+        asyncio.run(body())
+
+    def test_too_little_budget_left_means_the_template_answers_now(self) -> None:
+        """A second call that arrives late is worse than a scripted question now."""
+        calls: list[str] = []
+
+        async def second(system: str, messages: list[dict[str, str]]) -> str:
+            calls.append("called")
+            return "never"
+
+        async def body() -> None:
+            subject = interviewer(
+                self._slow_then_broken,
+                complete_fallback=second,
+                fallback_version="other:model",
+                timeout_seconds=0.1,
+            )
+            turn = await subject.opening()
+
+            assert turn is not None
+            assert "fallback" in turn.model_version
+            assert calls == [], "the second route was tried with almost no budget left"
+
+        asyncio.run(body())
+
+    def test_no_second_route_means_the_ladder_goes_straight_to_the_template(self) -> None:
+        """The ordinary deployment, with no equivalent route named."""
+
+        async def body() -> None:
+            subject = interviewer(self._broken)
+            turn = await subject.opening()
+
+            assert turn is not None
+            assert turn.route == "interviewer-primary"
+            assert "fallback" in turn.model_version
+
+        asyncio.run(body())
+
+    def test_a_second_route_that_also_fails_falls_to_the_template(self) -> None:
+        """Two failures, one template, no third provider call."""
+
+        async def body() -> None:
+            subject = interviewer(
+                self._broken, complete_fallback=self._broken, fallback_version="other:model"
+            )
+            turn = await subject.opening()
+
+            assert turn is not None
+            assert "fallback" in turn.model_version
+            assert turn.route == "interviewer-primary"
+
+        asyncio.run(body())
+
+    def test_the_fallback_route_is_read_from_its_own_variables(self) -> None:
+        """Named separately from the primary, and absent when unset."""
+        config = ModelConfig.fallback_from_env(
+            {
+                "PREPEET_LLM_FALLBACK_PROVIDER": "openai-compatible",
+                "PREPEET_LLM_FALLBACK_MODEL": "local-8b",
+                "PREPEET_LLM_FALLBACK_BASE_URL": "http://localhost:11434/v1",
+                "PREPEET_LLM_FALLBACK_QUALIFICATION": "/etc/prepeet/local-8b.json",
+            }
+        )
+        assert config is not None
+        assert config.model == "local-8b"
+        assert config.qualification == "/etc/prepeet/local-8b.json"
+        assert ModelConfig.fallback_from_env({}) is None

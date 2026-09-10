@@ -27,7 +27,6 @@ from prepeet_ai.evaluation.assessment import (
 from prepeet_ai.evaluation.pins import Pins
 from prepeet_ai.gateway.contract import FailureClass, GatewayError, ModelRequest, ModelResponse
 from prepeet_ai.gateway.structured import schema_problems
-
 from test_model_evidence import ScriptedGateway, pins
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
@@ -256,7 +255,9 @@ class TestAnAnswerOutsideTheRubricFallsBack:
         """No recommended band is a judgement, not a failure."""
         document = good_assessment()
         del document["competencies"][0]["recommended_band"]
-        document["competencies"][0]["band_basis"] = "The evidence cannot be placed against the anchors."
+        document["competencies"][0]["band_basis"] = (
+            "The evidence cannot be placed against the anchors."
+        )
         for one in document["competencies"][0]["criterion_assessments"]:
             one.update(
                 status="not_assessable",

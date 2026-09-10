@@ -227,9 +227,7 @@ class TestRefusalsOverTheWire:
         The empty result body is what Go reads as "no recommendation": the
         deterministic band stands and is labelled as its own.
         """
-        response = stub.EvaluateSession(
-            intelligence_pb2.EvaluateSessionRequest(session_id="ses_1")
-        )
+        response = stub.EvaluateSession(intelligence_pb2.EvaluateSessionRequest(session_id="ses_1"))
 
         assert response.result == b""
         assert response.meta.route == "aggregate-1"

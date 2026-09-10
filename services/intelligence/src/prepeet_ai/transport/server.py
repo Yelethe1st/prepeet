@@ -32,6 +32,7 @@ from prepeet.rpc.v1 import failure_pb2
 
 from prepeet_ai.articulation import service as articulation
 from prepeet_ai.composition import composer
+from prepeet_ai.evaluation import assessment as cognitive
 from prepeet_ai.evaluation import service as evidence
 from prepeet_ai.evaluation.pins import read_pins
 from prepeet_ai.extraction import service as extraction
@@ -210,6 +211,72 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
             observations=observations,
         )
 
+    def EvaluateSession(  # noqa: N802 - the generated stub's casing
+        self,
+        request: intelligence_pb2.EvaluateSessionRequest,
+        context: grpc.ServicerContext,
+    ) -> intelligence_pb2.EvaluateSessionResponse:
+        """Assess the stored evidence against the pinned rubric's anchors.
+
+        The result is a recommendation. Go's ValidateAssessment holds it to
+        the rubric and the fresh store, lowers it where sufficiency fails,
+        and refuses it where it stepped outside; an empty result body means
+        no recommendation was made and the deterministic band stands.
+        """
+        try:
+            pins = read_pins(list(request.pinned_inputs))
+        except FailureError as error:
+            _abort_with(context, error)
+            raise AssertionError("abort returns") from None
+
+        stored = [
+            cognitive.StoredEvidence(
+                id=span.id,
+                competency_id=span.competency_id,
+                kind=span.kind,
+                segment_sequence=int(span.segment_sequence),
+                quote=span.quote,
+            )
+            for span in request.evidence
+        ]
+        competencies = _competencies_of(pins, stored)
+        outcome = cognitive.assess(
+            competencies,
+            stored,
+            pins,
+            self._gateway,
+            request_id=request.context.request_id or request.session_id,
+            purpose=_PURPOSES.get(request.context.purpose, "practice"),
+            input_digest=request.manifest.digest,
+        )
+        body = (
+            json.dumps(outcome.assessment, sort_keys=True, separators=(",", ":")).encode()
+            if outcome.assessment is not None
+            else b""
+        )
+        return intelligence_pb2.EvaluateSessionResponse(
+            meta=intelligence_pb2.ResponseMeta(
+                schema_version=cognitive.ASSESSMENT_SCHEMA_VERSION,
+                calculation_version=outcome.assessor_version,
+                policy_version=pins.policy.version if pins.policy is not None else "none",
+                prompt_version=outcome.prompt_version,
+                model_version=outcome.model_version,
+                input_digest=request.manifest.digest,
+                output_validated=outcome.assessment is not None,
+                warnings=list(outcome.warnings),
+                usage=intelligence_pb2.Usage(
+                    cost_units=outcome.cost_units,
+                    provider_calls=outcome.provider_calls,
+                    latency_ms=outcome.latency_ms,
+                ),
+                route=outcome.route,
+                fallback_used=outcome.fallback_used,
+                attempted_route=outcome.attempted_route,
+                failure_class=outcome.failure_class,
+            ),
+            result=body,
+        )
+
     def AnalyzeArticulation(  # noqa: N802 - the generated stub's casing
         self,
         request: intelligence_pb2.AnalyzeArticulationRequest,
@@ -327,6 +394,27 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
             bundle_revision=bundle.revision,
             bundle_body=bundle.body,
         )
+
+
+def _competencies_of(
+    pins: object, evidence: list[cognitive.StoredEvidence]
+) -> list[dict[str, str]]:
+    """Every competency in scope, named.
+
+    The rubric names the ones it judges explicitly; the evidence names the
+    rest, because a practice rubric judges any role's competencies through
+    its default criteria and cannot enumerate them. Sorted, so two runs
+    over the same session ask the same question.
+    """
+    names: dict[str, str] = {}
+    rubric = getattr(pins, "rubric", None)
+    if rubric is not None:
+        for competency in rubric.body.get("competencies", []):
+            if isinstance(competency, dict) and competency.get("id"):
+                names[str(competency["id"])] = str(competency.get("name", competency["id"]))
+    for span in evidence:
+        names.setdefault(span.competency_id, span.competency_id)
+    return [{"id": key, "name": names[key]} for key in sorted(names)]
 
 
 class TLSConfigError(Exception):

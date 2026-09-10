@@ -467,6 +467,20 @@ type CompetencyResult struct {
 	// derived (ADR-0015).
 	Confidence string `json:"confidence"`
 
+	// BandSource says who placed the band: aggregate-1's arithmetic, or an
+	// assessor version reasoning against the rubric's anchors. A result
+	// the floor produced is labelled as its own and never presented as
+	// equivalent to an assessed one (ADR-0022).
+	BandSource string `json:"band_source,omitempty"`
+	// Criteria are the assessor's findings, one per rubric criterion, kept
+	// even when the law lowered the band: they say what would resolve it.
+	Criteria []CriterionFinding `json:"criteria,omitempty"`
+	// BandBasis is the assessor's one-paragraph reason for the band.
+	BandBasis string `json:"band_basis,omitempty"`
+	// UnresolvedQuestions are what the assessor could not settle from the
+	// evidence: the follow-ups a practice candidate prepares for next.
+	UnresolvedQuestions []string `json:"unresolved_questions,omitempty"`
+
 	// EvidenceIDs are the stored spans this result aggregated, so a
 	// published result always resolves back to its evidence and a
 	// dangling reference is detectable before publication.
@@ -554,6 +568,7 @@ func Aggregate(rubric Rubric, competencies []Competency, spans []StoredSpan) Agg
 		eligible := result.Supporting + result.Contradictory + result.Unverified
 		ratio := float64(result.Supporting) / float64(eligible)
 		result.Status = "assessed"
+		result.BandSource = AggregationVersion
 		for _, band := range rubric.Bands {
 			if ratio >= band.MinRatio {
 				result.Band = band.ID
@@ -618,7 +633,12 @@ var ErrUnpublishable = errors.New("evaluation: RESULT_UNPUBLISHABLE: the result 
 // Independent of the aggregator on purpose: when a model replaces
 // aggregate-1 behind the same contract, this arithmetic still stands.
 func ValidatePublication(rubric Rubric, competencies []Competency, stored []StoredSpan, aggregation Aggregation) error {
-	recomputed := Aggregate(rubric, competencies, stored)
+	return compareAggregations(Aggregate(rubric, competencies, stored), aggregation)
+}
+
+// compareAggregations refuses on any difference between what the stored
+// inputs recompute to and what is about to be published.
+func compareAggregations(recomputed, aggregation Aggregation) error {
 	if len(aggregation.Competencies) != len(recomputed.Competencies) {
 		return fmt.Errorf("%w: %d competency results for %d competencies asked",
 			ErrUnpublishable, len(aggregation.Competencies), len(recomputed.Competencies))

@@ -208,9 +208,31 @@ class TestRefusalsOverTheWire:
     ) -> None:
         """The honest answer for what does not exist yet.
 
-        And distinguishable from every real refusal.
+        And distinguishable from every real refusal. Practice coaching is
+        derived in Go today (coaching-1, PRC-02), so this capability has
+        no implementation here and says so rather than answering emptily.
         """
         with pytest.raises(grpc.RpcError) as raised:
-            stub.EvaluateSession(intelligence_pb2.EvaluateSessionRequest(session_id="ses_1"))
+            stub.GeneratePracticeCoaching(
+                intelligence_pb2.GeneratePracticeCoachingRequest(session_id="ses_1")
+            )
 
         assert raised.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+    def test_assessing_a_session_with_no_route_answers_no_recommendation(
+        self, stub: intelligence_pb2_grpc.IntelligenceServiceStub
+    ) -> None:
+        """An unrouted deployment assesses nothing and says so, at no cost.
+
+        The empty result body is what Go reads as "no recommendation": the
+        deterministic band stands and is labelled as its own.
+        """
+        response = stub.EvaluateSession(
+            intelligence_pb2.EvaluateSessionRequest(session_id="ses_1")
+        )
+
+        assert response.result == b""
+        assert response.meta.route == "aggregate-1"
+        assert not response.meta.fallback_used
+        assert response.meta.failure_class == "not_routed"
+        assert response.meta.usage.provider_calls == 0

@@ -37,6 +37,8 @@ type ServerConfig struct {
 	Billing TenantBilling
 	// Progression serves the candidate's own competency history.
 	Progression Progression
+	// Goals serves the candidate's own targets and their standing.
+	Goals Goals
 	// SensitiveReads records access to restricted content, for the operations
 	// the contract declares auditable.
 	SensitiveReads SensitiveReadAuditor
@@ -123,6 +125,9 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 	if cfg.Progression == nil {
 		return nil, errors.New("api: a Progression is required")
 	}
+	if cfg.Goals == nil {
+		return nil, errors.New("api: a Goals is required")
+	}
 	if cfg.Settings == nil {
 		return nil, errors.New("api: a TenantConfiguration is required")
 	}
@@ -187,6 +192,10 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 	handlers.progression = progression{
 		authentication: &handlers.authentication,
 		history:        cfg.Progression,
+	}
+	handlers.goalHandlers = goals{
+		authentication: &handlers.authentication,
+		goals:          cfg.Goals,
 	}
 	handlers.settingsHandlers = settingsHandlers{
 		authentication: &handlers.authentication,
@@ -339,6 +348,7 @@ type server struct {
 	members
 	billingHandlers
 	progression
+	goalHandlers
 	settingsHandlers
 	campaignHandlers
 	invitationHandlers

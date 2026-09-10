@@ -54,6 +54,7 @@ func (s *Store) CreateGoal(ctx context.Context, owner Owner, goal Goal) error {
 	if err := db.New(tx).InsertGoal(ctx, db.InsertGoalParams{
 		ID: goal.ID, CandidateID: owner.CandidateID,
 		Origin: goal.Origin, OriginReference: goal.OriginReference,
+		Subject:      goal.SubjectKind(),
 		CompetencyID: goal.CompetencyID, TargetBand: goal.TargetBand,
 		RubricReference: goal.RubricReference, Bands: goal.Bands,
 		Status: goal.Status,
@@ -87,7 +88,7 @@ func (s *Store) SetGoalStatus(ctx context.Context, owner Owner, goalID, status s
 		return fmt.Errorf("progression: setting a goal's status: %w", err)
 	}
 	if touched == 0 {
-		return fmt.Errorf("progression: no goal %q belongs to this candidate", goalID)
+		return fmt.Errorf("%w: %q", ErrGoalNotFound, goalID)
 	}
 	return tx.Commit(ctx)
 }
@@ -121,6 +122,7 @@ func readGoals(ctx context.Context, q *db.Queries) ([]Goal, error) {
 	for _, row := range rows {
 		goals = append(goals, Goal{
 			ID: row.ID, Origin: row.Origin, OriginReference: row.OriginReference,
+			Subject:      row.Subject,
 			CompetencyID: row.CompetencyID, TargetBand: row.TargetBand,
 			RubricReference: row.RubricReference, Bands: row.Bands,
 			Status: row.Status, CreatedAt: row.CreatedAt,
@@ -136,7 +138,14 @@ func readGoals(ctx context.Context, q *db.Queries) ([]Goal, error) {
 // ones the returned progress claims, so a caller cannot show a candidate
 // an achievement that failed to persist. Safe to run as often as anybody
 // likes, because a band is a milestone once and the insert says so.
-func (s *Store) TrackGoals(ctx context.Context, owner Owner, at time.Time) ([]GoalProgress, error) {
+//
+// Delivery readings arrive from the caller rather than being read here,
+// because they live in the evaluation context and progression may not
+// import it (ADR-0005). cmd composes the two; a goal whose subject is a
+// dimension and whose caller supplied no delivery history reads as never
+// observed, which is the truthful answer to "what does the evidence say"
+// when no evidence was offered.
+func (s *Store) TrackGoals(ctx context.Context, owner Owner, at time.Time, delivery ...Observation) ([]GoalProgress, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("progression: beginning the goal tracking: %w", err)
@@ -164,22 +173,35 @@ func (s *Store) TrackGoals(ctx context.Context, owner Owner, at time.Time) ([]Go
 		earned[row.GoalID] = append(earned[row.GoalID], Milestone{
 			GoalID: row.GoalID, Band: row.Band,
 			RubricReference: row.RubricReference, RubricVersion: row.RubricVersion,
-			ObservationID: row.ObservationID, ReachedAt: row.ReachedAt,
+			ObservationID: row.EvidenceID, ReachedAt: row.ReachedAt,
 		})
 	}
 
 	tracked := make([]GoalProgress, 0, len(goals))
 	for _, goal := range goals {
-		progress := TrackGoal(goal, observations, earned[goal.ID], at)
+		readings := observations
+		if goal.SubjectKind() == SubjectDimension {
+			readings = delivery
+		}
+		progress := TrackGoal(goal, readings, earned[goal.ID], at)
 		for _, milestone := range progress.Fresh {
-			if err := q.InsertMilestone(ctx, db.InsertMilestoneParams{
+			// A competency's evidence is a row in this context and is
+			// referenced; anything else is carried as provenance, because a
+			// foreign key across a context boundary is the coupling
+			// ADR-0005 refuses.
+			params := db.InsertMilestoneParams{
 				GoalID: goal.ID, CandidateID: owner.CandidateID,
 				Band:            milestone.Band,
 				RubricReference: milestone.RubricReference,
 				RubricVersion:   milestone.RubricVersion,
-				ObservationID:   milestone.ObservationID,
 				ReachedAt:       milestone.ReachedAt,
-			}); err != nil {
+			}
+			if goal.SubjectKind() == SubjectCompetency {
+				params.ObservationID = milestone.ObservationID
+			} else {
+				params.EvidenceRef = milestone.ObservationID
+			}
+			if err := q.InsertMilestone(ctx, params); err != nil {
 				return nil, fmt.Errorf("progression: recording a milestone: %w", err)
 			}
 		}

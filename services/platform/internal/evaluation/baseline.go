@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"time"
 
 	db "github.com/Yelethe1st/prepeet/services/platform/internal/evaluation/db"
 )
@@ -137,4 +138,74 @@ func quantile(sorted []float64, q float64) float64 {
 		rank = len(sorted)
 	}
 	return sorted[rank-1]
+}
+
+// DeliveryReading is one dimension's level from one measured session,
+// with the versions that make two readings comparable.
+//
+// The shape progression's goal tracking reads, produced here because the
+// analyses live here. Deliberately not progression's own type: this
+// context does not import that one, and cmd translates, which is where a
+// cross-context read belongs.
+type DeliveryReading struct {
+	AnalysisID string
+	SessionID  string
+	Dimension  string
+	Level      string
+	// ProfileVersion pins the scale, exactly as a rubric reference pins a
+	// competency's: a profile that changes what "solid" means makes older
+	// readings incomparable rather than quietly wrong.
+	ProfileVersion     string
+	CalculationVersion string
+	ObservedAt         time.Time
+}
+
+// DeliveryReadings reads a scope's history into per-dimension readings.
+//
+// Only assessable analyses and only dimensions that were measured: a
+// dimension the calculator could not assess has no level, and inventing
+// one would make an absence look like a poor result, which is the rule
+// this whole context is built around.
+func (s *Store) DeliveryReadings(ctx context.Context, ref SessionRef) ([]DeliveryReading, error) {
+	history, err := s.ArticulationHistory(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	readings := make([]DeliveryReading, 0, len(history))
+	for _, analysis := range history {
+		var document struct {
+			Profile struct {
+				ProfileVersion string `json:"profile_version"`
+				Dimensions     map[string]struct {
+					Level string `json:"level"`
+				} `json:"dimensions"`
+			} `json:"profile"`
+		}
+		if err := json.Unmarshal(analysis.Document, &document); err != nil {
+			// A stored analysis that no longer decodes is a bug in what
+			// wrote it. It is skipped rather than failing the read: a
+			// candidate's goals should not stop tracking because one old
+			// session's document is unreadable.
+			continue
+		}
+		for dimension, reading := range document.Profile.Dimensions {
+			if reading.Level == "" || reading.Level == "not_assessable" {
+				continue
+			}
+			readings = append(readings, DeliveryReading{
+				AnalysisID: analysis.ID, SessionID: analysis.SessionID,
+				Dimension: dimension, Level: reading.Level,
+				ProfileVersion:     document.Profile.ProfileVersion,
+				CalculationVersion: analysis.CalculationVersion,
+				ObservedAt:         analysis.CreatedAt,
+			})
+		}
+	}
+	sort.Slice(readings, func(i, j int) bool {
+		if readings[i].ObservedAt.Equal(readings[j].ObservedAt) {
+			return readings[i].Dimension < readings[j].Dimension
+		}
+		return readings[i].ObservedAt.Before(readings[j].ObservedAt)
+	})
+	return readings, nil
 }

@@ -887,6 +887,30 @@ paths:
                 $ref: "#/components/schemas/PersonaList"
         "401": { $ref: "#/components/responses/Unauthenticated" }
 
+  /catalog/drills:
+    get:
+      tags: [catalog]
+      operationId: listDrills
+      x-prepeet-capability: authenticated
+      summary: List the practice drills
+      description: |
+        Short spoken exercises a candidate can do between interviews,
+        resolved from the published catalogue rather than shipped inside a
+        screen. Adding one is a content change, and the delivery coaching's
+        selected drills are keys into this list, so a drill it names is one
+        somebody actually wrote.
+      responses:
+        "200":
+          description: The drills.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DrillList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
   /interviews/practice-consent:
     get:
       tags: [interview]
@@ -3546,6 +3570,102 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /me/goals:
+    get:
+      tags: [candidate]
+      operationId: listMyGoals
+      x-prepeet-capability: candidate.practice.read_own
+      summary: The candidate's own goals and what their evidence says
+      description: |
+        Every goal, retired ones included, with the band its own evidence
+        currently reaches and the milestones it has earned. A goal with no
+        comparable reading says why in the same vocabulary readiness uses,
+        because never measured and measured long ago are different facts.
+
+        Progress is derived from the same observations the readiness screen
+        reads, so a goal and a readiness screen can never disagree about
+        the same competency. Nothing here counts a missed week: the type
+        has no field a reproach could live in.
+      responses:
+        "200":
+          description: The goals.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoalList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [candidate]
+      operationId: createGoal
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Set a goal, from a gap, a drill or a competency
+      description: |
+        The goal pins the scale it is measured on at the moment it is set,
+        so a later rubric or profile version is visible as a change rather
+        than as a number that quietly means something else.
+
+        A drill's goal measures the delivery dimension the drill exercises.
+        Borrowing a competency it does not measure would make the goal a
+        label with a row behind it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewGoal"
+      responses:
+        "201":
+          description: The goal, with its evidence read once.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoalProgress"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /me/goals/{goalId}:
+    patch:
+      tags: [candidate]
+      operationId: setGoalStatus
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Pause, resume or retire a goal
+      description: |
+        The only edit a goal admits. Changing what a goal measures would
+        re-date every milestone already earned under the old target, so a
+        change of subject is a new goal. A retired goal stays retired, and
+        keeps everything it earned.
+      parameters:
+        - name: goalId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [active, paused, retired]
+      responses:
+        "204":
+          description: The status stands. Nothing is returned, because nothing else changed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /me/progression/skills:
     get:
@@ -6488,6 +6608,122 @@ components:
           type: array
           items: { type: string }
           description: The shapes this persona runs. Empty means unrestricted.
+
+    NewGoal:
+      type: object
+      required: [origin, subject, subject_id, target_band]
+      properties:
+        origin:
+          type: string
+          enum: [gap, drill, competency]
+          description: Where the goal came from, which is the person's story rather than what it measures.
+        origin_reference:
+          type: string
+          description: The drill key or the session this goal was raised from.
+        subject:
+          type: string
+          enum: [competency, delivery_dimension]
+        subject_id:
+          type: string
+          description: The competency id, or the delivery dimension name.
+        target_band:
+          type: string
+          description: Must be on the scale the server pins for this subject.
+
+    GoalList:
+      type: object
+      required: [goals]
+      properties:
+        goals:
+          type: array
+          items: { $ref: "#/components/schemas/GoalProgress" }
+
+    GoalProgress:
+      type: object
+      required: [goal, state, milestones]
+      properties:
+        goal:
+          type: object
+          required: [id, origin, subject, subject_id, target_band,
+                     rubric_reference, bands, status, created_at]
+          properties:
+            id: { type: string, format: uuid }
+            origin: { type: string, enum: [gap, drill, competency] }
+            origin_reference: { type: string }
+            subject: { type: string, enum: [competency, delivery_dimension] }
+            subject_id: { type: string }
+            target_band: { type: string }
+            rubric_reference:
+              type: string
+              description: |
+                What the goal is measured against, pinned at creation: a
+                rubric reference for a competency, the profile version for
+                a delivery dimension.
+            bands:
+              type: array
+              items: { type: string }
+              description: The scale, lowest first, pinned at creation.
+            status: { type: string, enum: [active, paused, retired] }
+            created_at: { type: string, format: date-time }
+        state:
+          type: string
+          enum: [not_started, in_progress, reached, incomparable]
+          description: |
+            not_started is its own state rather than a zero: a subject
+            nobody has measured must never render like one measured badly.
+        current_band: { type: string }
+        reason:
+          type: string
+          description: |
+            Why there is no comparable reading, in readiness's own
+            vocabulary. Present exactly when there is none.
+        observed_at: { type: string, format: date-time }
+        evidence_standing:
+          type: string
+          description: >-
+            How current the resolving reading is: fresh, aging, stale, or
+            none at all.
+        milestones:
+          type: array
+          description: Every band this goal has reached, once each, oldest first. Never taken away.
+          items:
+            type: object
+            required: [band, rubric_reference, rubric_version, reached_at]
+            properties:
+              band: { type: string }
+              rubric_reference: { type: string }
+              rubric_version: { type: string }
+              reached_at: { type: string, format: date-time }
+
+    DrillList:
+      type: object
+      required: [drills]
+      properties:
+        drills:
+          type: array
+          items: { $ref: "#/components/schemas/Drill" }
+
+    Drill:
+      type: object
+      required: [id, title, minutes, how]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        minutes:
+          type: integer
+          description: Roughly how long it takes, so somebody can decide whether they have time now.
+        how:
+          type: string
+          description: |
+            The instruction, in the second person, and the whole of the
+            drill. A drill nobody can do from the screen is a title.
+        dimension:
+          type: string
+          description: |
+            Which delivery dimension it exercises. Present on the drills
+            the coaching can select, which is what lets a screen say which
+            observation chose one; absent on the drills offered to
+            everybody.
 
     PersonaList:
       type: object

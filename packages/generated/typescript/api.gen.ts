@@ -606,6 +606,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/drills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the practice drills
+         * @description Short spoken exercises a candidate can do between interviews,
+         *     resolved from the published catalogue rather than shipped inside a
+         *     screen. Adding one is a content change, and the delivery coaching's
+         *     selected drills are keys into this list, so a drill it names is one
+         *     somebody actually wrote.
+         */
+        get: operations["listDrills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interviews/practice-consent": {
         parameters: {
             query?: never;
@@ -2165,6 +2189,67 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/me/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The candidate's own goals and what their evidence says
+         * @description Every goal, retired ones included, with the band its own evidence
+         *     currently reaches and the milestones it has earned. A goal with no
+         *     comparable reading says why in the same vocabulary readiness uses,
+         *     because never measured and measured long ago are different facts.
+         *
+         *     Progress is derived from the same observations the readiness screen
+         *     reads, so a goal and a readiness screen can never disagree about
+         *     the same competency. Nothing here counts a missed week: the type
+         *     has no field a reproach could live in.
+         */
+        get: operations["listMyGoals"];
+        put?: never;
+        /**
+         * Set a goal, from a gap, a drill or a competency
+         * @description The goal pins the scale it is measured on at the moment it is set,
+         *     so a later rubric or profile version is visible as a change rather
+         *     than as a number that quietly means something else.
+         *
+         *     A drill's goal measures the delivery dimension the drill exercises.
+         *     Borrowing a competency it does not measure would make the goal a
+         *     label with a row behind it.
+         */
+        post: operations["createGoal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/goals/{goalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pause, resume or retire a goal
+         * @description The only edit a goal admits. Changing what a goal measures would
+         *     re-date every milestone already earned under the old target, so a
+         *     change of subject is a new goal. A retired goal stays retired, and
+         *     keeps everything it earned.
+         */
+        patch: operations["setGoalStatus"];
         trace?: never;
     };
     "/me/progression/skills": {
@@ -4209,6 +4294,94 @@ export interface components {
             /** @description The shapes this persona runs. Empty means unrestricted. */
             shapes: string[];
         };
+        NewGoal: {
+            /**
+             * @description Where the goal came from, which is the person's story rather than what it measures.
+             * @enum {string}
+             */
+            origin: "gap" | "drill" | "competency";
+            /** @description The drill key or the session this goal was raised from. */
+            origin_reference?: string;
+            /** @enum {string} */
+            subject: "competency" | "delivery_dimension";
+            /** @description The competency id, or the delivery dimension name. */
+            subject_id: string;
+            /** @description Must be on the scale the server pins for this subject. */
+            target_band: string;
+        };
+        GoalList: {
+            goals: components["schemas"]["GoalProgress"][];
+        };
+        GoalProgress: {
+            goal: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                origin: "gap" | "drill" | "competency";
+                origin_reference?: string;
+                /** @enum {string} */
+                subject: "competency" | "delivery_dimension";
+                subject_id: string;
+                target_band: string;
+                /**
+                 * @description What the goal is measured against, pinned at creation: a
+                 *     rubric reference for a competency, the profile version for
+                 *     a delivery dimension.
+                 */
+                rubric_reference: string;
+                /** @description The scale, lowest first, pinned at creation. */
+                bands: string[];
+                /** @enum {string} */
+                status: "active" | "paused" | "retired";
+                /** Format: date-time */
+                created_at: string;
+            };
+            /**
+             * @description not_started is its own state rather than a zero: a subject
+             *     nobody has measured must never render like one measured badly.
+             * @enum {string}
+             */
+            state: "not_started" | "in_progress" | "reached" | "incomparable";
+            current_band?: string;
+            /**
+             * @description Why there is no comparable reading, in readiness's own
+             *     vocabulary. Present exactly when there is none.
+             */
+            reason?: string;
+            /** Format: date-time */
+            observed_at?: string;
+            /** @description How current the resolving reading is: fresh, aging, stale, or none at all. */
+            evidence_standing?: string;
+            /** @description Every band this goal has reached, once each, oldest first. Never taken away. */
+            milestones: {
+                band: string;
+                rubric_reference: string;
+                rubric_version: string;
+                /** Format: date-time */
+                reached_at: string;
+            }[];
+        };
+        DrillList: {
+            drills: components["schemas"]["Drill"][];
+        };
+        Drill: {
+            id: string;
+            title: string;
+            /** @description Roughly how long it takes, so somebody can decide whether they have time now. */
+            minutes: number;
+            /**
+             * @description The instruction, in the second person, and the whole of the
+             *     drill. A drill nobody can do from the screen is a title.
+             */
+            how: string;
+            /**
+             * @description Which delivery dimension it exercises. Present on the drills
+             *     the coaching can select, which is what lets a screen say which
+             *     observation chose one; absent on the drills offered to
+             *     everybody.
+             */
+            dimension?: string;
+        };
         PersonaList: {
             personas: components["schemas"]["Persona"][];
         };
@@ -5331,6 +5504,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonaList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    listDrills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The drills. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrillList"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -7489,6 +7684,86 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listMyGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The goals. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    createGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewGoal"];
+            };
+        };
+        responses: {
+            /** @description The goal, with its evidence read once. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalProgress"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    setGoalStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "active" | "paused" | "retired";
+                };
+            };
+        };
+        responses: {
+            /** @description The status stands. Nothing is returned, because nothing else changed. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     getMySkills: {

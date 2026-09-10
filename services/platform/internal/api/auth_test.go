@@ -289,8 +289,8 @@ func serveWith(t *testing.T, identity api.Identity, candidates api.CandidateProf
 		Settings:    &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{},
-		Environment:    config.EnvironmentLocal,
+		Progression:    &stubProgression{}, Goals: &stubGoals{},
+		Environment: config.EnvironmentLocal,
 	})
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -310,8 +310,8 @@ func serveWithLimiter(t *testing.T, identity api.Identity, limiter api.Limiter) 
 		Billing:     &fakeBilling{},
 		Settings:    &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
-		SensitiveReads:     &recordingAuditor{},
-		Progression:        &stubProgression{},
+		SensitiveReads: &recordingAuditor{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{},
 		AttemptsPerAddress: limiter,
 		AttemptsPerNetwork: limiter,
 		Environment:        config.EnvironmentLocal,
@@ -336,8 +336,8 @@ func serveIn(t *testing.T, identity api.Identity, environment config.Environment
 		Settings:    &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{},
-		Environment:    environment,
+		Progression:    &stubProgression{}, Goals: &stubGoals{},
+		Environment: environment,
 	})
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -362,6 +362,19 @@ func put(t *testing.T, handler http.Handler, path, body string, cookies ...*http
 	t.Helper()
 
 	request := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	for _, cookie := range cookies {
+		request.AddCookie(cookie)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
+}
+
+func patch(t *testing.T, handler http.Handler, path, body string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+
+	request := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	for _, cookie := range cookies {
 		request.AddCookie(cookie)

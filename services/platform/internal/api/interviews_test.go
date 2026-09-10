@@ -12,7 +12,7 @@ import (
 	"time"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
-	"github.com/Yelethe1st/prepeet/services/platform/platform/config"
+	platformconfig "github.com/Yelethe1st/prepeet/services/platform/platform/config"
 )
 
 // The interview creation surface: CAT-04's server half. The wizard's
@@ -209,9 +209,9 @@ func (f *fakeInterviews) CompleteInterview(_ context.Context, userID, sessionID 
 	return f.receipt, f.err
 }
 
-func serveInterviews(t *testing.T, interviews *fakeInterviews) http.Handler {
+func serveInterviews(t *testing.T, interviews *fakeInterviews, adjust ...func(*api.ServerConfig)) http.Handler {
 	t.Helper()
-	handler, err := api.NewServer(api.ServerConfig{
+	config := api.ServerConfig{
 		AgentToken:  "agent-secret-agent-secret",
 		Identity:    &fakeIdentity{principal: api.Principal{UserID: "00000000-0000-7000-8000-0000000000f9"}},
 		Candidates:  &fakeCandidates{},
@@ -223,9 +223,13 @@ func serveInterviews(t *testing.T, interviews *fakeInterviews) http.Handler {
 		Settings:    &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{},
-		Environment:    config.EnvironmentLocal,
-	})
+		Progression:    &stubProgression{}, Goals: &stubGoals{},
+		Environment: platformconfig.EnvironmentLocal,
+	}
+	for _, one := range adjust {
+		one(&config)
+	}
+	handler, err := api.NewServer(config)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}

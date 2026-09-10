@@ -193,6 +193,11 @@ var proposedDigests = map[string]string{
 	// pins 1.1.0 and 1.0.0 and evaluates at the deterministic floor.
 	"rubric/practice-default": "sha256:933c41f2e1f0d62ecbd6c8eadacfda53d81a18bad4e9063346500d06eb081a9d",
 	"policy/practice-default": "sha256:de7d502a033d263c9346e45ac36a6f47c375df62087360c2e63f6c68cfc9729b",
+	// The catalogue, gaining the practice drills (PRC-04). The list was a
+	// constant inside the web application, which made adding a drill a
+	// deployment and made the coaching's drill keys unverifiable against
+	// anything somebody had written down.
+	"catalog": "sha256:782c1225a3b980880351a84d39776e291c29cc62c3e760920dd22b7f044a34bd",
 }
 
 func TestTheBytesAwaitingApprovalHaveNotMoved(t *testing.T) {

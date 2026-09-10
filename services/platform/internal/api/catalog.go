@@ -26,6 +26,18 @@ type CatalogueView struct {
 	Roles       []CatalogRole
 	Shapes      []InterviewShape
 	Personas    []CatalogPersona
+	Drills      []CatalogDrill
+}
+
+// CatalogDrill is a short spoken exercise a candidate can do alone.
+type CatalogDrill struct {
+	ID      string
+	Title   string
+	Minutes int
+	How     string
+	// Dimension is the delivery dimension it exercises, empty for a drill
+	// the coaching never selects on its own.
+	Dimension string
 }
 
 // Discipline is a profession the product serves.
@@ -171,8 +183,33 @@ func (c *catalog) ListPersonas(ctx context.Context, _ prepeetapi.ListPersonasReq
 	}, nil
 }
 
+// ListDrills answers the practice drills the catalogue offers.
+func (c *catalog) ListDrills(ctx context.Context, _ prepeetapi.ListDrillsRequestObject) (prepeetapi.ListDrillsResponseObject, error) {
+	view, refused := c.catalogue(ctx)
+	if refused != nil {
+		return *refused, nil
+	}
+
+	body := prepeetapi.DrillList{Drills: make([]prepeetapi.Drill, 0, len(view.Drills))}
+	for _, drill := range view.Drills {
+		encoded := prepeetapi.Drill{
+			ID: drill.ID, Title: drill.Title, Minutes: drill.Minutes, How: drill.How,
+		}
+		if drill.Dimension != "" {
+			dimension := drill.Dimension
+			encoded.Dimension = &dimension
+		}
+		body.Drills = append(body.Drills, encoded)
+	}
+	return prepeetapi.ListDrills200JSONResponse{
+		Body:    body,
+		Headers: prepeetapi.ListDrills200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
 // The failure type must speak these operations' responses.
 var (
+	_ prepeetapi.ListDrillsResponseObject          = failure{}
 	_ prepeetapi.ListDisciplinesResponseObject     = failure{}
 	_ prepeetapi.ListRolesResponseObject           = failure{}
 	_ prepeetapi.ListInterviewShapesResponseObject = failure{}
@@ -182,4 +219,7 @@ var (
 func (f failure) VisitListDisciplinesResponse(w http.ResponseWriter) error     { return f.write(w) }
 func (f failure) VisitListRolesResponse(w http.ResponseWriter) error           { return f.write(w) }
 func (f failure) VisitListInterviewShapesResponse(w http.ResponseWriter) error { return f.write(w) }
-func (f failure) VisitListPersonasResponse(w http.ResponseWriter) error        { return f.write(w) }
+func (f failure) VisitListDrillsResponse(w http.ResponseWriter) error {
+	return f.write(w)
+}
+func (f failure) VisitListPersonasResponse(w http.ResponseWriter) error { return f.write(w) }

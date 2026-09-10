@@ -74,5 +74,11 @@ func (a catalogAdapter) Catalogue(ctx context.Context, tenantID string) (api.Cat
 			BestFor: persona.BestFor, Shapes: persona.Shapes,
 		})
 	}
+	for _, drill := range parsed.Drills {
+		view.Drills = append(view.Drills, api.CatalogDrill{
+			ID: drill.ID, Title: drill.Title, Minutes: drill.Minutes,
+			How: drill.How, Dimension: drill.Dimension,
+		})
+	}
 	return view, nil
 }

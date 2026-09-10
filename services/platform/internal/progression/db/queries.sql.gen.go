@@ -27,13 +27,14 @@ func (q *Queries) DeleteRequirement(ctx context.Context, id string) (int64, erro
 
 const insertGoal = `-- name: InsertGoal :exec
 INSERT INTO progression.goals
-    (id, candidate_id, origin, origin_reference, competency_id, target_band,
-     rubric_reference, bands, status)
+    (id, candidate_id, origin, origin_reference, subject, competency_id,
+     target_band, rubric_reference, bands, status)
 VALUES ($1::uuid, $2::uuid,
         $3::text, $4::text,
         $5::text, $6::text,
-        $7::text, $8::text[],
-        $9::text)
+        $7::text,
+        $8::text, $9::text[],
+        $10::text)
 ON CONFLICT (id) DO NOTHING
 `
 
@@ -42,6 +43,7 @@ type InsertGoalParams struct {
 	CandidateID     string
 	Origin          string
 	OriginReference string
+	Subject         string
 	CompetencyID    string
 	TargetBand      string
 	RubricReference string
@@ -57,6 +59,7 @@ func (q *Queries) InsertGoal(ctx context.Context, arg InsertGoalParams) error {
 		arg.CandidateID,
 		arg.Origin,
 		arg.OriginReference,
+		arg.Subject,
 		arg.CompetencyID,
 		arg.TargetBand,
 		arg.RubricReference,
@@ -69,11 +72,13 @@ func (q *Queries) InsertGoal(ctx context.Context, arg InsertGoalParams) error {
 const insertMilestone = `-- name: InsertMilestone :exec
 INSERT INTO progression.goal_milestones
     (goal_id, candidate_id, band, rubric_reference, rubric_version,
-     observation_id, reached_at)
+     observation_id, evidence_ref, reached_at)
 VALUES ($1::uuid, $2::uuid,
         $3::text, $4::text,
-        $5::text, $6::uuid,
-        $7::timestamptz)
+        $5::text,
+        nullif($6::text, '')::uuid,
+        $7::text,
+        $8::timestamptz)
 ON CONFLICT (goal_id, band) DO NOTHING
 `
 
@@ -84,6 +89,7 @@ type InsertMilestoneParams struct {
 	RubricReference string
 	RubricVersion   string
 	ObservationID   string
+	EvidenceRef     string
 	ReachedAt       time.Time
 }
 
@@ -97,6 +103,7 @@ func (q *Queries) InsertMilestone(ctx context.Context, arg InsertMilestoneParams
 		arg.RubricReference,
 		arg.RubricVersion,
 		arg.ObservationID,
+		arg.EvidenceRef,
 		arg.ReachedAt,
 	)
 	return err
@@ -448,8 +455,8 @@ func (q *Queries) InsertSelfReport(ctx context.Context, arg InsertSelfReportPara
 }
 
 const listGoals = `-- name: ListGoals :many
-SELECT id::text AS id, origin, origin_reference, competency_id, target_band,
-       rubric_reference, bands, status, created_at
+SELECT id::text AS id, origin, origin_reference, subject, competency_id,
+       target_band, rubric_reference, bands, status, created_at
 FROM progression.goals
 ORDER BY created_at, id
 `
@@ -458,6 +465,7 @@ type ListGoalsRow struct {
 	ID              string
 	Origin          string
 	OriginReference string
+	Subject         string
 	CompetencyID    string
 	TargetBand      string
 	RubricReference string
@@ -481,6 +489,7 @@ func (q *Queries) ListGoals(ctx context.Context) ([]ListGoalsRow, error) {
 			&i.ID,
 			&i.Origin,
 			&i.OriginReference,
+			&i.Subject,
 			&i.CompetencyID,
 			&i.TargetBand,
 			&i.RubricReference,
@@ -500,7 +509,7 @@ func (q *Queries) ListGoals(ctx context.Context) ([]ListGoalsRow, error) {
 
 const listMilestones = `-- name: ListMilestones :many
 SELECT goal_id::text AS goal_id, band, rubric_reference, rubric_version,
-       observation_id::text AS observation_id, reached_at
+       coalesce(observation_id::text, evidence_ref) AS evidence_id, reached_at
 FROM progression.goal_milestones
 ORDER BY reached_at, goal_id, band
 `
@@ -510,7 +519,7 @@ type ListMilestonesRow struct {
 	Band            string
 	RubricReference string
 	RubricVersion   string
-	ObservationID   string
+	EvidenceID      string
 	ReachedAt       time.Time
 }
 
@@ -529,7 +538,7 @@ func (q *Queries) ListMilestones(ctx context.Context) ([]ListMilestonesRow, erro
 			&i.Band,
 			&i.RubricReference,
 			&i.RubricVersion,
-			&i.ObservationID,
+			&i.EvidenceID,
 			&i.ReachedAt,
 		); err != nil {
 			return nil, err

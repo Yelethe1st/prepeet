@@ -121,7 +121,7 @@ func serveCampaignsHolding(
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
-		Billing: &fakeBilling{}, Progression: &stubProgression{},
+		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{},
 		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: stub, Environment: config.EnvironmentLocal,
 	})

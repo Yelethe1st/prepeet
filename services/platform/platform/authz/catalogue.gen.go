@@ -38,6 +38,12 @@ const (
 	// that makes practice private, and no tenant authority satisfies it.
 	CandidatePracticeReadOwn Capability = "candidate.practice.read_own"
 
+	// Setting and pausing one's own goals. Owner-scoped like every other
+	// practice capability: a goal is a target somebody set for themselves,
+	// and an employer reaching one would make it a target somebody was
+	// set.
+	CandidatePracticeWriteOwn Capability = "candidate.practice.write_own"
+
 	// A candidate's own profile. Owner rather than tenant, because an
 	// employer must never reach it.
 	CandidateProfileReadOwn Capability = "candidate.profile.read_own"
@@ -194,6 +200,7 @@ var catalogue = map[Capability]Requirement{
 	CampaignRead:                  {Tenant: true},
 	CandidatePracticeDeleteOwn:    {Owner: true, StepUp: true},
 	CandidatePracticeReadOwn:      {Owner: true},
+	CandidatePracticeWriteOwn:     {Owner: true},
 	CandidateProfileReadOwn:       {Owner: true},
 	CandidateProfileWriteOwn:      {Owner: true},
 	ContentArtifactDraft:          {Platform: true},
@@ -300,6 +307,7 @@ var bundles = map[Role][]Capability{
 	RoleCandidate: {
 		CandidatePracticeDeleteOwn,
 		CandidatePracticeReadOwn,
+		CandidatePracticeWriteOwn,
 		CandidateProfileReadOwn,
 		CandidateProfileWriteOwn,
 		SessionAcceptInvitation,

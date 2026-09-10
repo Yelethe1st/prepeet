@@ -429,6 +429,21 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 		base.code = string(prepeetapi.NOTFOUND)
 		base.message = "There is no session at that identifier."
 		return base
+	case errors.Is(err, ErrGoalMissing):
+		base.status = http.StatusNotFound
+		base.code = string(prepeetapi.NOTFOUND)
+		base.message = "There is no goal at that identifier."
+		return base
+	case errors.Is(err, ErrGoalRequestEmpty):
+		base.status = http.StatusBadRequest
+		base.code = "GOAL_REQUEST_EMPTY"
+		base.message = "The request carried no goal to act on."
+		return base
+	case errors.Is(err, ErrGoalIncoherent):
+		base.status = http.StatusBadRequest
+		base.code = "GOAL_INCOHERENT"
+		base.message = err.Error()
+		return base
 	case errors.Is(err, ErrMemberMissing):
 		base.status = http.StatusNotFound
 		base.code = string(prepeetapi.NOTFOUND)

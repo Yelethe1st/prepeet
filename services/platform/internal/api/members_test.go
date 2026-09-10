@@ -80,8 +80,8 @@ func serveMembers(t *testing.T, identity *authorizingIdentity, members *fakeMemb
 		Settings:    &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{},
-		Environment:    config.EnvironmentLocal,
+		Progression:    &stubProgression{}, Goals: &stubGoals{},
+		Environment: config.EnvironmentLocal,
 	})
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -279,14 +279,14 @@ func TestUsageAndQuotaAskForBillingRead(t *testing.T) {
 func serveBilling(t *testing.T, identity *authorizingIdentity, billing *fakeBilling) (http.Handler, *fakeBilling) {
 	t.Helper()
 	handler, err := api.NewServer(api.ServerConfig{
-		Identity:       identity,
-		Candidates:     &fakeCandidates{},
-		Documents:      &fakeDocuments{},
-		Catalog:        &fakeCatalog{},
-		Interviews:     &fakeInterviews{},
-		Members:        &fakeMembers{},
-		Billing:        billing,
-		Progression:    &stubProgression{},
+		Identity:    identity,
+		Candidates:  &fakeCandidates{},
+		Documents:   &fakeDocuments{},
+		Catalog:     &fakeCatalog{},
+		Interviews:  &fakeInterviews{},
+		Members:     &fakeMembers{},
+		Billing:     billing,
+		Progression: &stubProgression{}, Goals: &stubGoals{},
 		SensitiveReads: &recordingAuditor{},
 		Settings:       &stubSettings{},
 		Invitations:    defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},

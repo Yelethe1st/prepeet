@@ -62,6 +62,13 @@ capabilities:
       Practice history is the candidate's alone. This is the capability that
       makes practice private, and no tenant authority satisfies it.
 
+  - name: candidate.practice.write_own
+    owner: true
+    reason: >-
+      Setting and pausing one's own goals. Owner-scoped like every other
+      practice capability: a goal is a target somebody set for themselves,
+      and an employer reaching one would make it a target somebody was set.
+
   - name: candidate.profile.read_own
     owner: true
     reason: >-
@@ -368,6 +375,7 @@ roles:
       - candidate.profile.read_own
       - candidate.profile.write_own
       - candidate.practice.read_own
+      - candidate.practice.write_own
       - candidate.practice.delete_own
       - session.create_practice
       - session.accept_invitation

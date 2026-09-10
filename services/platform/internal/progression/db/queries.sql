@@ -106,11 +106,12 @@ ORDER BY latest.discipline_id, latest.role_id, latest.standard_reference,
 -- A goal the candidate set. Idempotent on the identifier so a retried
 -- create converges rather than raising a second target for one decision.
 INSERT INTO progression.goals
-    (id, candidate_id, origin, origin_reference, competency_id, target_band,
-     rubric_reference, bands, status)
+    (id, candidate_id, origin, origin_reference, subject, competency_id,
+     target_band, rubric_reference, bands, status)
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(candidate_id)::uuid,
         sqlc.arg(origin)::text, sqlc.arg(origin_reference)::text,
-        sqlc.arg(competency_id)::text, sqlc.arg(target_band)::text,
+        sqlc.arg(subject)::text, sqlc.arg(competency_id)::text,
+        sqlc.arg(target_band)::text,
         sqlc.arg(rubric_reference)::text, sqlc.arg(bands)::text[],
         sqlc.arg(status)::text)
 ON CONFLICT (id) DO NOTHING;
@@ -118,8 +119,8 @@ ON CONFLICT (id) DO NOTHING;
 -- name: ListGoals :many
 -- Every goal this candidate has, retired ones included: a retired goal is
 -- part of the record of what they worked on, not a row to hide.
-SELECT id::text AS id, origin, origin_reference, competency_id, target_band,
-       rubric_reference, bands, status, created_at
+SELECT id::text AS id, origin, origin_reference, subject, competency_id,
+       target_band, rubric_reference, bands, status, created_at
 FROM progression.goals
 ORDER BY created_at, id;
 
@@ -135,17 +136,19 @@ WHERE id = sqlc.arg(id)::uuid;
 -- goal's progress safe to run as often as anybody likes.
 INSERT INTO progression.goal_milestones
     (goal_id, candidate_id, band, rubric_reference, rubric_version,
-     observation_id, reached_at)
+     observation_id, evidence_ref, reached_at)
 VALUES (sqlc.arg(goal_id)::uuid, sqlc.arg(candidate_id)::uuid,
         sqlc.arg(band)::text, sqlc.arg(rubric_reference)::text,
-        sqlc.arg(rubric_version)::text, sqlc.arg(observation_id)::uuid,
+        sqlc.arg(rubric_version)::text,
+        nullif(sqlc.arg(observation_id)::text, '')::uuid,
+        sqlc.arg(evidence_ref)::text,
         sqlc.arg(reached_at)::timestamptz)
 ON CONFLICT (goal_id, band) DO NOTHING;
 
 -- name: ListMilestones :many
 -- Everything earned, oldest first, across every goal.
 SELECT goal_id::text AS goal_id, band, rubric_reference, rubric_version,
-       observation_id::text AS observation_id, reached_at
+       coalesce(observation_id::text, evidence_ref) AS evidence_id, reached_at
 FROM progression.goal_milestones
 ORDER BY reached_at, goal_id, band;
 

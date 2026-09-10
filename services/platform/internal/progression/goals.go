@@ -29,6 +29,11 @@ import (
 // cannot say where it came from, what it targets, or on what scale.
 var ErrGoalIncoherent = errors.New("progression: the goal is incoherent")
 
+// ErrGoalNotFound says no goal at that identifier belongs to this
+// candidate. One answer for absent and for somebody else's, so a stranger
+// probing identifiers learns nothing either way.
+var ErrGoalNotFound = errors.New("progression: no such goal")
+
 // Where a goal came from. Recorded rather than inferred, because a goal
 // raised from a readiness gap, one adopted from a drill and one a
 // candidate chose outright deserve different words on a screen, and
@@ -37,6 +42,18 @@ const (
 	GoalFromGap        = "gap"
 	GoalFromDrill      = "drill"
 	GoalFromCompetency = "competency"
+)
+
+// What a goal measures.
+//
+// A different question from where it came from: origin is the person's
+// story and subject is what the tracking reads. A drill exercises a
+// delivery dimension, so a goal adopted from one measures that dimension;
+// borrowing a competency it does not measure would make the goal a label
+// with a row, which is what PRC-04 refuses.
+const (
+	SubjectCompetency = "competency"
+	SubjectDimension  = "delivery_dimension"
 )
 
 // A goal's lifecycle. Paused is deliberately not retired: a candidate
@@ -71,6 +88,13 @@ type Goal struct {
 	ID              string
 	Origin          string
 	OriginReference string
+	// Subject is what this goal measures: a rubric competency, or a
+	// delivery dimension. Empty reads as a competency, so every goal
+	// written before dimensions existed keeps its meaning.
+	Subject string
+	// CompetencyID is the subject's identifier, whichever subject it is.
+	// Named for the only subject that existed when the type was written;
+	// the column is named the same way for the same reason.
 	CompetencyID    string
 	TargetBand      string
 	RubricReference string
@@ -128,6 +152,11 @@ type GoalProgress struct {
 // back from the database is as much a Goal as one just built, and the
 // guarantee has to hold for both.
 func (g Goal) Validate() error {
+	switch g.SubjectKind() {
+	case SubjectCompetency, SubjectDimension:
+	default:
+		return fmt.Errorf("%w: %q is not something a goal can measure", ErrGoalIncoherent, g.Subject)
+	}
 	switch g.Origin {
 	case GoalFromGap, GoalFromDrill, GoalFromCompetency:
 	default:
@@ -139,7 +168,7 @@ func (g Goal) Validate() error {
 		return fmt.Errorf("%w: %q is not a goal lifecycle state", ErrGoalIncoherent, g.Status)
 	}
 	if g.CompetencyID == "" {
-		return fmt.Errorf("%w: a goal with no competency measures nothing", ErrGoalIncoherent)
+		return fmt.Errorf("%w: a goal with no subject measures nothing", ErrGoalIncoherent)
 	}
 	if g.RubricReference == "" {
 		return fmt.Errorf("%w: without a rubric reference nothing states which readings count", ErrGoalIncoherent)
@@ -157,6 +186,15 @@ func (g Goal) Validate() error {
 		return fmt.Errorf("%w: target band %q is not on this goal's scale", ErrGoalIncoherent, g.TargetBand)
 	}
 	return nil
+}
+
+// SubjectKind answers what this goal measures, treating the empty string
+// as a competency so goals written before dimensions existed still read.
+func (g Goal) SubjectKind() string {
+	if g.Subject == "" {
+		return SubjectCompetency
+	}
+	return g.Subject
 }
 
 // TrackGoal answers what a goal's evidence says, and which milestones that

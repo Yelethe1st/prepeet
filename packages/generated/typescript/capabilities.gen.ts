@@ -40,6 +40,12 @@ export const CAPABILITIES = [
   // that makes practice private, and no tenant authority satisfies it.
   "candidate.practice.read_own",
 
+  // Setting and pausing one's own goals. Owner-scoped like every other
+  // practice capability: a goal is a target somebody set for themselves,
+  // and an employer reaching one would make it a target somebody was
+  // set.
+  "candidate.practice.write_own",
+
   // A candidate's own profile. Owner rather than tenant, because an
   // employer must never reach it.
   "candidate.profile.read_own",
@@ -244,6 +250,7 @@ export const BUNDLES = {
     "candidate.profile.read_own",
     "candidate.profile.write_own",
     "candidate.practice.read_own",
+    "candidate.practice.write_own",
     "candidate.practice.delete_own",
     "session.create_practice",
     "session.accept_invitation",
@@ -337,6 +344,7 @@ export const CAPABILITY_REASONS = {
   "campaign.read": "Reading campaigns inside one tenant. Unscoped, because a recruiter may see which campaigns exist before being assigned to one.",
   "candidate.practice.delete_own": "Deleting practice history is irreversible, so it needs recent authentication rather than a session opened this morning.",
   "candidate.practice.read_own": "Practice history is the candidate's alone. This is the capability that makes practice private, and no tenant authority satisfies it.",
+  "candidate.practice.write_own": "Setting and pausing one's own goals. Owner-scoped like every other practice capability: a goal is a target somebody set for themselves, and an employer reaching one would make it a target somebody was set.",
   "candidate.profile.read_own": "A candidate's own profile. Owner rather than tenant, because an employer must never reach it.",
   "candidate.profile.write_own": "Only the candidate edits their own profile. Nobody edits it on their behalf.",
   "content.artifact_draft": "Drafting a platform artifact - a persona, prompt, rubric or policy. Platform authority because these shape every tenant's interviews; a draft changes nothing until somebody else publishes it.",

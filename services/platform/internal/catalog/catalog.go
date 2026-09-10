@@ -72,17 +72,49 @@ type Role struct {
 	Shapes       []string `json:"shapes"`
 }
 
+// Drill is a short spoken exercise a candidate can practise on its own,
+// between interviews.
+//
+// Catalogued rather than coded for the reason every other entry here is:
+// a drill is content. The delivery coaching selects drills by key, and the
+// key it selects has to exist here or the screen would offer an exercise
+// nobody wrote. That cross-check is a test rather than a comment.
+type Drill struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Minutes is roughly how long it takes, so somebody can decide whether
+	// they have time for it now.
+	Minutes int `json:"minutes"`
+	// How is the instruction, in the second person, and is the whole of the
+	// drill: a drill nobody can do from the screen is a title.
+	How string `json:"how"`
+	// Dimension is which delivery dimension it exercises, which is what
+	// makes a selected drill traceable to the observation that selected it.
+	// Empty for a drill the coaching never selects on its own.
+	Dimension string `json:"dimension,omitempty"`
+}
+
 // Catalogue is one parsed, coherent catalogue document.
 type Catalogue struct {
 	Disciplines []Discipline `json:"disciplines"`
 	Shapes      []Shape      `json:"shapes"`
 	Personas    []Persona    `json:"personas"`
 	Roles       []Role       `json:"roles"`
+	// Drills the practice surfaces offer. Optional: a catalogue authored
+	// before drills were content still parses and serves interviews.
+	Drills []Drill `json:"drills,omitempty"`
 
 	disciplines map[string]Discipline
 	shapes      map[string]Shape
 	personas    map[string]Persona
 	roles       map[string]Role
+	drills      map[string]Drill
+}
+
+// Drill answers one drill by id.
+func (c Catalogue) Drill(id string) (Drill, bool) {
+	drill, known := c.drills[id]
+	return drill, known
 }
 
 // Selection is what a wizard submits: one entry from each collection.
@@ -174,6 +206,25 @@ func Parse(body json.RawMessage) (Catalogue, error) {
 			}
 		}
 		parsed.roles[role.ID] = role
+	}
+
+	parsed.drills = map[string]Drill{}
+	for _, drill := range parsed.Drills {
+		if drill.ID == "" || drill.Title == "" {
+			return Catalogue{}, fmt.Errorf("%w: a drill is missing its id or title", ErrIncoherent)
+		}
+		if _, seen := parsed.drills[drill.ID]; seen {
+			return Catalogue{}, fmt.Errorf("%w: drill %q appears twice", ErrIncoherent, drill.ID)
+		}
+		if drill.How == "" {
+			// A drill nobody can do from the screen is a title, and a title
+			// in a list of exercises is worse than an absence.
+			return Catalogue{}, fmt.Errorf("%w: drill %q says how to do nothing", ErrIncoherent, drill.ID)
+		}
+		if drill.Minutes <= 0 {
+			return Catalogue{}, fmt.Errorf("%w: drill %q takes no time", ErrIncoherent, drill.ID)
+		}
+		parsed.drills[drill.ID] = drill
 	}
 
 	return parsed, nil

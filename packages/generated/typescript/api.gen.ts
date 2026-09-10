@@ -4486,6 +4486,30 @@ export interface components {
             accessibility_notes?: string;
             notify_product_updates: boolean;
             notify_practice_reminders: boolean;
+            /**
+             * @description Being told when your own results are ready. Its own answer
+             *     rather than part of the reminders one: nudging somebody to
+             *     practise and telling them an outcome they are waiting for are
+             *     different questions.
+             */
+            notify_results?: boolean;
+            /**
+             * @description When you would rather not hear from us, in your own local time.
+             *     Absent means no quiet hours, which is different from a window
+             *     of zero length. A message due inside the window arrives when it
+             *     ends rather than being dropped.
+             */
+            quiet_hours?: {
+                /** @description Minutes from local midnight. A window that wraps midnight is normal. */
+                start_minute: number;
+                end_minute: number;
+                /**
+                 * @description The IANA zone the window is expressed in. Empty applies it
+                 *     in UTC rather than guessing from an address nobody asked
+                 *     for.
+                 */
+                time_zone?: string;
+            };
         };
         RegisterRequest: {
             /** Format: email */

@@ -10,8 +10,24 @@ SELECT user_id::text AS user_id, disciplines, target_roles,
        coalesce(default_pressure, '')::text AS default_pressure,
        extended_time, captions, reduced_motion,
        coalesce(accessibility_notes, '')::text AS accessibility_notes,
-       notify_product_updates, notify_practice_reminders,
+       notify_product_updates, notify_practice_reminders, notify_results,
+       coalesce(quiet_hours_start_minute, -1)::integer AS quiet_hours_start_minute,
+       coalesce(quiet_hours_end_minute, -1)::integer AS quiet_hours_end_minute,
+       time_zone,
        created_at, updated_at
+FROM candidate.profiles
+WHERE user_id = sqlc.arg(user_id)::uuid;
+
+-- name: NotificationPreferences :one
+-- What one candidate has said about being contacted, and where they are.
+--
+-- Its own query rather than the whole profile, because the worker reads it
+-- for one decision and has no business seeing somebody's career context to
+-- make it.
+SELECT notify_results,
+       coalesce(quiet_hours_start_minute, -1)::integer AS quiet_hours_start_minute,
+       coalesce(quiet_hours_end_minute, -1)::integer AS quiet_hours_end_minute,
+       time_zone
 FROM candidate.profiles
 WHERE user_id = sqlc.arg(user_id)::uuid;
 
@@ -23,14 +39,22 @@ INSERT INTO candidate.profiles
     (user_id, disciplines, target_roles, seniority, career_context,
      default_duration_minutes, default_style, default_pressure,
      extended_time, captions, reduced_motion, accessibility_notes,
-     notify_product_updates, notify_practice_reminders)
+     notify_product_updates, notify_practice_reminders, notify_results,
+     quiet_hours_start_minute, quiet_hours_end_minute, time_zone)
 VALUES (sqlc.arg(user_id)::uuid, sqlc.arg(disciplines)::text[], sqlc.arg(target_roles)::text[],
         nullif(sqlc.arg(seniority)::text, ''), nullif(sqlc.arg(career_context)::text, ''),
         nullif(sqlc.arg(default_duration_minutes)::integer, 0),
         nullif(sqlc.arg(default_style)::text, ''), nullif(sqlc.arg(default_pressure)::text, ''),
         sqlc.arg(extended_time)::boolean, sqlc.arg(captions)::boolean,
         sqlc.arg(reduced_motion)::boolean, nullif(sqlc.arg(accessibility_notes)::text, ''),
-        sqlc.arg(notify_product_updates)::boolean, sqlc.arg(notify_practice_reminders)::boolean)
+        sqlc.arg(notify_product_updates)::boolean, sqlc.arg(notify_practice_reminders)::boolean,
+        sqlc.arg(notify_results)::boolean,
+        -- Minus one is the wire's "unset", because a nullable integer
+        -- argument through sqlc is a pointer at every call site and this
+        -- value is never a real minute.
+        nullif(sqlc.arg(quiet_hours_start_minute)::integer, -1),
+        nullif(sqlc.arg(quiet_hours_end_minute)::integer, -1),
+        sqlc.arg(time_zone)::text)
 ON CONFLICT (user_id) DO UPDATE SET
     disciplines = excluded.disciplines,
     target_roles = excluded.target_roles,
@@ -45,6 +69,10 @@ ON CONFLICT (user_id) DO UPDATE SET
     accessibility_notes = excluded.accessibility_notes,
     notify_product_updates = excluded.notify_product_updates,
     notify_practice_reminders = excluded.notify_practice_reminders,
+    notify_results = excluded.notify_results,
+    quiet_hours_start_minute = excluded.quiet_hours_start_minute,
+    quiet_hours_end_minute = excluded.quiet_hours_end_minute,
+    time_zone = excluded.time_zone,
     updated_at = now();
 
 -- name: NextDocumentVersion :one

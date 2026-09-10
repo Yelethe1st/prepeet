@@ -87,3 +87,33 @@ export async function uploadCv(file: File): Promise<Document> {
     throw error;
   }
 }
+
+/** The candidate's own profile, as the contract carries it. */
+export type CandidateProfile = components["schemas"]["CandidateProfile"];
+
+/**
+ * The profile, possibly empty.
+ *
+ * A candidate who never saved gets the empty one rather than an error,
+ * because a partial profile is usable and the first visit must not look
+ * broken.
+ */
+export async function getProfile(): Promise<CandidateProfile> {
+  return apiFetch<CandidateProfile>("/me/profile");
+}
+
+/**
+ * Save the whole profile.
+ *
+ * Whole-record rather than a patch, matching the server: the profile is
+ * one screen, the screen submits what it shows, and field-level merges are
+ * where two tabs quietly assemble a profile neither of them displayed.
+ */
+export async function saveProfile(
+  profile: CandidateProfile,
+): Promise<CandidateProfile> {
+  return apiFetch<CandidateProfile>("/me/profile", {
+    method: "PUT",
+    body: profile,
+  });
+}

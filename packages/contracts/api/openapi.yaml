@@ -6890,6 +6890,37 @@ components:
           type: boolean
         notify_practice_reminders:
           type: boolean
+        notify_results:
+          type: boolean
+          description: |
+            Being told when your own results are ready. Its own answer
+            rather than part of the reminders one: nudging somebody to
+            practise and telling them an outcome they are waiting for are
+            different questions.
+        quiet_hours:
+          type: object
+          description: |
+            When you would rather not hear from us, in your own local time.
+            Absent means no quiet hours, which is different from a window
+            of zero length. A message due inside the window arrives when it
+            ends rather than being dropped.
+          required: [start_minute, end_minute]
+          properties:
+            start_minute:
+              type: integer
+              minimum: 0
+              maximum: 1439
+              description: Minutes from local midnight. A window that wraps midnight is normal.
+            end_minute:
+              type: integer
+              minimum: 0
+              maximum: 1439
+            time_zone:
+              type: string
+              description: |
+                The IANA zone the window is expressed in. Empty applies it
+                in UTC rather than guessing from an address nobody asked
+                for.
 
     RegisterRequest:
       type: object

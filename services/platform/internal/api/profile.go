@@ -38,6 +38,9 @@ type Profile struct {
 	AccessibilityNotes      string
 	NotifyProductUpdates    bool
 	NotifyPracticeReminders bool
+	NotifyResults           bool
+	// QuietHours is when the candidate would rather not hear from us.
+	QuietHours QuietHoursView
 }
 
 // ErrProfileInvalid carries a field-level refusal from the candidate context.
@@ -48,6 +51,30 @@ type ErrProfileInvalid struct {
 }
 
 func (e *ErrProfileInvalid) Error() string { return "api: " + e.Code + ": " + e.Message }
+
+// quietHoursBody is the contract's own shape for the window. An alias to
+// the generated anonymous struct, so the mapping stays assignment.
+type quietHoursBody = struct {
+	EndMinute int `json:"end_minute"`
+
+	// StartMinute Minutes from local midnight. A window that wraps midnight is normal.
+	StartMinute int `json:"start_minute"`
+
+	// TimeZone The IANA zone the window is expressed in. Empty applies it
+	// in UTC rather than guessing from an address nobody asked
+	// for.
+	TimeZone *string `json:"time_zone,omitempty"`
+}
+
+// QuietHoursView is a window in the candidate's own local day, in
+// minutes from midnight. Set says whether they have one at all, which is
+// different from a window of zero length.
+type QuietHoursView struct {
+	StartMinute int
+	EndMinute   int
+	Zone        string
+	Set         bool
+}
 
 // profile handles the /me/profile operations.
 type profile struct {
@@ -121,6 +148,19 @@ func profileBody(profile Profile) prepeetapi.CandidateProfile {
 		NotifyProductUpdates:    profile.NotifyProductUpdates,
 		NotifyPracticeReminders: profile.NotifyPracticeReminders,
 	}
+	notify := profile.NotifyResults
+	body.NotifyResults = &notify
+	if profile.QuietHours.Set {
+		window := quietHoursBody{
+			StartMinute: profile.QuietHours.StartMinute,
+			EndMinute:   profile.QuietHours.EndMinute,
+		}
+		if profile.QuietHours.Zone != "" {
+			zone := profile.QuietHours.Zone
+			window.TimeZone = &zone
+		}
+		body.QuietHours = &window
+	}
 	setIf(&body.Seniority, profile.Seniority)
 	setIf(&body.CareerContext, profile.CareerContext)
 	setIf(&body.DefaultStyle, profile.DefaultStyle)
@@ -145,6 +185,9 @@ func profileFromBody(body *prepeetapi.CandidateProfile) Profile {
 		ReducedMotion:           body.ReducedMotion,
 		NotifyProductUpdates:    body.NotifyProductUpdates,
 		NotifyPracticeReminders: body.NotifyPracticeReminders,
+		// Absent means on, which is what a candidate who has never opened
+		// the settings screen has and what the column defaults to.
+		NotifyResults: body.NotifyResults == nil || *body.NotifyResults,
 	}
 	profile.Seniority = deref(body.Seniority)
 	profile.CareerContext = deref(body.CareerContext)
@@ -155,6 +198,14 @@ func profileFromBody(body *prepeetapi.CandidateProfile) Profile {
 	}
 	if body.DefaultPressure != nil {
 		profile.DefaultPressure = string(*body.DefaultPressure)
+	}
+	if body.QuietHours != nil {
+		profile.QuietHours = QuietHoursView{
+			StartMinute: body.QuietHours.StartMinute,
+			EndMinute:   body.QuietHours.EndMinute,
+			Zone:        deref(body.QuietHours.TimeZone),
+			Set:         true,
+		}
 	}
 	return profile
 }

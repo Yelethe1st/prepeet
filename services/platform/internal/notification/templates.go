@@ -80,6 +80,25 @@ type ScreeningInvitation struct {
 
 func (ScreeningInvitation) template() string { return "screening-invitation" }
 
+// PracticeResultsReady tells a candidate their own results are waiting.
+//
+// The one message this product sends about somebody's own performance,
+// and it deliberately says nothing about it: no band, no competency, no
+// "you did well". An email is read on a phone in a queue and forwarded
+// without thinking, and a result belongs behind the sign-in that
+// protects it. The template's variables make that structural rather than
+// remembered, because there is no field here a score could be put in.
+type PracticeResultsReady struct {
+	// Role is what the session was for, so somebody with several sessions
+	// knows which one this is about. Not an outcome: a role title is what
+	// they chose, not what we concluded.
+	Role string
+	// Link is the results page, behind the ordinary sign-in.
+	Link string
+}
+
+func (PracticeResultsReady) template() string { return "practice-results-ready" }
+
 // OTP carries a one-time code.
 type OTP struct {
 	// Code is the short-lived numeric code. A code rather than a link, for the
@@ -169,6 +188,22 @@ is used, and you decide whether to go ahead.
 
 If you were not expecting this, you can ignore it; nothing happens until you open
 the link and agree.`,
+	},
+	"practice-results-ready": {
+		version: "1",
+		subject: "Your practice results are ready",
+		body: `Your results for the {{.Role}} practice interview are ready.
+
+{{.Link}}
+
+They are visible only to you, and they include the exact sentences behind
+every part of them, so you can see what each conclusion was drawn from.
+
+This email says nothing about how the interview went, on purpose: that
+belongs behind your sign-in rather than in a message anybody could read
+over your shoulder.
+
+You can turn these off in your profile at any time.`,
 	},
 }
 

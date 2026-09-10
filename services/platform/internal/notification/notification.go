@@ -68,6 +68,38 @@ func (n *Queue) Enqueue(ctx context.Context, tx pgx.Tx, recipient string, input 
 	return mailID, nil
 }
 
+// EnqueueOnce stores a message that must exist at most once, deferred
+// past the recipient's quiet hours.
+//
+// Answers whether this call is the one that stored it, so a caller can
+// tell "sent" from "already sent" without reading anything back. A second
+// call with the same key is a no-op rather than an error: the outbox
+// redelivers and workflows retry, and both are correct behaviour that
+// must not produce a second message.
+func (n *Queue) EnqueueOnce(ctx context.Context, tx pgx.Tx, recipient, dedupeKey string, sendAfter time.Time, input Input) (bool, error) {
+	if recipient == "" {
+		return false, errors.New("notification: an email needs a recipient")
+	}
+	if dedupeKey == "" {
+		return false, errors.New("notification: a deduplicated email needs a key")
+	}
+
+	rendered, err := Render(input)
+	if err != nil {
+		return false, err
+	}
+	stored, err := db.New(tx).EnqueueOnce(ctx, db.EnqueueOnceParams{
+		ID: id.New().String(), Recipient: recipient,
+		Template: rendered.Template, TemplateVersion: rendered.Version,
+		Subject: rendered.Subject, Body: rendered.Body,
+		DedupeKey: dedupeKey, SendAfter: sendAfter,
+	})
+	if err != nil {
+		return false, fmt.Errorf("notification: enqueueing %s: %w", rendered.Template, err)
+	}
+	return stored > 0, nil
+}
+
 // Pending is one claimed email, ready to hand to the transport.
 type Pending struct {
 	ID        string

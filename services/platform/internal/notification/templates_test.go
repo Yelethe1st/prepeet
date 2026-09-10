@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -25,6 +26,10 @@ var inputs = map[string]Input{
 	"password-reset": PasswordReset{Link: "https://app.example.test/reset?token=TOKEN", ExpiresMinutes: 30},
 	"magic-link":     MagicLink{Link: "https://app.example.test/magic?token=TOKEN", ExpiresMinutes: 15},
 	"otp":            OTP{Code: "000000", ExpiresMinutes: 10},
+	"practice-results-ready": PracticeResultsReady{
+		Role: "Senior Backend Engineer",
+		Link: "https://app.example.test/session/SESSION/results",
+	},
 	"screening-invitation": ScreeningInvitation{
 		Employer: "Northwind Health", Role: "Registered Nurse, Intensive Care",
 		Link: "https://app.example.test/invitations/accept?token=TOKEN", ExpiresHours: 72,
@@ -101,7 +106,16 @@ func TestEveryExpiryIsStatedToTheRecipient(t *testing.T) {
 	// Any unit, not only minutes: a sign-in link lives for minutes and an
 	// invitation for days, and pinning the assertion to "minutes" would force
 	// an invitation to lie about its own lifetime to satisfy a test.
+	//
+	// Only templates that actually expire. The rule was written when every
+	// message carried a token, and applied to all of them it would force a
+	// message with no deadline to invent one to pass. The variables decide:
+	// a template whose input carries an expiry must state it, and one whose
+	// input does not is not asked to.
 	for name, input := range inputs {
+		if !carriesAnExpiry(input) {
+			continue
+		}
 		rendered, err := Render(input)
 		if err != nil {
 			t.Fatalf("rendering %s: %v", name, err)
@@ -110,6 +124,30 @@ func TestEveryExpiryIsStatedToTheRecipient(t *testing.T) {
 			!strings.Contains(rendered.Body, "hours") {
 			t.Errorf("%s does not tell the recipient how long they have", name)
 		}
+	}
+}
+
+// carriesAnExpiry reports whether a template's variables include one, read
+// from the struct rather than from a list somebody maintains: a new
+// template with an expiry is covered without anybody remembering to add it.
+func carriesAnExpiry(input Input) bool {
+	value := reflect.ValueOf(input)
+	for i := 0; i < value.NumField(); i++ {
+		if strings.HasPrefix(value.Type().Field(i).Name, "Expires") {
+			return true
+		}
+	}
+	return false
+}
+
+func TestATemplateWithoutAnExpiryIsStillCheckedForOne(t *testing.T) {
+	// The reader above is what decides which templates the expiry rule
+	// applies to, so a mistake in it would silently exempt everything.
+	if !carriesAnExpiry(MagicLink{Link: "l", ExpiresMinutes: 1}) {
+		t.Fatal("a template that expires was read as one that does not")
+	}
+	if carriesAnExpiry(PracticeResultsReady{Role: "r", Link: "l"}) {
+		t.Fatal("a template with no expiry was read as one that has one")
 	}
 }
 

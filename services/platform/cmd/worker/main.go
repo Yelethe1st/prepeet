@@ -28,6 +28,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/candidate"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/identity"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/notification"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/operations"
@@ -188,6 +189,18 @@ func main() {
 			evaluationFailure = recordEvaluationFailure(interview.NewStore(pool))
 			transition := recordEvaluationCompleted(interview.NewStore(pool))
 			project := appendObservations(evaluation.NewStore(pool), progression.NewStore(pool))
+			// Telling the candidate their results are ready (PRC-05).
+			// Composed here because it needs four contexts and none of
+			// them may see the others.
+			tell := notifyResultsReady(resultsNotifier{
+				sessions:   interview.NewStore(pool),
+				profiles:   candidate.NewStore(pool),
+				people:     identity.NewRepository(pool),
+				mail:       notification.NewQueue(pool),
+				pool:       pool,
+				appBaseURL: cfg.WebBaseURL,
+				log:        log,
+			})
 			evaluationCompleted = func(ctx context.Context, event outbox.Pending) error {
 				// Both idempotent, so a partial failure retries into the
 				// same state: the transition is guarded by the machine,
@@ -195,7 +208,13 @@ func main() {
 				if err := transition(ctx, event); err != nil {
 					return err
 				}
-				return project(ctx, event)
+				if err := project(ctx, event); err != nil {
+					return err
+				}
+				// Last, and never able to fail the event: a courtesy on
+				// top of a result that already exists must not hold the
+				// state machine that publishes results for everybody else.
+				return tell(ctx, event)
 			}
 			if cfg.LiveKitAPIURL != "" {
 				recorderGrants, err := realtime.NewGrants(realtime.Config{

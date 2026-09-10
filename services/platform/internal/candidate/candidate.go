@@ -46,12 +46,42 @@ type Profile struct {
 
 	NotifyProductUpdates    bool
 	NotifyPracticeReminders bool
+	// NotifyResults is being told your own results are ready. Its own
+	// answer rather than part of the reminders one: nudging somebody to
+	// practise and telling them an outcome they are waiting for are
+	// different questions, and somebody may well want one and not the
+	// other.
+	NotifyResults bool
+
+	// QuietHours is when this candidate would rather not hear from us, in
+	// their own local time. Zero means they have not said, which is
+	// different from a window of zero length.
+	QuietHours QuietHours
 
 	UpdatedAt time.Time
 }
 
+// QuietHours is a window in the candidate's own local day.
+//
+// Minutes from midnight rather than a time, because the arithmetic is
+// minutes and a time carries a date nobody has. A window that wraps
+// midnight is the normal case: most people's quiet hours do.
+type QuietHours struct {
+	StartMinute int
+	EndMinute   int
+	// Zone is the IANA name the window is expressed in. Empty means the
+	// candidate set hours and did not say where they are, and the window
+	// is then applied in UTC rather than guessed at from an address
+	// nobody asked for.
+	Zone string
+	// Set says whether the candidate has quiet hours at all.
+	Set bool
+}
+
 // Validation refusals, each a stable code the API maps to a field error.
 var (
+	ErrQuietHoursInvalid    = errors.New("candidate: QUIET_HOURS_INVALID: quiet hours are minutes from midnight, both ends or neither")
+	ErrTimeZoneUnknown      = errors.New("candidate: TIME_ZONE_UNKNOWN: that is not a time zone this system knows")
 	ErrCareerContextTooLong = errors.New("candidate: CAREER_CONTEXT_TOO_LONG: keep the career context under 4000 characters")
 	ErrTooManyEntries       = errors.New("candidate: TOO_MANY_ENTRIES: at most 20 disciplines or target roles")
 	ErrEntryTooLong         = errors.New("candidate: ENTRY_TOO_LONG: keep each discipline or role under 80 characters")
@@ -115,6 +145,22 @@ func validate(profile Profile) error {
 		(profile.DefaultDurationMinutes < 10 || profile.DefaultDurationMinutes > 90) {
 		return ErrDurationOutOfRange
 	}
+	if profile.QuietHours.Set {
+		for _, minute := range []int{profile.QuietHours.StartMinute, profile.QuietHours.EndMinute} {
+			if minute < 0 || minute > 1439 {
+				return ErrQuietHoursInvalid
+			}
+		}
+	}
+	if zone := strings.TrimSpace(profile.QuietHours.Zone); zone != "" {
+		// Checked here rather than trusted, because a zone this process
+		// cannot load would make the window silently mean UTC, and
+		// somebody would be woken at the wrong hour by a setting that
+		// looked correct on the screen where they set it.
+		if _, err := time.LoadLocation(zone); err != nil {
+			return ErrTimeZoneUnknown
+		}
+	}
 	return nil
 }
 
@@ -162,7 +208,11 @@ func (s *Store) Get(ctx context.Context, userID string) (Profile, error) {
 
 	row, err := db.New(tx).GetProfile(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Profile{NotifyPracticeReminders: true}, nil
+		// The empty profile every candidate has before their first save.
+		// Both notification defaults are on, which is what the columns
+		// default to: a candidate who never opened the settings screen
+		// should be told when their own results arrive.
+		return Profile{NotifyPracticeReminders: true, NotifyResults: true}, nil
 	}
 	if err != nil {
 		return Profile{}, fmt.Errorf("candidate: reading profile: %w", err)
@@ -181,7 +231,60 @@ func (s *Store) Get(ctx context.Context, userID string) (Profile, error) {
 		AccessibilityNotes:      row.AccessibilityNotes,
 		NotifyProductUpdates:    row.NotifyProductUpdates,
 		NotifyPracticeReminders: row.NotifyPracticeReminders,
+		NotifyResults:           row.NotifyResults,
+		QuietHours:              quietHoursOf(int(row.QuietHoursStartMinute), int(row.QuietHoursEndMinute), row.TimeZone),
 		UpdatedAt:               row.UpdatedAt,
+	}, nil
+}
+
+// quietHoursOf reads the stored window, treating the sentinel as absent.
+//
+// The database has null for "no quiet hours" and the query maps it to
+// minus one, because a nullable integer through sqlc is a pointer at every
+// call site for a value that is never a real minute.
+func quietHoursOf(start, end int, zone string) QuietHours {
+	if start < 0 || end < 0 {
+		return QuietHours{Zone: zone}
+	}
+	return QuietHours{StartMinute: start, EndMinute: end, Zone: zone, Set: true}
+}
+
+// quietMinute writes the sentinel back for a candidate with no window.
+func quietMinute(hours QuietHours, minute int) int32 {
+	if !hours.Set {
+		return -1
+	}
+	return int32(minute)
+}
+
+// NotificationPreferences answers what one candidate said about being
+// contacted, without reading the rest of their profile.
+//
+// Read as the candidate, like everything else here. The worker acts on
+// their behalf and sets their scope; nothing here can read a preference
+// belonging to somebody else.
+func (s *Store) NotificationPreferences(ctx context.Context, userID string) (Profile, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Profile{}, fmt.Errorf("candidate: beginning preferences read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := database.SetUser(ctx, tx, userID); err != nil {
+		return Profile{}, err
+	}
+	row, err := db.New(tx).NotificationPreferences(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// No saved profile is the default, not a refusal: a candidate who
+		// never opened the settings screen still gets their results.
+		return Profile{NotifyPracticeReminders: true, NotifyResults: true}, nil
+	}
+	if err != nil {
+		return Profile{}, fmt.Errorf("candidate: reading preferences: %w", err)
+	}
+	return Profile{
+		NotifyResults: row.NotifyResults,
+		QuietHours: quietHoursOf(
+			int(row.QuietHoursStartMinute), int(row.QuietHoursEndMinute), row.TimeZone),
 	}, nil
 }
 
@@ -211,6 +314,10 @@ func (s *Store) Upsert(ctx context.Context, userID string, profile Profile) erro
 		AccessibilityNotes:      profile.AccessibilityNotes,
 		NotifyProductUpdates:    profile.NotifyProductUpdates,
 		NotifyPracticeReminders: profile.NotifyPracticeReminders,
+		NotifyResults:           profile.NotifyResults,
+		QuietHoursStartMinute:   quietMinute(profile.QuietHours, profile.QuietHours.StartMinute),
+		QuietHoursEndMinute:     quietMinute(profile.QuietHours, profile.QuietHours.EndMinute),
+		TimeZone:                strings.TrimSpace(profile.QuietHours.Zone),
 	}); err != nil {
 		return fmt.Errorf("candidate: saving profile: %w", err)
 	}

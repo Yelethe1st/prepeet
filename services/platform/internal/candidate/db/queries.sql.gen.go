@@ -83,7 +83,10 @@ SELECT user_id::text AS user_id, disciplines, target_roles,
        coalesce(default_pressure, '')::text AS default_pressure,
        extended_time, captions, reduced_motion,
        coalesce(accessibility_notes, '')::text AS accessibility_notes,
-       notify_product_updates, notify_practice_reminders,
+       notify_product_updates, notify_practice_reminders, notify_results,
+       coalesce(quiet_hours_start_minute, -1)::integer AS quiet_hours_start_minute,
+       coalesce(quiet_hours_end_minute, -1)::integer AS quiet_hours_end_minute,
+       time_zone,
        created_at, updated_at
 FROM candidate.profiles
 WHERE user_id = $1::uuid
@@ -104,6 +107,10 @@ type GetProfileRow struct {
 	AccessibilityNotes      string
 	NotifyProductUpdates    bool
 	NotifyPracticeReminders bool
+	NotifyResults           bool
+	QuietHoursStartMinute   int32
+	QuietHoursEndMinute     int32
+	TimeZone                string
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
 }
@@ -128,6 +135,10 @@ func (q *Queries) GetProfile(ctx context.Context, userID string) (GetProfileRow,
 		&i.AccessibilityNotes,
 		&i.NotifyProductUpdates,
 		&i.NotifyPracticeReminders,
+		&i.NotifyResults,
+		&i.QuietHoursStartMinute,
+		&i.QuietHoursEndMinute,
+		&i.TimeZone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -466,6 +477,39 @@ func (q *Queries) NextDocumentVersion(ctx context.Context, arg NextDocumentVersi
 	return next_version, err
 }
 
+const notificationPreferences = `-- name: NotificationPreferences :one
+SELECT notify_results,
+       coalesce(quiet_hours_start_minute, -1)::integer AS quiet_hours_start_minute,
+       coalesce(quiet_hours_end_minute, -1)::integer AS quiet_hours_end_minute,
+       time_zone
+FROM candidate.profiles
+WHERE user_id = $1::uuid
+`
+
+type NotificationPreferencesRow struct {
+	NotifyResults         bool
+	QuietHoursStartMinute int32
+	QuietHoursEndMinute   int32
+	TimeZone              string
+}
+
+// What one candidate has said about being contacted, and where they are.
+//
+// Its own query rather than the whole profile, because the worker reads it
+// for one decision and has no business seeing somebody's career context to
+// make it.
+func (q *Queries) NotificationPreferences(ctx context.Context, userID string) (NotificationPreferencesRow, error) {
+	row := q.db.QueryRow(ctx, notificationPreferences, userID)
+	var i NotificationPreferencesRow
+	err := row.Scan(
+		&i.NotifyResults,
+		&i.QuietHoursStartMinute,
+		&i.QuietHoursEndMinute,
+		&i.TimeZone,
+	)
+	return i, err
+}
+
 const reviewFact = `-- name: ReviewFact :one
 UPDATE candidate.extracted_facts
 SET status = $1::text,
@@ -552,14 +596,22 @@ INSERT INTO candidate.profiles
     (user_id, disciplines, target_roles, seniority, career_context,
      default_duration_minutes, default_style, default_pressure,
      extended_time, captions, reduced_motion, accessibility_notes,
-     notify_product_updates, notify_practice_reminders)
+     notify_product_updates, notify_practice_reminders, notify_results,
+     quiet_hours_start_minute, quiet_hours_end_minute, time_zone)
 VALUES ($1::uuid, $2::text[], $3::text[],
         nullif($4::text, ''), nullif($5::text, ''),
         nullif($6::integer, 0),
         nullif($7::text, ''), nullif($8::text, ''),
         $9::boolean, $10::boolean,
         $11::boolean, nullif($12::text, ''),
-        $13::boolean, $14::boolean)
+        $13::boolean, $14::boolean,
+        $15::boolean,
+        -- Minus one is the wire's "unset", because a nullable integer
+        -- argument through sqlc is a pointer at every call site and this
+        -- value is never a real minute.
+        nullif($16::integer, -1),
+        nullif($17::integer, -1),
+        $18::text)
 ON CONFLICT (user_id) DO UPDATE SET
     disciplines = excluded.disciplines,
     target_roles = excluded.target_roles,
@@ -574,6 +626,10 @@ ON CONFLICT (user_id) DO UPDATE SET
     accessibility_notes = excluded.accessibility_notes,
     notify_product_updates = excluded.notify_product_updates,
     notify_practice_reminders = excluded.notify_practice_reminders,
+    notify_results = excluded.notify_results,
+    quiet_hours_start_minute = excluded.quiet_hours_start_minute,
+    quiet_hours_end_minute = excluded.quiet_hours_end_minute,
+    time_zone = excluded.time_zone,
     updated_at = now()
 `
 
@@ -592,6 +648,10 @@ type UpsertProfileParams struct {
 	AccessibilityNotes      string
 	NotifyProductUpdates    bool
 	NotifyPracticeReminders bool
+	NotifyResults           bool
+	QuietHoursStartMinute   int32
+	QuietHoursEndMinute     int32
+	TimeZone                string
 }
 
 // One statement for create and update, because the row's existence is an
@@ -613,6 +673,10 @@ func (q *Queries) UpsertProfile(ctx context.Context, arg UpsertProfileParams) er
 		arg.AccessibilityNotes,
 		arg.NotifyProductUpdates,
 		arg.NotifyPracticeReminders,
+		arg.NotifyResults,
+		arg.QuietHoursStartMinute,
+		arg.QuietHoursEndMinute,
+		arg.TimeZone,
 	)
 	return err
 }

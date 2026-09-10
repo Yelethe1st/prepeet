@@ -9,6 +9,22 @@ INSERT INTO notification.emails (id, recipient, template, template_version, subj
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(recipient)::citext, sqlc.arg(template)::text,
         sqlc.arg(template_version)::text, sqlc.arg(subject)::text, sqlc.arg(body)::text);
 
+-- name: EnqueueOnce :execrows
+-- One message about one thing, however many times the caller is asked.
+--
+-- The conflict clause is what makes a retried workflow or a redelivered
+-- event a no-op rather than a second copy of the same news. next_attempt_at
+-- is when it may first be sent, which is how quiet hours are honoured: a
+-- message that should not arrive tonight is enqueued for the morning rather
+-- than held somewhere new.
+INSERT INTO notification.emails
+    (id, recipient, template, template_version, subject, body,
+     dedupe_key, next_attempt_at)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(recipient)::citext, sqlc.arg(template)::text,
+        sqlc.arg(template_version)::text, sqlc.arg(subject)::text, sqlc.arg(body)::text,
+        sqlc.arg(dedupe_key)::text, sqlc.arg(send_after)::timestamptz)
+ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
+
 -- name: Claim :many
 -- FOR UPDATE SKIP LOCKED for the outbox's reason: two senders must not both
 -- deliver the same email, and a second sender steps over what the first holds

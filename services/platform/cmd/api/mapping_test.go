@@ -40,6 +40,14 @@ func nonZeroProfile() candidate.Profile {
 		AccessibilityNotes:      "please speak a little slower",
 		NotifyProductUpdates:    true,
 		NotifyPracticeReminders: true,
+		NotifyResults:           true,
+		QuietHours: candidate.QuietHours{
+			// A window that wraps midnight, because that is what most
+			// people's quiet hours are and a fixture that avoided the
+			// wrap would prove the easy half.
+			StartMinute: 22 * 60, EndMinute: 7 * 60,
+			Zone: "Europe/London", Set: true,
+		},
 	}
 }
 

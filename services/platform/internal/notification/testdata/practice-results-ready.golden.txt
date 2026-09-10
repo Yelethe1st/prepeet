@@ -1,0 +1,14 @@
+Subject: Your practice results are ready
+
+Your results for the Senior Backend Engineer practice interview are ready.
+
+https://app.example.test/session/SESSION/results
+
+They are visible only to you, and they include the exact sentences behind
+every part of them, so you can see what each conclusion was drawn from.
+
+This email says nothing about how the interview went, on purpose: that
+belongs behind your sign-in rather than in a message anybody could read
+over your shoulder.
+
+You can turn these off in your profile at any time.

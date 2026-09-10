@@ -1,4 +1,5 @@
 import { CvSection } from "@/features/profile/CvSection";
+import { NotificationSection } from "@/features/profile/NotificationSection";
 
 /**
  * The candidate's profile: the CV, and what extraction read from it, span by
@@ -21,6 +22,17 @@ export default function ProfilePage() {
       </div>
       <section aria-label="Your CV" className="mt-6">
         <CvSection />
+      </section>
+      <section aria-labelledby="notifications-heading" className="mt-8">
+        <h2 id="notifications-heading" className="text-lg font-semibold">
+          When we write to you
+        </h2>
+        <p className="page-desc mt-1">
+          What we contact you about, and the hours you would rather we did not.
+        </p>
+        <div className="mt-4 rounded-lg border border-border bg-surface p-5">
+          <NotificationSection />
+        </div>
       </section>
     </>
   );

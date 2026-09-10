@@ -129,6 +129,51 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
 	return err
 }
 
+const enqueueOnce = `-- name: EnqueueOnce :execrows
+INSERT INTO notification.emails
+    (id, recipient, template, template_version, subject, body,
+     dedupe_key, next_attempt_at)
+VALUES ($1::uuid, $2::citext, $3::text,
+        $4::text, $5::text, $6::text,
+        $7::text, $8::timestamptz)
+ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+`
+
+type EnqueueOnceParams struct {
+	ID              string
+	Recipient       string
+	Template        string
+	TemplateVersion string
+	Subject         string
+	Body            string
+	DedupeKey       string
+	SendAfter       time.Time
+}
+
+// One message about one thing, however many times the caller is asked.
+//
+// The conflict clause is what makes a retried workflow or a redelivered
+// event a no-op rather than a second copy of the same news. next_attempt_at
+// is when it may first be sent, which is how quiet hours are honoured: a
+// message that should not arrive tonight is enqueued for the morning rather
+// than held somewhere new.
+func (q *Queries) EnqueueOnce(ctx context.Context, arg EnqueueOnceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, enqueueOnce,
+		arg.ID,
+		arg.Recipient,
+		arg.Template,
+		arg.TemplateVersion,
+		arg.Subject,
+		arg.Body,
+		arg.DedupeKey,
+		arg.SendAfter,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const hideClaimed = `-- name: HideClaimed :exec
 UPDATE notification.emails
 SET next_attempt_at = now() + $1::interval

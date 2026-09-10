@@ -72,6 +72,11 @@ func toAPIProfile(p candidate.Profile) api.Profile {
 		ExtendedTime: p.ExtendedTime, Captions: p.Captions, ReducedMotion: p.ReducedMotion,
 		AccessibilityNotes:   p.AccessibilityNotes,
 		NotifyProductUpdates: p.NotifyProductUpdates, NotifyPracticeReminders: p.NotifyPracticeReminders,
+		NotifyResults: p.NotifyResults,
+		QuietHours: api.QuietHoursView{
+			StartMinute: p.QuietHours.StartMinute, EndMinute: p.QuietHours.EndMinute,
+			Zone: p.QuietHours.Zone, Set: p.QuietHours.Set,
+		},
 	}
 }
 
@@ -84,6 +89,11 @@ func fromAPIProfile(p api.Profile) candidate.Profile {
 		ExtendedTime: p.ExtendedTime, Captions: p.Captions, ReducedMotion: p.ReducedMotion,
 		AccessibilityNotes:   p.AccessibilityNotes,
 		NotifyProductUpdates: p.NotifyProductUpdates, NotifyPracticeReminders: p.NotifyPracticeReminders,
+		NotifyResults: p.NotifyResults,
+		QuietHours: candidate.QuietHours{
+			StartMinute: p.QuietHours.StartMinute, EndMinute: p.QuietHours.EndMinute,
+			Zone: p.QuietHours.Zone, Set: p.QuietHours.Set,
+		},
 	}
 }
 

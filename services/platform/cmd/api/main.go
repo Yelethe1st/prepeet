@@ -236,26 +236,7 @@ func main() {
 		Decisions: newDecisionAdapter(interview.NewStore(pool),
 			evaluation.NewStore(pool), recruiting.NewStore(pool)),
 		Appeals: newAppealAdapter(interview.NewStore(pool), recruiting.NewStore(pool)),
-		Interviews: interviewAdapter{
-			catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
-			sessions:  interview.NewStore(pool),
-			registry:  content.NewStore(pool),
-			starter: interview.NewStarter(interview.NewStore(pool),
-				ledgerPort{ledger: billing.NewLedger(pool)}, grantsPort{grants: grants}),
-			resumer:   interview.NewResumer(interview.NewStore(pool), grantsPort{grants: grants}),
-			events:    interview.NewEvents(interview.NewStore(pool)),
-			completer: completerWith(cfg, grants, uploads, pool),
-			results:   evaluation.NewStore(pool),
-			// Extended thinking time is read from the fulfilled
-			// accommodation, so a reconnection resolves the same pacing the
-			// interview started with.
-			accommodations: recruiting.NewStore(pool),
-			// A practice interview is grounded in the person's own documents.
-			// The same reader the profile uses, so a fact they corrected is
-			// the fact the interviewer asks about.
-			candidates: candidate.NewDocuments(candidateStore, uploads, outbox.New(pool)),
-			rollout:    rolloutFrom(cfg.Controller),
-		},
+		Interviews: newInterviewAdapter(cfg, pool, uploads, grants, candidateStore),
 		Environment: cfg.Environment,
 		AgentToken:  cfg.AgentToken,
 		// SEC-10: the endpoints an attacker gets unlimited attempts at,
@@ -310,6 +291,46 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("api stopped")
+}
+
+// newInterviewAdapter builds the interview port the served API uses.
+//
+// A constructor rather than a literal at the call site because every field
+// here is something an endpoint dereferences, and a literal that quietly
+// omits one is a nil pointer waiting for whichever request first needs the
+// missing piece. Named, it can be built in a test and checked whole.
+func newInterviewAdapter(
+	cfg config.Config,
+	pool *pgxpool.Pool,
+	uploads *objectstore.S3Store,
+	grants *realtime.Grants,
+	candidateStore *candidate.Store,
+) interviewAdapter {
+	return interviewAdapter{
+		catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+		sessions:  interview.NewStore(pool),
+		registry:  content.NewStore(pool),
+		starter: interview.NewStarter(interview.NewStore(pool),
+			ledgerPort{ledger: billing.NewLedger(pool)}, grantsPort{grants: grants}),
+		resumer:   interview.NewResumer(interview.NewStore(pool), grantsPort{grants: grants}),
+		events:    interview.NewEvents(interview.NewStore(pool)),
+		completer: completerWith(cfg, grants, uploads, pool),
+		results:   evaluation.NewStore(pool),
+		// The sealed evaluation input and the recorded tracks live in the
+		// same bucket the completer writes them to. Both the practice
+		// review and playback read it back, so the port that wrote the
+		// object is the port that has to be able to fetch it.
+		documents: uploads,
+		// Extended thinking time is read from the fulfilled
+		// accommodation, so a reconnection resolves the same pacing the
+		// interview started with.
+		accommodations: recruiting.NewStore(pool),
+		// A practice interview is grounded in the person's own documents.
+		// The same reader the profile uses, so a fact they corrected is
+		// the fact the interviewer asks about.
+		candidates: candidate.NewDocuments(candidateStore, uploads, outbox.New(pool)),
+		rollout:    rolloutFrom(cfg.Controller),
+	}
 }
 
 // completerWith wires completion's optional pipelines: the evaluation

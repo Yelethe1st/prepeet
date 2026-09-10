@@ -237,3 +237,79 @@ func TestOneUnpublishableArtifactDoesNotTakeDownTheRest(t *testing.T) {
 		t.Fatalf("the error does not name what failed: %v", err)
 	}
 }
+
+func TestASupersededVersionStillInTheTreeIsNotRevalidated(t *testing.T) {
+	// The half of the rule above that was missing, and a schema migration is
+	// exactly where it bites.
+	//
+	// A tightened validator is usually tightened *by* publishing a successor:
+	// plan schema 2.0 lands and 1.0 stops parsing. The predecessor's file has
+	// to stay in the authoring tree, because the publication gate resolves a
+	// rollback plan against that tree and refuses a plan naming a version it
+	// cannot find. So the tree necessarily holds a file the current validator
+	// refuses.
+	//
+	// The unchanged check asked whether this file was the *current* version
+	// rather than whether it was published at all, so the moment the successor
+	// took the pointer the predecessor fell through to validation and every
+	// later deploy failed. Two gates that each hold on their own could not
+	// hold together.
+	ctx := context.Background()
+	dir := t.TempDir()
+	first := content.Envelope{
+		Type: "prompt", Reference: "prompt/migrating-shape", Version: "1.0.0",
+		SchemaVersion: "1.0", Body: json.RawMessage(`{"schema":"1.0"}`),
+	}
+	envelopeFile(t, dir, "shape@1.0.0.json", first)
+
+	permissive := map[string]content.Validator{
+		"prompt": func(json.RawMessage) error { return nil },
+	}
+	if _, err := loader(t, permissive).LoadDirectory(ctx, os.DirFS(dir)); err != nil {
+		t.Fatalf("publishing the predecessor: %v", err)
+	}
+
+	// The successor lands, and with it a validator that only accepts 2.0.
+	second := content.Envelope{
+		Type: "prompt", Reference: "prompt/migrating-shape", Version: "2.0.0",
+		SchemaVersion: "2.0", Body: json.RawMessage(`{"schema":"2.0"}`),
+	}
+	envelopeFile(t, dir, "shape@2.0.0.json", second)
+	strict := map[string]content.Validator{
+		"prompt": func(body json.RawMessage) error {
+			if strings.Contains(string(body), `"2.0"`) {
+				return nil
+			}
+			return errors.New("only schema 2.0 is accepted now")
+		},
+	}
+
+	outcomes, err := loader(t, strict).LoadDirectory(ctx, os.DirFS(dir))
+	if err != nil {
+		t.Fatalf("the migration refused its own predecessor: %v", err)
+	}
+	actions := map[string]string{}
+	for _, outcome := range outcomes {
+		actions[outcome.Version] = outcome.Action
+	}
+	if actions["1.0.0"] != "unchanged" {
+		t.Errorf("the superseded version was %q, want unchanged: a published artifact "+
+			"nobody edited was re-litigated under rules written after it",
+			actions["1.0.0"])
+	}
+	if actions["2.0.0"] != "published" {
+		t.Errorf("the successor was %q, want published", actions["2.0.0"])
+	}
+
+	// And the deploy after that, with nothing changed at all, is quiet.
+	again, err := loader(t, strict).LoadDirectory(ctx, os.DirFS(dir))
+	if err != nil {
+		t.Fatalf("the redeploy failed: %v", err)
+	}
+	for _, outcome := range again {
+		if outcome.Action != "unchanged" {
+			t.Errorf("%s@%s was %q on a redeploy that changed nothing",
+				outcome.Reference, outcome.Version, outcome.Action)
+		}
+	}
+}

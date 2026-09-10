@@ -146,15 +146,23 @@ func (l *Loader) load(ctx context.Context, raw []byte) (LoadOutcome, error) {
 	// whose bytes have moved under a published version, still goes through
 	// validation below. An edited file wearing a published version number is
 	// caught here by its digest, which needs no validator.
-	current, err := l.store.Resolve(ctx, envelope.Reference, "")
-	switch {
-	case err == nil && current.Version == envelope.Version:
-		if current.Digest != digest {
+	// Asked of this version specifically rather than of the pointer, because
+	// the pointer is the newest version and this file may deliberately not be
+	// it. A schema migration publishes the successor and tightens the
+	// validator in the same change, and the predecessor's file has to stay in
+	// the tree: the publication gate resolves a rollback plan against these
+	// files and refuses a plan naming a version it cannot find. Asking about
+	// the pointer meant the predecessor fell through to validation the moment
+	// the successor took it, so the two gates could not hold together.
+	published, err := l.publishedVersion(ctx, envelope.Reference, envelope.Version)
+	if err != nil {
+		return LoadOutcome{}, err
+	}
+	if published != nil {
+		if published.Digest != digest {
 			return LoadOutcome{}, ErrArtifactMutated
 		}
 		return LoadOutcome{Reference: envelope.Reference, Version: envelope.Version, Action: "unchanged"}, nil
-	case err != nil && !errors.Is(err, ErrNotFound):
-		return LoadOutcome{}, err
 	}
 
 	// The validating state's work, before anything is drafted: a file that
@@ -182,4 +190,32 @@ func (l *Loader) load(ctx context.Context, raw []byte) (LoadOutcome, error) {
 		return LoadOutcome{}, err
 	}
 	return LoadOutcome{Reference: envelope.Reference, Version: envelope.Version, Action: "published"}, nil
+}
+
+// publishedVersion answers whether the registry already holds this exact
+// version of this reference, and nil when it does not.
+//
+// A draft does not count. A version still being drafted has not been accepted
+// by anybody, so validating it is the first opinion rather than a second one.
+// Deprecated and retired do count: the registry took the decision, and a
+// session may still hold a digest that resolves to one.
+func (l *Loader) publishedVersion(ctx context.Context, reference, version string) (*Artifact, error) {
+	versions, err := l.store.Versions(ctx, reference, "")
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	for _, candidate := range versions {
+		if candidate.Version != version {
+			continue
+		}
+		switch candidate.Status {
+		case StatusPublished, StatusDeprecated, StatusRetired:
+			held := candidate
+			return &held, nil
+		}
+	}
+	return nil, nil
 }

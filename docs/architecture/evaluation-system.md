@@ -1,8 +1,10 @@
 # Evaluation System
 
-**Status:** Proposed  
+**Status:** Built at the deterministic floor, with the model stages
+implemented and unconfigured. See
+[the criterion matrix](../delivery/evaluation-criterion-matrix.md).  
 **Owner:** Python intelligence and Go evaluation teams  
-**Last updated:** 2026-08-23
+**Last updated:** 2026-09-10
 
 ## Purpose
 
@@ -48,6 +50,13 @@ Types: supporting, contradictory, claim-unverified, gap, and delivery observatio
 Assess responsiveness, competencies, specificity, decisions/ownership, reasoning/trade-offs, stated outcomes/metrics, gaps/vagueness, and strengths. Practice coaching may provide a fact-preserving structure; it remains empty when no useful improvement exists.
 
 ## Rubric aggregation
+
+Since ADR-0022 this is aggregation and then judgement. `aggregate-1` produces
+the counts, the coverage and the confidence, and where a session's policy
+routes an assessor, the band is that assessor's recommendation against the
+rubric's published anchors, held to deterministic law that may lower it and
+never raise it. Every band records the source that placed it, so an
+arithmetic result is never presented as an assessed one.
 
 - Versioned competencies and calibrated anchors.
 - Eligible evidence only.

@@ -154,7 +154,7 @@ observations, and the eight delivery drills.
 
 **Done when**
 - [x] Every chart has a text summary and a table alternative.
-- [ ] Every observation plays the moment in the candidate's own recording.
+- [x] Every observation plays the moment in the candidate's own recording.
 - [x] A screening session shows the boundary explanation, not a locked page.
 
 **Built at /session/[id]/delivery from candidate-session-articulation, served by GET
@@ -171,6 +171,15 @@ moment by keyboard (proven) and the second box stays open until playback exists.
 is structural today: no screening session can reach any candidate session surface (the
 API's practice-only enum), and the explanatory boundary copy lands with the SCR epic's screens
 behind DEC-11.
+
+**The second box closed with the recording served.** `GET
+/interviews/{id}/recording` answers presigned links to the two tracks
+ADR-0013 keeps separate, and the player mixes them at playback so the
+candidate's acoustic features stay theirs and the two voices cannot drift
+apart. Every timestamp on the page already moved the transcript to that
+moment; it now moves the playhead with it. The absences are states with
+their own words rather than an error: a transcript-only session says no
+audio was ever recorded, which is a promise kept rather than a fault.
 
 **Spec** [articulation-system.md](../../architecture/articulation-system.md) · [information-architecture.md](../../product/information-architecture.md)
 
@@ -322,12 +331,27 @@ person who gave it.
 **Done when**
 - [x] Each generated insight can be marked helpful or not, once, changeable, and never required.
 - [x] The signal records the pinned artifact digest, the model policy and the dimension, so a drop is attributable to what produced it rather than to a date.
-- [ ] Rejections are queryable per artifact version and feed QUA-06's monitoring, rather than sitting in a table nobody reads.
+- [x] Rejections are queryable per artifact version and feed QUA-06's monitoring, rather than sitting in a table nobody reads.
 - [x] A rejection changes nothing the candidate is shown: it is a report about the coaching, not a way to edit it.
 - [x] Nothing is asked for. No free-text box, no prompt, no modal, and no follow-up if it is ignored.
 - [x] Practice only, and never attached to a screening evaluation, where a candidate rating their own assessment would be a channel for pressure.
 
-**Done except QUA-06's read, which has nowhere to run from.**
+**Done, including the read this ticket first reported as having nowhere to
+run from.** That finding stood: both database roles are NOBYPASSRLS and the
+only policy scoped to one candidate, so a query counting rejections across
+candidates matched zero rows and answered "none" rather than failing. The path
+the ticket named is the one migration 0075 had already built for the
+controller's own measurements, and migration 0079 takes it: a select-only
+operator policy keyed on the same `app.operator_id`, audited before it opens,
+so a read across candidates is a read a named person made. `opsctl coaching
+feedback` prints a rate per artifact version and names nobody, because the
+rate is the measurement and an individual verdict must not be actionable on
+its own. It refuses to print a percentage of fewer than ten answers, since a
+hundred percent of two is the most misleading number this table can produce,
+and an empty window says nobody pressed a thumb rather than reading silence as
+agreement.
+
+**The original finding, kept because it is what the fix answers.**
 `evaluation.insight_feedback` (migration 0038) carries the verdict with the artifact digest and
 the policy version taken at the moment the insight was on screen, so a drop in helpfulness is
 attributable to a version rather than to a date. `RecordInsightFeedback` upserts on the unique

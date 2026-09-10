@@ -18,17 +18,17 @@ and gaps, transcript and synchronised audio replay.
 **Done when**
 - [x] Every score can be expanded to the exact sentences that produced it.
 - [x] Insufficient competencies read as insufficient, never as zero or as a low band.
-- [ ] Audio replay jumps to the evidence timestamp and works by keyboard.
+- [x] Audio replay jumps to the evidence timestamp and works by keyboard.
 
 **Built at /session/[id]/results, ported from candidate-session-results with two recorded
 deviations.** First, no score ring: the prototype shows 74/100, and ADR-0015 forbids numeric
 display until QUA-03 calibrates, so the outcome is per-competency bands and confidence labels
 with the server's framing sentence, and a test fails if anything numeric-looking appears.
-Second, no audio player yet: RTC-05 has not shipped, so replay is an honest absence rather than
-the prototype's simulated playhead, which is why the third box stays open. The jump mechanism
-that box describes is built and keyboard-proven - every evidence timestamp and both sides of
-each contradiction move focus to the exact transcript segment - and the same jump will drive
-the recording when it exists.
+Second, no audio player at the time: replay was an honest absence rather than the prototype's
+simulated playhead, which is why the third box stayed open. The jump mechanism that box
+describes was built and keyboard-proven - every evidence timestamp and both sides of each
+contradiction move focus to the exact transcript segment - and the same jump now drives the
+recording, which is how the box closed.
 
 The server now serves the evidence spans on the results response, so each competency expands to
 its exact quoted sentences with kind labels, joined by evidence_ids. Insufficient renders
@@ -38,6 +38,18 @@ styling. RESULT_NOT_READY renders as the processing state and polls; failures re
 ErrorState with the request reference. The transcript shows effective text with evidence-carrying
 turns marked; the prototype's search, PDF export and share dialog are deferred to their own
 tickets rather than shipped as decoration.
+
+**The third box closed with RTC-05's recording served.** `GET
+/interviews/{id}/recording` answers time-bound presigned links to the two
+tracks ADR-0013 stores separately, and the server never carries the audio. The
+player mixes them at playback: one set of controls on the candidate's own
+voice, the interviewer's following its clock, so the two cannot drift apart
+while somebody is listening. The jump mechanism the box described was already
+built and keyboard-proven; it now moves the playhead as well as the focus.
+Reading a recording is an audited event, declared in the contract beside the
+transcript read. A session that chose transcript only says no audio was ever
+recorded rather than that replay is unavailable, because reporting a kept
+promise as a fault is the failure that copy exists to avoid.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md)
 
@@ -120,9 +132,43 @@ Content drills from the coaching review and delivery drills from ART-04, each sh
 become a goal.
 
 **Done when**
-- [ ] Drills selected for a session are traceable to the observation that produced them.
-- [ ] Adding a drill to goals creates a real goal rather than a label.
-- [ ] The drill catalogue is server-provided data, not a hardcoded list.
+- [x] Drills selected for a session are traceable to the observation that produced them.
+- [x] Adding a drill to goals creates a real goal rather than a label.
+- [x] The drill catalogue is server-provided data, not a hardcoded list.
+
+**Done, and the second box needed a change to what a goal can measure.** The
+eight drills were a constant inside the web application, which made adding one
+a deployment and left the coaching free to name a key nobody had written. They
+are catalogue content now, served from `GET /catalog/drills`, validated where
+the catalogue is validated, and a test holds every key the delivery coaching
+can select to a drill somebody actually wrote.
+
+A selected drill says why it was selected: the dimension the observation was
+about, with the timestamps that show it, each jumping to that moment in the
+transcript and the recording. A drill at the top of a list with no stated
+reason is a recommendation somebody has to take on trust; the observation
+behind it is a fact they can go and listen to. An unselected drill says
+nothing, because it is a menu item rather than something generated about them.
+
+The goal a drill creates measures the delivery dimension the drill exercises.
+That needed a subject kind on the goal (migration 0077), because until now a
+goal could only name a competency and a drill-origin goal would have had to
+borrow one it does not measure, which is the label this box refuses wearing a
+row. Subject is its own column rather than an inference from the origin:
+origin is where a goal came from and subject is what the tracking reads, and a
+goal chosen outright can target either. Delivery readings come from the
+candidate's own articulation history, handed to the tracking by cmd because
+they live in the evaluation context and progression may not import it; a
+milestone's evidence follows the same boundary, and a check refuses a
+milestone that names neither kind.
+
+PRG-03's missing surface arrived with it: `/goals` lists what somebody
+decided to work on and what their own sessions say about it, with the four
+silences right. A subject nobody has measured says so rather than showing the
+lowest band, a thin reading says it is not a low result, a moved scale says
+the readings cannot be compared rather than quietly restarting, and paused and
+retired keep everything they earned. Nothing on the screen counts a week
+somebody did not practise, which a test enforces by name.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md)
 
@@ -136,9 +182,35 @@ The candidate is told when results and review are ready, honouring their notific
 quiet hours.
 
 **Done when**
-- [ ] Notification fires once per session, even across workflow retries.
-- [ ] Preferences and quiet hours from PRO-01 are respected.
-- [ ] Screening sessions never trigger a results notification to the candidate.
+- [x] Notification fires once per session, even across workflow retries.
+- [x] Preferences and quiet hours from PRO-01 are respected.
+- [x] Screening sessions never trigger a results notification to the candidate.
+
+**Done, with each property structural rather than remembered.** Once per
+session is a dedupe key with a unique index (migration 0078), so a retried
+workflow and a redelivered event both enqueue nothing; the handler answers
+whether this call was the one that stored it. Quiet hours are a send-after
+time rather than a decision to drop, because the news is still wanted and just
+not at three in the morning, and the queue already drained by
+`next_attempt_at` so honouring a window needed no new holding place. The
+window is read in the candidate's own zone: one expressed in local time and
+applied in UTC would wake somebody at the wrong hour from a setting that
+looked right where they set it, and a wrapping window is the normal case
+rather than the exception. A screening session returns on the purpose before
+reading anything at all, because an employer having your assessment is a
+different message with a different decision behind it and SCR owns it.
+
+Quiet hours did not exist in PRO-01's profile and now do, with a zone
+validated when it is saved rather than trusted. Being told your own results
+are ready is its own preference: nudging somebody to practise and telling them
+an outcome they are waiting for are different questions, and plenty of people
+want the second and not the first. Both are on the profile screen, which says
+plainly that a quiet hour defers a message rather than losing it, so nobody
+sets a window expecting to lose messages and then wonders where they went.
+
+The email says nothing about how the interview went, on purpose. That belongs
+behind the sign-in rather than in a message anybody could read over a
+shoulder, and the template has no field a result could go in.
 
 **Spec** [observability.md](../../operations/observability.md) · [practice-mode.md](../../product/practice-mode.md)
 

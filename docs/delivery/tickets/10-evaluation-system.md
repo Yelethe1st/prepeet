@@ -42,6 +42,19 @@ the same contract, this gate is what still stands. The third box is wholesale re
 identical rows, and the spans table refuses UPDATEs so regeneration can never be an edit.
 Aggregation into competency results is EVL-02's, reading these rows.
 
+**Since then, `evidence-model-1`.** The same Extractor boundary, chosen by the
+session's pinned policy: where a route is named, the model reads the turns
+against the rubric's criteria and proposes observations, and where none is,
+`evidence-1` runs exactly as before at no cost. The honesty gate this ticket
+built is what decides either way, and it now runs on both sides of the wire:
+Python locates every quote in its named turn and derives the offsets rather
+than trusting them, refuses an explanation that states a number no cited quote
+does or a word from the prohibited-inference vocabulary, and refuses the whole
+batch on one proposal that does not resolve. A refused batch falls back to the
+floor with the failure class recorded; an ungrounded attempt is never handed
+back to the model to justify, because that is asking it to invent a
+justification.
+
 **Spec** [evaluation-system.md](../../architecture/evaluation-system.md)
 
 ---
@@ -74,8 +87,9 @@ attack matches zero rows and proves nothing), one per session by unique constrai
 evaluation.completed.v1 published in the same transaction and routed in cmd to review_ready.
 The retry proof stores twice and finds one row and exactly one event; "one usage record" is that
 single result row - aggregate-1 consumes no metered provider, so there is no provider usage to
-record. Model and policy versions are recorded as the honest literal none until a model stands
-behind the same contract; when one does, these columns are where its versions land.
+record. Model and policy versions were recorded as the honest literal none until a model stood
+behind the same contract; they now carry the model that judged the session and the policy version
+that governed what it could spend, and stay the literal none for a deployment with no route.
 
 **Spec** [evaluation-system.md](../../architecture/evaluation-system.md)
 
@@ -109,6 +123,18 @@ the same evidence earns the same band whether or not other competencies went una
 aggregation deliberately has no overall number at all - any average would need a rule for
 unassessed, and every candidate rule (zero, exclusion, imputation) misrepresents silence. The
 wire test enforces the absence.
+
+**Since then, ADR-0022's law.** Aggregation became finalisation: the floor's
+counts, coverage and confidence stand, and where a session's policy routes an
+assessor the band is that assessor's recommendation against the rubric's
+published anchors. Deterministic code refuses a judgement outside the rubric
+or the evidence, lowers one that meets the rules but not sufficiency, and
+never raises. Every band records the source that placed it, so `aggregate-1`'s
+arithmetic is never presented as equivalent to an assessed result. The
+recommendation is stored in its own table apart from both the evidence and the
+result, so publication recomputes the whole law from stored inputs rather than
+comparing a number with itself, and an appeal can read what was recommended
+before the law lowered it.
 
 **Spec** [evaluation-system.md](../../architecture/evaluation-system.md) · [responsible-hiring.md](../../security/responsible-hiring.md)
 
@@ -181,6 +207,16 @@ lands in evaluation_failed - visible, retryable, and no result row exists. The r
 serves confidence and evidence_ids per competency with server-supplied framing copy (not a
 probability, never a ranking), the same pattern as EVL-04. Mode-visibility checks beyond
 practice's owner scope are REV/SCR surface work behind DEC-11.
+
+**Since then, the assessment stage's budget.** A model policy that names the
+stage budgets it, and a stage out of budget is omitted and recorded rather
+than run. Everything that can go wrong with the assessor leaves the same thing
+behind: a published result with the floor's band, labelled as the floor's. No
+assessor configured, no route in the policy, an exhausted budget, a route that
+timed out and a judgement the law refused each record their own stage outcome,
+and none of them fails the workflow. Refusing the whole evaluation over a bad
+recommendation would let a model cost a candidate the result their interview
+already produced.
 
 **Spec** [evaluation-system.md](../../architecture/evaluation-system.md)
 

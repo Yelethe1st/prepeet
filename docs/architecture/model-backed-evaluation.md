@@ -1,8 +1,11 @@
 # Model-Backed Evaluation, Rubric Composition, and Provider-Neutral Inference
 
-**Status:** Proposed target architecture and delivery roadmap  
+**Status:** Partly built. Phases 1a, 2 and the extraction and assessment
+stages are implemented and unconfigured; Phases 1b, 3, 6 and 7 are not
+started. See [the criterion matrix](../delivery/evaluation-criterion-matrix.md)
+for what is code, what is reachable and what is running.  
 **Owner:** Python intelligence, Go evaluation, content, recruiting, security, and AI quality teams  
-**Last updated:** 2026-09-04  
+**Last updated:** 2026-09-10  
 **Related decisions:** [ADR-0011](decisions/0011-artifact-registry-review-publication-and-rollback.md), [ADR-0015](decisions/0015-confidence-is-qualitative-evidence-sufficiency.md), [ADR-0019](decisions/0019-model-providers-routing-and-budgets.md), [ADR-0020](decisions/0020-screening-disclosure-access-and-appeal.md), [ADR-0022](decisions/0022-band-is-a-rubric-anchored-judgement-under-deterministic-law.md)
 
 ## Executive summary
@@ -68,6 +71,12 @@ It does not change these standing boundaries:
 
 ## Current implementation: an honest inventory
 
+**Read this section as the floor rather than as the whole.** Everything it
+describes is still exactly what runs in a deployment with no model route
+configured, which is every deployment today. What has been built since it was
+written sits above it and is named in each part below; the criterion matrix
+says which of it is reachable and which is running.
+
 ### Evaluation
 
 `evidence-1`:
@@ -90,6 +99,14 @@ turn exists, the speaker is the candidate, the competency was in scope, the
 quote is the exact transcript slice, and the time range is inside the turn.
 Invalid evidence refuses the complete batch.
 
+`evidence-model-1` sits behind the same Extractor boundary and runs instead
+when the session's pinned policy routes the evidence stage. The model proposes
+observations against the rubric's criteria; the same grounding gate holds each
+one to the exact text of a real candidate turn, refuses the whole batch on one
+that does not resolve, and falls back to `evidence-1` with the failure class
+recorded on the result. An ungrounded attempt is never handed back to the model
+to justify.
+
 `aggregate-1`:
 
 - counts supporting, contradictory, unverified, and gap spans per competency;
@@ -101,13 +118,28 @@ Invalid evidence refuses the complete batch.
 - publishes no overall score;
 - is a pure deterministic Go function.
 
+`assessor-model-1` runs between grounding and aggregation when the policy
+routes it. It recommends a band against the rubric's published anchors, and
+`Finalize` applies ADR-0022's law over the floor's own arithmetic: the counts,
+coverage and confidence stay the floor's, the band is the assessor's where
+sufficiency holds and unassessed where it does not, and nothing raises a band.
+Every band carries the source that placed it, so an arithmetic result is never
+read as an assessed one.
+
 ### Current rubric
 
-The shipped rubric contains generic sufficiency, band-ratio, and confidence
-thresholds. It does not yet contain competency-specific criteria, behavioral
+The published rubric contains generic sufficiency, band-ratio, and confidence
+thresholds. It does not contain competency-specific criteria, behavioral
 indicators, seniority expectations, anchor examples, weights, or explicit job
-requirement mappings. Competency names currently come from the selected role
-in the catalogue.
+requirement mappings. Competency names come from the selected role in the
+catalogue.
+
+Schema 2.0 is authored and awaits publication approval. It adds criteria with
+an anchor per band, per-competency sufficiency, scope, prohibited inferences
+and compatibility rules, and it keeps every field the floor reads, so the
+arithmetic judges a 2.0 rubric exactly as it judged 1.1. The platform default
+carries five criteria applied to any competency the catalogue names, because a
+practice rubric has to judge every role without enumerating them.
 
 This distinction matters: the system currently has a versioned aggregation
 policy called a rubric, but not yet the rich anchored rubric implied by the
@@ -1145,6 +1177,8 @@ promotion while leaving safe rollback available.
 
 ### Phase 1a: the rubric an evaluator can read
 
+**Built, awaiting publication approval.**
+
 Phase 1 was originally one phase, and it was the longest pole with every
 later phase behind it. Most of that length was authoring surface, which no
 technical phase needs. The split is between what makes a rubric readable by
@@ -1166,6 +1200,8 @@ half and nothing more.
 
 ### Phase 1b: tenant self-service authoring
 
+**Not started, deliberately: it gates no model work.**
+
 - Complete tenant rubric HTTP APIs and web authoring/version-history UI.
 - Implement preview without mutating historical results.
 
@@ -1175,6 +1211,10 @@ authors its own screening rubric in Phase 6. Required by no earlier phase,
 and deliberately not allowed to hold one up.
 
 ### Phase 2: implement the model gateway
+
+**Built.** Route-level secrets stay in deployment configuration and egress
+enforcement is the network's (ADR-0019); everything else in this phase is in
+`services/intelligence/src/prepeet_ai/gateway`.
 
 - Introduce the gateway protocol and normalized response/error types.
 - Move existing interviewer adapters behind it without changing behavior.
@@ -1235,6 +1275,12 @@ degrades extraction without blocking campaign creation.
 
 ### Phase 4: shadow model evidence extraction
 
+**The stage is built; the shadow comparison is not.** `evidence-model-1` runs
+behind the same Extractor boundary, reads the rubric and policy from the
+session bundle's own pins as this phase describes, and falls back to
+`evidence-1`. Nothing has yet run it beside the floor for comparison, so there
+is no benchmark report and no approved route.
+
 **The sealed input does not change. The RPC carries the policy.**
 
 The model stage needs the rubric, role standard, plan and reviewed
@@ -1284,6 +1330,10 @@ and every one of the five readers named in the plan.
 path from shadow output.
 
 ### Phase 5: limited practice release
+
+**Reachable, not enabled.** Configuring a route and publishing the artifacts
+is all that stands between here and a model-backed practice evaluation, which
+is precisely why the quality evidence above it has to come first.
 
 - Enable the model extractor for opted-in practice traffic.
 - Keep deterministic aggregation and publication validation.
@@ -1436,34 +1486,51 @@ Rollback must be rehearsed with synthetic traffic before release.
 
 The improvement is complete only when:
 
-- [ ] A rich rubric expresses competency criteria, anchors, sufficiency, scope,
-      prohibited inferences, and compatibility rules.
+- [x] A rich rubric expresses competency criteria, anchors, sufficiency, scope,
+      prohibited inferences, and compatibility rules. Schema 2.0, authored and
+      awaiting publication approval.
 - [ ] Job context can propose reviewed requirements and explicit competency
       mappings without automatically changing evaluation policy.
 - [ ] Tenant administrators can draft, validate, preview, approve, publish,
       inspect history, and roll back rubric versions through supported APIs and
-      UI.
-- [ ] The gateway runs the same evaluation stage through OpenAI, Anthropic,
+      UI. The lifecycle exists in the tenant administration context; the HTTP
+      surface and the screen do not.
+- [x] The gateway runs the same evaluation stage through OpenAI, Anthropic,
       Hugging Face, and an OpenAI-compatible local server without business-code
-      changes.
-- [ ] Stage routing, model, prompt, policy, and fallback are pinned and recorded.
-- [ ] Every accepted material claim resolves to exact candidate transcript text.
-- [ ] The cognitive assessor evaluates every in-scope rubric criterion,
+      changes. One contract suite runs the same twelve behaviours against a
+      fake of each SDK raising the SDK's own exceptions.
+- [x] Stage routing, model, prompt, policy, and fallback are pinned and recorded.
+      Policy schema 2.0 routes each model-backed stage; every response records
+      the route that answered, the route attempted, and why it did not.
+- [x] Every accepted material claim resolves to exact candidate transcript text.
+      Held in both languages; one proposal that does not refuses the batch.
+- [x] The cognitive assessor evaluates every in-scope rubric criterion,
       synthesizes evidence across turns, recommends an anchored competency band,
       explains the gap to adjacent anchors, and states unresolved questions.
-- [ ] Deterministic validation rejects fabricated, cross-scope, malformed, or
-      prohibited output before storage/publication.
-- [ ] Aggregation and publication remain independently verifiable.
+      It cites stored evidence identifiers from an enum of what exists, so it
+      cannot mint one.
+- [x] Deterministic validation rejects fabricated, cross-scope, malformed, or
+      prohibited output before storage/publication. The prohibited-inference
+      vocabulary is generated into the shared contract so both validators
+      refuse the same words.
+- [x] Aggregation and publication remain independently verifiable. Publication
+      revalidates the stored assessment against a fresh read of the store and
+      recomputes the whole law, so a band publishes only when the evidence and
+      the judgement still produce it together.
 - [ ] Human benchmarks calibrate thresholds and report agreement for every
       supported release boundary.
 - [ ] Provider fallback equivalence is measured rather than assumed.
 - [ ] Fairness, assessability, quality, latency, and cost monitoring are live
-      with named escalation and tested rollback.
+      with named escalation and tested rollback. Cost and latency are recorded
+      per stage and the coaching feedback rate is readable per artifact
+      version; the rest is QUA-06's.
 - [ ] Local models have recorded weight/runtime provenance, licensing,
       integrity, capacity, and security controls.
 - [ ] Practice and screening releases are independently approved.
-- [ ] Documentation and product copy state known limitations and never describe
-      suggestions as predictions or decisions.
+- [x] Documentation and product copy state known limitations and never describe
+      suggestions as predictions or decisions. Every band says what placed it,
+      and the results screen says whether the bands were read from the answers
+      or derived from evidence counts.
 
 ## Open decisions
 

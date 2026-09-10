@@ -5672,6 +5672,65 @@ components:
         band:
           type: string
           description: Present only when status is assessed.
+        band_source:
+          type: string
+          description: |
+            What placed the band: the deterministic aggregator's own
+            version, or the assessor version that reasoned against the
+            rubric's published anchors (ADR-0022). Present only when a
+            band is. Carried so a result produced by the arithmetic floor
+            is never read as equivalent to an assessed one.
+        band_basis:
+          type: string
+          description: |
+            Why that band and not the one above it, in the assessor's own
+            words. Absent when the deterministic floor placed the band,
+            which has no reasoning to give beyond the counts already here.
+        criteria:
+          type: array
+          description: |
+            What the rubric judges this competency on, and what the
+            evidence did against each. Present when an assessor ran, and
+            kept even where the law lowered the band to unassessed: the
+            findings are what say which answer would resolve it.
+          items:
+            type: object
+            required: [criterion_id, status, supporting_evidence_ids,
+                       limiting_evidence_ids, basis, higher_anchor_gap]
+            properties:
+              criterion_id: { type: string }
+              status:
+                type: string
+                enum: [demonstrated, partially_demonstrated,
+                       not_demonstrated, not_assessable]
+              band:
+                type: string
+                description: The anchor this criterion reached, where it reached one.
+              supporting_evidence_ids:
+                type: array
+                items: { type: string }
+              limiting_evidence_ids:
+                type: array
+                items: { type: string }
+                description: |
+                  Evidence that holds the finding back rather than
+                  contradicting it: a claim with nothing behind it, an
+                  answer that stopped short.
+              basis:
+                type: string
+                description: Which part of the criterion the cited evidence bears on.
+              higher_anchor_gap:
+                type: string
+                description: |
+                  What the next anchor up would have needed. This is the
+                  sentence a practice candidate acts on.
+        unresolved_questions:
+          type: array
+          items: { type: string }
+          description: |
+            What the evidence could not settle, as questions about the
+            work. For a practice candidate these are what to prepare to
+            answer next time, never a judgement about them.
         evidence_count: { type: integer }
         supporting: { type: integer }
         contradictory: { type: integer }

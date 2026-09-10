@@ -44,6 +44,7 @@ const result: EvaluationResult = {
       gaps: 0,
       evidence_ids: ["sp-1", "sp-2", "sp-3", "sp-4"],
       reason_codes: [],
+      band_source: "aggregate-1",
     },
     {
       competency_id: "debugging",
@@ -393,5 +394,118 @@ describe("what is not here", () => {
 
     await screen.findByRole("heading", { name: /outcome/i });
     expect(screen.queryByTestId("omissions")).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * ADR-0022's half of the outcome screen: a band is a judgement against
+ * published anchors, and what a practice candidate acts on is the gap to
+ * the next one.
+ *
+ * The two failures these tests exist to catch are the same failure twice.
+ * A result the arithmetic produced must not read like a judgement, and a
+ * judgement must not read like a mark: the criteria are named states with
+ * reasons, and any count of them would be the score the product refuses.
+ */
+const assessedCompetencies = result.competencies.map((competency) =>
+  competency.competency_id === "systems-design"
+    ? {
+        ...competency,
+        band_source: "assessor-model-1",
+        band_basis: "Meets the strong anchor on two independent examples.",
+        unresolved_questions: ["How was the failover tested?"],
+        criteria: [
+          {
+            criterion_id: "tradeoffs",
+            status: "demonstrated" as const,
+            band: "strong",
+            supporting_evidence_ids: ["sp-1", "sp-2"],
+            limiting_evidence_ids: [],
+            basis: "Compared two designs against latency and cost.",
+            higher_anchor_gap: "No higher anchor exists.",
+          },
+          {
+            criterion_id: "failure-modes",
+            status: "partially_demonstrated" as const,
+            band: "solid",
+            supporting_evidence_ids: ["sp-3"],
+            limiting_evidence_ids: ["sp-4"],
+            basis: "Named failover but not how it was verified.",
+            higher_anchor_gap: "Say how recovery was tested before release.",
+          },
+        ],
+      }
+    : competency,
+);
+
+describe("an assessed band", () => {
+  it("shows what each criterion found and what would go further", async () => {
+    renderResults({ competencies: assessedCompetencies });
+
+    const criteria = await screen.findByTestId("criteria-systems-design");
+    expect(
+      within(criteria).getByTestId("criterion-tradeoffs"),
+    ).toHaveTextContent("shown");
+    const partial = within(criteria).getByTestId("criterion-failure-modes");
+    expect(partial).toHaveTextContent("partly shown");
+    expect(partial).toHaveTextContent(
+      "Say how recovery was tested before release.",
+    );
+    expect(
+      within(criteria).getByTestId("unresolved-question"),
+    ).toHaveTextContent("How was the failover tested?");
+    expect(screen.getByTestId("band-basis-systems-design")).toHaveTextContent(
+      "Meets the strong anchor",
+    );
+  });
+
+  it("says the bands were read from the answers rather than counted", async () => {
+    renderResults({ competencies: assessedCompetencies });
+
+    const provenance = await screen.findByTestId("band-provenance");
+    expect(provenance).toHaveTextContent(/reading your answers/i);
+  });
+
+  it("says so plainly when arithmetic placed the bands instead", async () => {
+    renderResults();
+
+    const provenance = await screen.findByTestId("band-provenance");
+    expect(provenance).toHaveTextContent(/how much of your evidence/i);
+    expect(screen.queryByTestId("criteria-systems-design")).toBeNull();
+  });
+
+  it("keeps the findings on a competency the law lowered", async () => {
+    renderResults({
+      competencies: assessedCompetencies.map((competency) =>
+        competency.competency_id === "systems-design"
+          ? {
+              ...competency,
+              status: "unassessed" as const,
+              band: undefined,
+              band_source: undefined,
+              confidence: "not_assessable" as const,
+              reason_codes: ["SUFFICIENCY_NOT_MET"],
+            }
+          : competency,
+      ),
+    });
+
+    const criteria = await screen.findByTestId("criteria-systems-design");
+    expect(
+      within(criteria).getByTestId("criterion-failure-modes"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no number anywhere in a criterion finding", async () => {
+    const { container } = renderResults({ competencies: assessedCompetencies });
+
+    const criteria = await screen.findByTestId("criteria-systems-design");
+    // A count of demonstrated criteria, a fraction, a percentage: each
+    // would be the score ADR-0015 forbids, arriving by the side door.
+    const heading = criteria.querySelector("h4")?.textContent ?? "";
+    expect(heading).not.toMatch(/\d/);
+    expect(container.textContent).not.toMatch(
+      /\b\d+\s*(of|\/)\s*\d+\s*criteri/i,
+    );
   });
 });

@@ -164,6 +164,13 @@ func (a reviewAdapter) ScreeningReview(ctx context.Context, tenantID, campaignID
 			Unverified:    competency.Unverified,
 			Gaps:          competency.Gaps,
 			ReasonCodes:   competency.ReasonCodes,
+			BandSource:    competency.BandSource,
+			// The assessor's reasoning, where one ran. Translated here
+			// rather than shared, because internal/api must not import
+			// the evaluation context (ADR-0005).
+			Criteria:            criterionFindings(competency.Criteria),
+			BandBasis:           competency.BandBasis,
+			UnresolvedQuestions: competency.UnresolvedQuestions,
 		})
 	}
 	for _, span := range spans {

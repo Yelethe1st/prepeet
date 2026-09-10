@@ -267,6 +267,25 @@ func competencyResultBody(competency CompetencyResultView) prepeetapi.Competency
 		band := competency.Band
 		encoded.Band = &band
 	}
+	// What placed the band, and the reasoning behind it where an assessor
+	// ran. A reviewer reading a suggested band needs to know whether it
+	// came from arithmetic over counts or from a judgement against the
+	// rubric's anchors, and what that judgement said.
+	if competency.BandSource != "" {
+		source := competency.BandSource
+		encoded.BandSource = &source
+	}
+	if competency.BandBasis != "" {
+		basis := competency.BandBasis
+		encoded.BandBasis = &basis
+	}
+	if len(competency.UnresolvedQuestions) > 0 {
+		questions := competency.UnresolvedQuestions
+		encoded.UnresolvedQuestions = &questions
+	}
+	if findings := criterionFindings(competency.Criteria); findings != nil {
+		encoded.Criteria = findings
+	}
 	return encoded
 }
 

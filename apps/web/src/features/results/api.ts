@@ -6,6 +6,8 @@ import { apiFetch } from "@/lib/api/client";
 
 export type EvaluationResult = components["schemas"]["EvaluationResultView"];
 export type CompetencyResult = components["schemas"]["CompetencyResultView"];
+/** One criterion's finding, as the contract spells it inside a result. */
+export type CriterionFinding = NonNullable<CompetencyResult["criteria"]>[number];
 export type EvidenceSpan = components["schemas"]["EvidenceSpanView"];
 export type Contradiction = components["schemas"]["ContradictionView"];
 export type TranscriptView = components["schemas"]["TranscriptView"];

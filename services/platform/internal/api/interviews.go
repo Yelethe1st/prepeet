@@ -349,6 +349,28 @@ type CompetencyResultView struct {
 	Gaps          int
 	EvidenceIDs   []string
 	ReasonCodes   []string
+	// BandSource says what placed the band: the arithmetic floor, or an
+	// assessor reasoning against the rubric's anchors. A floor result is
+	// never presented as equivalent to an assessed one (ADR-0022).
+	BandSource string
+	// BandBasis, Criteria and UnresolvedQuestions are the assessor's
+	// reasoning, empty where the floor placed the band. For a practice
+	// candidate the criteria and the questions are the useful half: they
+	// say which answer would have reached the next anchor.
+	Criteria            []CriterionFindingView
+	BandBasis           string
+	UnresolvedQuestions []string
+}
+
+// CriterionFindingView is what the evidence did against one criterion.
+type CriterionFindingView struct {
+	CriterionID           string
+	Status                string
+	Band                  string
+	SupportingEvidenceIDs []string
+	LimitingEvidenceIDs   []string
+	Basis                 string
+	HigherAnchorGap       string
 }
 
 // CompletionReceiptView mirrors the contract at the port.
@@ -1644,6 +1666,21 @@ func (i *interviews) GetResults(ctx context.Context, request prepeetapi.GetResul
 		if competency.Band != "" {
 			band := competency.Band
 			encoded.Band = &band
+		}
+		if competency.BandSource != "" {
+			source := competency.BandSource
+			encoded.BandSource = &source
+		}
+		if competency.BandBasis != "" {
+			basis := competency.BandBasis
+			encoded.BandBasis = &basis
+		}
+		if len(competency.UnresolvedQuestions) > 0 {
+			questions := competency.UnresolvedQuestions
+			encoded.UnresolvedQuestions = &questions
+		}
+		if findings := criterionFindings(competency.Criteria); findings != nil {
+			encoded.Criteria = findings
 		}
 		body.Competencies = append(body.Competencies, encoded)
 	}

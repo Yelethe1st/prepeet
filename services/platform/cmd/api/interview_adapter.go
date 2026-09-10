@@ -494,6 +494,13 @@ func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string)
 			Unverified:    competency.Unverified,
 			Gaps:          competency.Gaps,
 			ReasonCodes:   competency.ReasonCodes,
+			BandSource:    competency.BandSource,
+			// The assessor's reasoning, where one ran. Translated here
+			// rather than shared, because internal/api must not import
+			// the evaluation context (ADR-0005).
+			Criteria:            criterionFindings(competency.Criteria),
+			BandBasis:           competency.BandBasis,
+			UnresolvedQuestions: competency.UnresolvedQuestions,
 		})
 	}
 	return view, nil
@@ -2590,4 +2597,29 @@ func boundarySignal(kind string, lastSpeechMS int64, pacing interview.PacingPoli
 	default:
 		return interview.SpeechSignal{Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS}
 	}
+}
+
+// criterionFindings translates the evaluation context's per-criterion
+// findings into the port's shape.
+//
+// Here in cmd rather than shared, for ADR-0005's reason: internal/api may
+// not import internal/evaluation, and this composition root is the one
+// place allowed to see both.
+func criterionFindings(findings []evaluation.CriterionFinding) []api.CriterionFindingView {
+	if len(findings) == 0 {
+		return nil
+	}
+	views := make([]api.CriterionFindingView, 0, len(findings))
+	for _, finding := range findings {
+		views = append(views, api.CriterionFindingView{
+			CriterionID:           finding.CriterionID,
+			Status:                finding.Status,
+			Band:                  finding.Band,
+			SupportingEvidenceIDs: finding.SupportingEvidenceIDs,
+			LimitingEvidenceIDs:   finding.LimitingEvidenceIDs,
+			Basis:                 finding.Basis,
+			HigherAnchorGap:       finding.HigherAnchorGap,
+		})
+	}
+	return views
 }

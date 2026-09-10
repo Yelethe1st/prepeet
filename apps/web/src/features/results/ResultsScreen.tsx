@@ -19,6 +19,7 @@ import {
   getTranscript,
   type CompetencyResult,
   type Contradiction,
+  type CriterionFinding,
   type EvaluationResult,
   type EvidenceSpan,
   type TranscriptSegment,
@@ -169,6 +170,9 @@ function ResultsBody({
           </span>
         </div>
         <p className="mt-2 text-sm text-fg-2">{result.framing.confidence}</p>
+        <p className="mt-2 text-sm text-fg-2" data-testid="band-provenance">
+          {bandProvenance(result)}
+        </p>
         <p className="mt-2 text-sm text-fg-2">
           {result.covered_competencies} of {result.total_competencies}{" "}
           competencies were reached by this conversation. Scored against{" "}
@@ -374,37 +378,148 @@ function CompetencyRow({ competency }: { competency: CompetencyResult }) {
   if (competency.status === "unassessed") {
     const neverRaised = competency.reason_codes.includes("NOT_DISCUSSED");
     return (
-      <InsufficientEvidenceState
-        what={
-          neverRaised
-            ? `${titleOf(competency.competency_id)}: this never came up`
-            : `${titleOf(competency.competency_id)}: insufficient evidence`
-        }
-        remedy={
-          neverRaised
-            ? "A session whose questions reach this competency would measure it."
-            : "One or two more concrete examples with outcomes would be enough to assess this."
-        }
-      />
+      <div className="space-y-3">
+        <InsufficientEvidenceState
+          what={
+            neverRaised
+              ? `${titleOf(competency.competency_id)}: this never came up`
+              : `${titleOf(competency.competency_id)}: insufficient evidence`
+          }
+          remedy={
+            neverRaised
+              ? "A session whose questions reach this competency would measure it."
+              : "One or two more concrete examples with outcomes would be enough to assess this."
+          }
+        />
+        {/*
+          The findings survive the lowering, and here they matter most: a
+          competency that came out unassessed is one where the useful
+          information is which answer was missing, not the absence itself.
+        */}
+        <CriteriaFindings competency={competency} />
+      </div>
     );
   }
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface-2 px-4 py-3">
-      <span className="text-sm font-semibold">
-        {titleOf(competency.competency_id)}
-      </span>
-      <span className="rounded-full bg-accent-soft px-3 py-0.5 text-xs font-semibold capitalize">
-        {competency.band}
-      </span>
-      <span className="rounded-full border border-border px-3 py-0.5 text-xs capitalize">
-        {competency.confidence} confidence
-      </span>
-      <span className="text-xs text-fg-3">
-        {competency.evidence_count} evidence span
-        {competency.evidence_count === 1 ? "" : "s"}
-      </span>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface-2 px-4 py-3">
+        <span className="text-sm font-semibold">
+          {titleOf(competency.competency_id)}
+        </span>
+        <span className="rounded-full bg-accent-soft px-3 py-0.5 text-xs font-semibold capitalize">
+          {competency.band}
+        </span>
+        <span className="rounded-full border border-border px-3 py-0.5 text-xs capitalize">
+          {competency.confidence} confidence
+        </span>
+        <span className="text-xs text-fg-3">
+          {competency.evidence_count} evidence span
+          {competency.evidence_count === 1 ? "" : "s"}
+        </span>
+      </div>
+      {competency.band_basis && (
+        <p
+          className="text-sm text-fg-2"
+          data-testid={`band-basis-${competency.competency_id}`}
+        >
+          {competency.band_basis}
+        </p>
+      )}
+      <CriteriaFindings competency={competency} />
     </div>
   );
+}
+
+/**
+ * What the rubric judges a competency on, and what this conversation did
+ * against each part of it.
+ *
+ * The gap to the next anchor is the sentence a practice candidate can act
+ * on, so it is rendered as prose beside the finding rather than folded
+ * into a tooltip. Nothing here is a number: the criteria are named states
+ * with reasons, and a count of demonstrated criteria would be the score
+ * this product refuses to show.
+ */
+function CriteriaFindings({ competency }: { competency: CompetencyResult }) {
+  const criteria = competency.criteria ?? [];
+  const questions = competency.unresolved_questions ?? [];
+  if (criteria.length === 0 && questions.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      className="rounded-md border border-border bg-surface px-4 py-3"
+      data-testid={`criteria-${competency.competency_id}`}
+    >
+      {criteria.length > 0 && (
+        <>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-3">
+            What this was judged on
+          </h4>
+          <ul className="mt-2 space-y-3">
+            {criteria.map((finding) => (
+              <li key={finding.criterion_id}>
+                <CriterionFindingRow finding={finding} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {questions.length > 0 && (
+        <div className="mt-3 border-t border-border pt-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-fg-3">
+            Still open
+          </h4>
+          <p className="mt-1 text-xs text-fg-3">
+            The evidence could not settle these. They are questions about the
+            work, and answering them next time is what would settle them.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-fg-2">
+            {questions.map((question) => (
+              <li key={question} data-testid="unresolved-question">
+                {question}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One criterion: what it found, and what the next anchor would have needed. */
+function CriterionFindingRow({ finding }: { finding: CriterionFinding }) {
+  return (
+    <div data-testid={`criterion-${finding.criterion_id}`}>
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">{titleOf(finding.criterion_id)}</span>
+        <span className="rounded-full border border-border px-2 py-0.5 text-xs">
+          {findingLabel(finding.status)}
+        </span>
+      </p>
+      {finding.basis && <p className="mt-1 text-sm text-fg-2">{finding.basis}</p>}
+      {finding.higher_anchor_gap && (
+        <p className="mt-1 text-sm text-fg-2" data-testid="anchor-gap">
+          <span className="font-medium">To go further: </span>
+          {finding.higher_anchor_gap}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A finding's state in words, never a mark. */
+function findingLabel(status: string): string {
+  switch (status) {
+    case "demonstrated":
+      return "shown";
+    case "partially_demonstrated":
+      return "partly shown";
+    case "not_demonstrated":
+      return "not shown here";
+    default:
+      return "not assessable";
+  }
 }
 
 /** The expandable exact-sentences view behind one competency. */
@@ -500,6 +615,40 @@ function clock(ms: number): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/**
+ * Who placed the bands on this result.
+ *
+ * A band an assessor reasoned to against published anchors and a band
+ * arithmetic derived from evidence counts are different claims, and a
+ * reader comparing two sessions has to be able to tell which they are
+ * looking at. The sentence is here rather than per competency because a
+ * session is evaluated by one pipeline; if that ever stops being true the
+ * mixed case says so rather than picking one.
+ */
+function bandProvenance(result: EvaluationResult): string {
+  const sources = new Set(
+    result.competencies
+      .map((competency) => competency.band_source)
+      .filter((source): source is string => Boolean(source)),
+  );
+  if (sources.size === 0) {
+    return "No competency in this session earned a band.";
+  }
+  const assessed = [...sources].filter((source) => source !== "aggregate-1");
+  if (assessed.length === 0) {
+    return (
+      "Bands here were derived from how much of your evidence supported each " +
+      "competency, not from a reading of what you said. They say how well " +
+      "evidenced an answer was, and nothing about how good it was."
+    );
+  }
+  return (
+    "Bands here were placed by reading your answers against the rubric's " +
+    "published descriptions of each level. The reasoning is under each " +
+    "competency, and the evidence behind it is below."
+  );
 }
 
 /** A competency id as a human title: hyphens to spaces, sentence case. */

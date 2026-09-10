@@ -3607,6 +3607,53 @@ export interface components {
             evidence_ids: string[];
             /** @description Present only when status is assessed. */
             band?: string;
+            /**
+             * @description What placed the band: the deterministic aggregator's own
+             *     version, or the assessor version that reasoned against the
+             *     rubric's published anchors (ADR-0022). Present only when a
+             *     band is. Carried so a result produced by the arithmetic floor
+             *     is never read as equivalent to an assessed one.
+             */
+            band_source?: string;
+            /**
+             * @description Why that band and not the one above it, in the assessor's own
+             *     words. Absent when the deterministic floor placed the band,
+             *     which has no reasoning to give beyond the counts already here.
+             */
+            band_basis?: string;
+            /**
+             * @description What the rubric judges this competency on, and what the
+             *     evidence did against each. Present when an assessor ran, and
+             *     kept even where the law lowered the band to unassessed: the
+             *     findings are what say which answer would resolve it.
+             */
+            criteria?: {
+                criterion_id: string;
+                /** @enum {string} */
+                status: "demonstrated" | "partially_demonstrated" | "not_demonstrated" | "not_assessable";
+                /** @description The anchor this criterion reached, where it reached one. */
+                band?: string;
+                supporting_evidence_ids: string[];
+                /**
+                 * @description Evidence that holds the finding back rather than
+                 *     contradicting it: a claim with nothing behind it, an
+                 *     answer that stopped short.
+                 */
+                limiting_evidence_ids: string[];
+                /** @description Which part of the criterion the cited evidence bears on. */
+                basis: string;
+                /**
+                 * @description What the next anchor up would have needed. This is the
+                 *     sentence a practice candidate acts on.
+                 */
+                higher_anchor_gap: string;
+            }[];
+            /**
+             * @description What the evidence could not settle, as questions about the
+             *     work. For a practice candidate these are what to prepare to
+             *     answer next time, never a judgement about them.
+             */
+            unresolved_questions?: string[];
             evidence_count: number;
             supporting: number;
             contradictory: number;

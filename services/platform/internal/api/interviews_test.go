@@ -793,7 +793,7 @@ func resultFixture() api.EvaluationResultView {
 				CompetencyID: "systems-design", Status: "assessed", Confidence: "high", Band: "strong",
 				EvidenceCount: 4, Supporting: 4,
 				EvidenceIDs: []string{"sp-2", "sp-3", "sp-4", "sp-5"},
-				ReasonCodes: []string{},
+				ReasonCodes: []string{}, BandSource: "aggregate-1",
 			},
 		},
 		Evidence: []api.EvidenceSpanView{{
@@ -1829,5 +1829,149 @@ func TestAnOmissionAndAFailureAreDifferentAnswers(t *testing.T) {
 				t.Fatalf("the message says %q, which reads as a result: %s", forbidden, body)
 			}
 		}
+	}
+}
+
+// assessedResultFixture is the same result with an assessor's reasoning on
+// it: the band placed against anchors, the per-criterion findings kept,
+// and the questions the evidence could not settle.
+func assessedResultFixture() api.EvaluationResultView {
+	result := resultFixture()
+	for i := range result.Competencies {
+		if result.Competencies[i].CompetencyID != "systems-design" {
+			continue
+		}
+		result.Competencies[i].BandSource = "assessor-model-1"
+		result.Competencies[i].BandBasis = "Meets the strong anchor on two independent examples."
+		result.Competencies[i].UnresolvedQuestions = []string{"How was the failover tested?"}
+		result.Competencies[i].Criteria = []api.CriterionFindingView{
+			{
+				CriterionID: "tradeoffs", Status: "demonstrated", Band: "strong",
+				SupportingEvidenceIDs: []string{"sp-2", "sp-3"},
+				LimitingEvidenceIDs:   []string{},
+				Basis:                 "Compared two designs against latency and cost.",
+				HigherAnchorGap:       "No higher anchor exists.",
+			},
+			{
+				CriterionID: "failure-modes", Status: "partially_demonstrated", Band: "solid",
+				SupportingEvidenceIDs: []string{"sp-4"},
+				LimitingEvidenceIDs:   []string{"sp-5"},
+				Basis:                 "Named failover but not how it was verified.",
+				HigherAnchorGap:       "Recovery testing was not evidenced.",
+			},
+		}
+	}
+	result.ModelVersion = "anthropic:claude-sonnet-5@rev"
+	return result
+}
+
+type wireCompetency struct {
+	CompetencyID string    `json:"competency_id"`
+	Band         *string   `json:"band"`
+	BandSource   *string   `json:"band_source"`
+	BandBasis    *string   `json:"band_basis"`
+	Questions    *[]string `json:"unresolved_questions"`
+	Criteria     *[]struct {
+		CriterionID           string   `json:"criterion_id"`
+		Status                string   `json:"status"`
+		Band                  *string  `json:"band"`
+		SupportingEvidenceIDs []string `json:"supporting_evidence_ids"`
+		LimitingEvidenceIDs   []string `json:"limiting_evidence_ids"`
+		Basis                 string   `json:"basis"`
+		HigherAnchorGap       string   `json:"higher_anchor_gap"`
+	} `json:"criteria"`
+}
+
+func wireCompetencies(t *testing.T, response *httptest.ResponseRecorder) map[string]wireCompetency {
+	t.Helper()
+	var body struct {
+		Competencies []wireCompetency `json:"competencies"`
+	}
+	decodeInto(t, response, &body)
+	byID := map[string]wireCompetency{}
+	for _, competency := range body.Competencies {
+		byID[competency.CompetencyID] = competency
+	}
+	return byID
+}
+
+func TestAnAssessedBandCarriesItsReasoningAndSaysWhatPlacedIt(t *testing.T) {
+	// ADR-0022: the band is a judgement against published anchors, and
+	// what a practice candidate acts on is the gap to the next one.
+	handler := serveInterviews(t, &fakeInterviews{result: assessedResultFixture()})
+
+	response := get(t, handler,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/results", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	assessed := wireCompetencies(t, response)["systems-design"]
+
+	if assessed.BandSource == nil || *assessed.BandSource != "assessor-model-1" {
+		t.Fatalf("band_source = %v; a band that cannot say what placed it is not auditable", assessed.BandSource)
+	}
+	if assessed.BandBasis == nil || *assessed.BandBasis == "" {
+		t.Fatal("an assessed band arrived with no reason for it")
+	}
+	if assessed.Criteria == nil || len(*assessed.Criteria) != 2 {
+		t.Fatalf("criteria = %v", assessed.Criteria)
+	}
+	partial := (*assessed.Criteria)[1]
+	if partial.Status != "partially_demonstrated" || partial.HigherAnchorGap == "" {
+		t.Fatalf("the gap to the next anchor is missing: %+v", partial)
+	}
+	if len(partial.LimitingEvidenceIDs) != 1 {
+		t.Fatalf("limiting evidence = %v", partial.LimitingEvidenceIDs)
+	}
+	if assessed.Questions == nil || len(*assessed.Questions) != 1 {
+		t.Fatalf("unresolved questions = %v", assessed.Questions)
+	}
+}
+
+func TestTheDeterministicFloorSaysSoAndOffersNoReasoningItDoesNotHave(t *testing.T) {
+	// A result the arithmetic produced must never read as an assessed
+	// one. It says what placed the band and carries no findings, rather
+	// than carrying empty ones that would look like an assessor found
+	// nothing.
+	handler := serveInterviews(t, &fakeInterviews{result: resultFixture()})
+
+	response := get(t, handler,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/results", sessionCookie())
+	assessed := wireCompetencies(t, response)["systems-design"]
+
+	if assessed.BandSource == nil || *assessed.BandSource != "aggregate-1" {
+		t.Fatalf("band_source = %v", assessed.BandSource)
+	}
+	if assessed.Criteria != nil || assessed.BandBasis != nil || assessed.Questions != nil {
+		t.Fatalf("the floor offered reasoning it does not have: %+v", assessed)
+	}
+}
+
+func TestAnUnassessedCompetencyKeepsTheFindingsThatSayWhatWouldResolveIt(t *testing.T) {
+	// The law lowers a band and keeps the reasoning: a candidate whose
+	// competency came out unassessed needs the findings most of all,
+	// because they name the answer that was missing.
+	result := assessedResultFixture()
+	for i := range result.Competencies {
+		if result.Competencies[i].CompetencyID != "systems-design" {
+			continue
+		}
+		result.Competencies[i].Status = "unassessed"
+		result.Competencies[i].Band = ""
+		result.Competencies[i].BandSource = ""
+		result.Competencies[i].Confidence = "not_assessable"
+		result.Competencies[i].ReasonCodes = []string{"SUFFICIENCY_NOT_MET"}
+	}
+	handler := serveInterviews(t, &fakeInterviews{result: result})
+
+	response := get(t, handler,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/results", sessionCookie())
+	lowered := wireCompetencies(t, response)["systems-design"]
+
+	if lowered.Band != nil || lowered.BandSource != nil {
+		t.Fatalf("a lowered competency kept a band: %+v", lowered)
+	}
+	if lowered.Criteria == nil || len(*lowered.Criteria) != 2 {
+		t.Fatal("the findings were dropped with the band")
 	}
 }

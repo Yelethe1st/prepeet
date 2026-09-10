@@ -1,0 +1,27 @@
+import { GoalsScreen } from "@/features/goals/GoalsScreen";
+
+/**
+ * The goals destination: information-architecture's /candidate/goals.
+ *
+ * Targets the candidate set for themselves, tracked from their own
+ * sessions. Nothing here counts what they did not do.
+ */
+export default function GoalsPage() {
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h1>Your goals</h1>
+          <p className="page-desc">
+            What you decided to work on, and what your own sessions say about
+            it. Each one tracks itself; none of them keeps score of the weeks
+            you did not practise.
+          </p>
+        </div>
+      </div>
+      <section aria-label="Goals" className="mt-6">
+        <GoalsScreen />
+      </section>
+    </>
+  );
+}

@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { createGoal, listDrills } from "@/lib/api/goals";
 import { getRecording } from "@/lib/api/recording";
 import { RecordingPlayer } from "@/shared/components/RecordingPlayer";
 import type { RecordingView } from "@/lib/api/recording";
@@ -18,7 +19,7 @@ import {
 } from "@/shared/states";
 
 import {
-  DRILLS,
+  type Drill,
   clock,
   paceSummary,
   titleOf,
@@ -95,6 +96,14 @@ export function DeliveryScreen({ sessionId }: { sessionId: string }) {
     queryFn: () => getRecording(sessionId),
     retry: false,
     gcTime: 0,
+  });
+  // The drills are catalogue content rather than a constant in this file,
+  // so adding one is a content change. Their failure never hides the
+  // measurements: an empty list renders as no drills, not as no page.
+  const drills = useQuery({
+    queryKey: ["drills"],
+    queryFn: listDrills,
+    retry: false,
   });
 
   if (delivery.isPending || transcript.isPending) {
@@ -193,6 +202,7 @@ export function DeliveryScreen({ sessionId }: { sessionId: string }) {
       redoOf={session.data?.redo_of}
       original={original.data}
       recording={recording.data}
+      drills={drills.data ?? []}
     />
   );
 }
@@ -205,6 +215,7 @@ function DeliveryBody({
   redoOf,
   original,
   recording,
+  drills: catalogued,
 }: {
   sessionId: string;
   delivery: DeliveryView;
@@ -218,6 +229,7 @@ function DeliveryBody({
   redoOf?: { session_id: string; sequence: number; question: string };
   original?: DeliveryView;
   recording?: RecordingView;
+  drills: Drill[];
 }) {
   const analysis = delivery.analysis as Analysis;
   const turns = analysis.turns ?? [];
@@ -309,12 +321,14 @@ function DeliveryBody({
       seekTo.current(segment.start_ms);
     }
   };
-  const selectedDrills = new Set(
-    (coaching?.priorities ?? []).map((p) => p.drill),
+  // Which drill each priority selected, so a selected drill can say which
+  // observation chose it rather than appearing at the top for no stated
+  // reason. PRC-04's first box is exactly this traceability.
+  const chosenBy = new Map(
+    (coaching?.priorities ?? []).map((priority) => [priority.drill, priority]),
   );
-  const drills = [...DRILLS].sort(
-    (a, b) =>
-      Number(selectedDrills.has(b.key)) - Number(selectedDrills.has(a.key)),
+  const drills = [...catalogued].sort(
+    (a, b) => Number(chosenBy.has(b.id)) - Number(chosenBy.has(a.id)),
   );
 
   return (
@@ -581,39 +595,73 @@ function DeliveryBody({
           the top; the rest are always available.
         </p>
         <ul className="mt-4 space-y-2">
-          {drills.map((drill) => (
-            <li
-              key={drill.key}
-              data-testid={`drill-${drill.key}`}
-              className="rounded-md border border-border bg-surface-2 p-3 text-sm"
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-semibold">{drill.title}</span>
-                <span className="text-xs text-fg-3">
-                  about {drill.minutes} minutes
-                </span>
-                {selectedDrills.has(drill.key) && (
-                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold">
-                    selected for you
+          {drills.map((drill) => {
+            const priority = chosenBy.get(drill.id);
+            return (
+              <li
+                key={drill.id}
+                data-testid={`drill-${drill.id}`}
+                className="rounded-md border border-border bg-surface-2 p-3 text-sm"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">{drill.title}</span>
+                  <span className="text-xs text-fg-3">
+                    about {drill.minutes} minutes
                   </span>
+                  {priority && (
+                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold">
+                      selected for you
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-fg-2">{drill.how}</p>
+                {/*
+                  Why this drill and not another. A drill at the top of a
+                  list with no stated reason is a recommendation the
+                  candidate has to take on trust; the observation that
+                  chose it is a fact they can go and listen to.
+                */}
+                {priority && (
+                  <p className="mt-2 text-xs text-fg-3" data-testid={`why-${drill.id}`}>
+                    Chosen because of what was observed about{" "}
+                    {titleOf(priority.dimension)}
+                    {priority.evidence_sequences.length > 0 && (
+                      <>
+                        {": "}
+                        {priority.evidence_sequences.map((sequence, index) => (
+                          <span key={sequence}>
+                            {index > 0 && ", "}
+                            <JumpButton
+                              sequence={sequence}
+                              segments={segments}
+                              onJump={jumpTo}
+                            />
+                          </span>
+                        ))}
+                      </>
+                    )}
+                    .
+                  </p>
                 )}
-              </div>
-              <p className="mt-1 text-fg-2">{drill.how}</p>
-              {/*
-                Only on the drills chosen for this session. An unselected drill
-                is a menu item rather than something generated about the
-                candidate, and there is nothing for them to say about it.
-              */}
-              {selectedDrills.has(drill.key) && (
-                <InsightFeedback
-                  kind="drill"
-                  insightKey={drill.key}
-                  given={given("drill", drill.key)}
-                  onVerdict={record}
-                />
-              )}
-            </li>
-          ))}
+                {priority && (
+                  <AddDrillToGoals drill={drill} dimension={priority.dimension} />
+                )}
+                {/*
+                  Only on the drills chosen for this session. An unselected
+                  drill is a menu item rather than something generated about
+                  the candidate, and there is nothing for them to say about it.
+                */}
+                {priority && (
+                  <InsightFeedback
+                    kind="drill"
+                    insightKey={drill.id}
+                    given={given("drill", drill.id)}
+                    onVerdict={record}
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
       </section>
 
@@ -900,6 +948,71 @@ function SuggestedShape({ parts }: { parts: ShapePart[] }) {
         Highlighted brackets are questions to answer, not facts: nothing here is
         invented for you.
       </p>
+    </div>
+  );
+}
+
+
+/**
+ * Turning a selected drill into a goal (PRC-04's second box).
+ *
+ * The goal measures the delivery dimension the drill exercises, not a
+ * competency it has nothing to do with: a goal whose subject is not what
+ * it tracks is the label this feature exists to refuse. The scale comes
+ * from the server, so nothing here can invent a target on a scale nothing
+ * measures.
+ *
+ * One button, one outcome, and no dialog: adding a target to your own list
+ * is not a decision that needs confirming.
+ */
+function AddDrillToGoals({
+  drill,
+  dimension,
+}: {
+  drill: Drill;
+  dimension: string;
+}) {
+  const [added, setAdded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const add = useMutation({
+    mutationFn: () =>
+      createGoal({
+        origin: "drill",
+        origin_reference: drill.id,
+        subject: "delivery_dimension",
+        subject_id: dimension,
+        // The next level up from wherever the evidence sits. The server
+        // pins the scale; this names the target on it.
+        target_band: "strong",
+      }),
+    onSuccess: () => setAdded(true),
+    onError: () => setFailed(true),
+  });
+
+  if (added) {
+    return (
+      <p className="mt-2 text-xs text-fg-3" data-testid={`added-${drill.id}`}>
+        Added to your goals. It tracks {titleOf(dimension)} across your own
+        sessions, and you can pause it whenever you like.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        className="btn btn-secondary text-xs"
+        onClick={() => add.mutate()}
+        disabled={add.isPending}
+        data-testid={`add-goal-${drill.id}`}
+      >
+        Add to my goals
+      </button>
+      {failed && (
+        <p className="mt-1 text-xs text-fg-3">
+          That did not save. Nothing was changed; try again when you like.
+        </p>
+      )}
     </div>
   );
 }

@@ -55,6 +55,11 @@ export const NAVIGATION: readonly NavigationGroup[] = [
         capability: "candidate.practice.read_own",
       },
       {
+        label: "Goals",
+        href: "/goals",
+        capability: "candidate.practice.read_own",
+      },
+      {
         label: "Profile",
         href: "/profile",
         capability: "candidate.profile.read_own",

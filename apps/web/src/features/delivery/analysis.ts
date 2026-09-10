@@ -1,3 +1,5 @@
+import type { components } from "@contracts";
+
 /**
  * The analysis document's shape, as the calculators serve it.
  *
@@ -74,62 +76,15 @@ export interface Analysis {
     | { available: false; note: string };
 }
 
-/** The eight delivery drills, from practice-mode.md, keyed as the coach names them. */
-export const DRILLS: {
-  key: string;
-  title: string;
-  minutes: number;
-  how: string;
-}[] = [
-  {
-    key: "headline_first",
-    title: "Headline first",
-    minutes: 5,
-    how: "Answer one question by saying the decision or result in your first sentence, then the reasoning.",
-  },
-  {
-    key: "sixty_second_compression",
-    title: "Sixty-second compression",
-    minutes: 6,
-    how: "Give a full answer in under a minute, then again in thirty seconds, keeping the outcome.",
-  },
-  {
-    key: "deliberate_pause",
-    title: "Deliberate pause instead of filler",
-    minutes: 5,
-    how: "Answer while pausing silently wherever you would say a filler; count the pauses afterwards.",
-  },
-  {
-    key: "star_compression",
-    title: "STAR compression",
-    minutes: 6,
-    how: "Situation, task, action, result: one sentence each, spoken aloud.",
-  },
-  {
-    key: "signposting",
-    title: "Signposting",
-    minutes: 4,
-    how: "Answer using first, then, and as a result, once each, out loud.",
-  },
-  {
-    key: "concrete_language",
-    title: "Concrete-language substitution",
-    minutes: 5,
-    how: "Retell an answer replacing every vague phrase with a number, a name or a date you can stand behind.",
-  },
-  {
-    key: "one_example",
-    title: "One-example constraint",
-    minutes: 5,
-    how: "Answer with exactly one example, fully, rather than three partly.",
-  },
-  {
-    key: "playback_and_redo",
-    title: "Playback and redo",
-    minutes: 8,
-    how: "Read the transcript of one answer, then answer it again and compare.",
-  },
-];
+/**
+ * A drill, as the catalogue serves it.
+ *
+ * The list used to be a constant here, which made adding a drill a
+ * deployment and left the coaching free to name a key nobody had written.
+ * It is content now: `GET /catalog/drills`, validated where the catalogue
+ * is validated.
+ */
+export type Drill = components["schemas"]["Drill"];
 
 /** mm:ss on the session's own clock. */
 export function clock(ms: number): string {

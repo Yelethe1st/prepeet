@@ -5,13 +5,43 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QueryProvider } from "@/lib/api/QueryProvider";
 import { ApiError } from "@/lib/api/client";
+import * as goalsApi from "@/lib/api/goals";
+import * as recordingApi from "@/lib/api/recording";
 
 import { DeliveryScreen } from "./DeliveryScreen";
-import { DRILLS, paceSummary } from "./analysis";
+import { paceSummary } from "./analysis";
 import * as api from "./api";
 import type { DeliveryView, TranscriptView } from "./api";
 
 vi.mock("./api");
+vi.mock("@/lib/api/goals");
+vi.mock("@/lib/api/recording");
+
+// The drills are catalogue content now, so the screen fetches them. This
+// is the shape the catalogue serves, with the two the fixture's coaching
+// selects among them.
+const catalogueDrills = [
+  {
+    id: "headline_first",
+    title: "Headline first",
+    minutes: 5,
+    how: "Say the decision first, then the reasoning.",
+    dimension: "structure",
+  },
+  {
+    id: "deliberate_pause",
+    title: "Deliberate pause instead of filler",
+    minutes: 5,
+    how: "Pause silently wherever you would say a filler.",
+    dimension: "fluency",
+  },
+  {
+    id: "playback_and_redo",
+    title: "Playback and redo",
+    minutes: 8,
+    how: "Read one answer back, then answer it again.",
+  },
+];
 
 /**
  * ART-05 from the outside: every chart has a text summary and a table,
@@ -193,6 +223,10 @@ function renderDelivery(
   vi.mocked(api.getTranscript).mockResolvedValue(transcript);
   vi.mocked(api.getBaseline).mockResolvedValue(baseline);
   vi.mocked(api.getInterview).mockResolvedValue(plainSession);
+  vi.mocked(goalsApi.listDrills).mockResolvedValue(catalogueDrills);
+  vi.mocked(recordingApi.getRecording).mockRejectedValue(
+    new Error("no recording in this fixture"),
+  );
   return render(
     <DeliveryScreen sessionId="00000000-0000-7000-8000-0000000000e1" />,
     {
@@ -204,6 +238,9 @@ function renderDelivery(
 }
 
 afterEach(() => {
+  vi.mocked(goalsApi.listDrills).mockReset();
+  vi.mocked(goalsApi.createGoal).mockReset();
+  vi.mocked(recordingApi.getRecording).mockReset();
   vi.mocked(api.getDelivery).mockReset();
   vi.mocked(api.getTranscript).mockReset();
   vi.mocked(api.getBaseline).mockReset();
@@ -359,7 +396,7 @@ describe("coaching and drills", () => {
         .closest("[data-part='placeholder']"),
     ).not.toBeNull();
     const drills = screen.getAllByTestId(/^drill-/);
-    expect(drills).toHaveLength(DRILLS.length);
+    expect(drills).toHaveLength(catalogueDrills.length);
     const first = drills[0];
     if (!first) {
       throw new Error("no drills rendered");
@@ -766,4 +803,80 @@ describe("a delivery that will never arrive", () => {
       ).toBeInTheDocument();
     });
   }
+});
+
+/**
+ * PRC-04: a drill says which observation chose it, and can become a real
+ * goal.
+ *
+ * The failure both tests guard is the same one: a drill at the top of a
+ * list with no stated reason is a recommendation somebody has to take on
+ * trust, and a button that adds a label rather than a target is worse
+ * than no button.
+ */
+describe("drills", () => {
+  it("says which observation chose each selected drill, and jumps to it", async () => {
+    renderDelivery();
+
+    const why = await screen.findByTestId("why-deliberate_pause");
+    expect(why).toHaveTextContent(/chosen because of what was observed about/i);
+    expect(why).toHaveTextContent(/fluency/i);
+    // The moment itself, not a description of it.
+    const jump = within(why).getByRole("button", { name: /jump to/i });
+    await userEvent.click(jump);
+    expect(screen.getByTestId("segment-3")).toHaveFocus();
+  });
+
+  it("offers no reason on a drill nobody selected", async () => {
+    renderDelivery();
+
+    await screen.findByTestId("drill-playback_and_redo");
+    expect(screen.queryByTestId("why-playback_and_redo")).toBeNull();
+    expect(screen.queryByTestId("add-goal-playback_and_redo")).toBeNull();
+  });
+
+  it("adds a selected drill as a goal that measures its own dimension", async () => {
+    vi.mocked(goalsApi.createGoal).mockResolvedValue({
+      goal: {
+        id: "00000000-0000-7000-8000-0000000000c1",
+        origin: "drill",
+        origin_reference: "deliberate_pause",
+        subject: "delivery_dimension",
+        subject_id: "fluency",
+        target_band: "strong",
+        rubric_reference: "articulation-profile-v1",
+        bands: ["developing", "solid", "strong"],
+        status: "active",
+        created_at: "2026-09-10T09:00:00Z",
+      },
+      state: "not_started",
+      milestones: [],
+    });
+    renderDelivery();
+
+    const add = await screen.findByTestId("add-goal-deliberate_pause");
+    await userEvent.click(add);
+
+    expect(vi.mocked(goalsApi.createGoal)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        origin: "drill",
+        origin_reference: "deliberate_pause",
+        subject: "delivery_dimension",
+        subject_id: "fluency",
+      }),
+    );
+    expect(await screen.findByTestId("added-deliberate_pause")).toHaveTextContent(
+      /added to your goals/i,
+    );
+  });
+
+  it("says nothing was saved when adding a goal fails", async () => {
+    vi.mocked(goalsApi.createGoal).mockRejectedValue(new Error("offline"));
+    renderDelivery();
+
+    await userEvent.click(await screen.findByTestId("add-goal-deliberate_pause"));
+
+    expect(await screen.findByText(/nothing was changed/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("added-deliberate_pause")).toBeNull();
+  });
 });

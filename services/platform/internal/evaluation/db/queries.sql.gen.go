@@ -12,6 +12,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteAssessment = `-- name: DeleteAssessment :exec
+DELETE FROM evaluation.assessments
+WHERE session_id = $1::uuid
+  AND assessor_version = $2::text
+`
+
+type DeleteAssessmentParams struct {
+	SessionID       string
+	AssessorVersion string
+}
+
+// Wholesale per assessor version, as evidence is: a retried stage converges.
+func (q *Queries) DeleteAssessment(ctx context.Context, arg DeleteAssessmentParams) error {
+	_, err := q.db.Exec(ctx, deleteAssessment, arg.SessionID, arg.AssessorVersion)
+	return err
+}
+
 const deleteContradictions = `-- name: DeleteContradictions :exec
 DELETE FROM evaluation.contradictions
 WHERE session_id = $1::uuid
@@ -81,6 +98,54 @@ func (q *Queries) GetArticulation(ctx context.Context, sessionID string) (GetArt
 		&i.CalculationVersion,
 		&i.PolicyVersion,
 		&i.InputDigest,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getAssessment = `-- name: GetAssessment :one
+SELECT id::text AS id, assessor_version, document, route, attempted_route,
+       fallback_used, failure_class, model_version, prompt_version,
+       policy_version, evidence_digest, created_at
+FROM evaluation.assessments
+WHERE session_id = $1::uuid
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+type GetAssessmentRow struct {
+	ID              string
+	AssessorVersion string
+	Document        []byte
+	Route           string
+	AttemptedRoute  string
+	FallbackUsed    bool
+	FailureClass    string
+	ModelVersion    string
+	PromptVersion   string
+	PolicyVersion   string
+	EvidenceDigest  string
+	CreatedAt       time.Time
+}
+
+// The newest recommendation for a session. Newest rather than "the" one,
+// because a session assessed under two assessor versions has two rows and
+// the result was produced by the one that ran last.
+func (q *Queries) GetAssessment(ctx context.Context, sessionID string) (GetAssessmentRow, error) {
+	row := q.db.QueryRow(ctx, getAssessment, sessionID)
+	var i GetAssessmentRow
+	err := row.Scan(
+		&i.ID,
+		&i.AssessorVersion,
+		&i.Document,
+		&i.Route,
+		&i.AttemptedRoute,
+		&i.FallbackUsed,
+		&i.FailureClass,
+		&i.ModelVersion,
+		&i.PromptVersion,
+		&i.PolicyVersion,
+		&i.EvidenceDigest,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -175,6 +240,59 @@ func (q *Queries) InsertArticulation(ctx context.Context, arg InsertArticulation
 		arg.CalculationVersion,
 		arg.PolicyVersion,
 		arg.InputDigest,
+	)
+	return err
+}
+
+const insertAssessment = `-- name: InsertAssessment :exec
+INSERT INTO evaluation.assessments
+    (id, session_id, mode, candidate_id, tenant_id, assessor_version, document,
+     route, attempted_route, fallback_used, failure_class, model_version,
+     prompt_version, policy_version, evidence_digest)
+VALUES ($1::uuid, $2::uuid, $3::text,
+        $4::uuid, nullif($5::text, '')::uuid,
+        $6::text, $7::jsonb,
+        $8::text, $9::text,
+        $10::boolean, $11::text,
+        $12::text, $13::text,
+        $14::text, $15::text)
+`
+
+type InsertAssessmentParams struct {
+	ID              string
+	SessionID       string
+	Mode            string
+	CandidateID     string
+	TenantID        string
+	AssessorVersion string
+	Document        []byte
+	Route           string
+	AttemptedRoute  string
+	FallbackUsed    bool
+	FailureClass    string
+	ModelVersion    string
+	PromptVersion   string
+	PolicyVersion   string
+	EvidenceDigest  string
+}
+
+func (q *Queries) InsertAssessment(ctx context.Context, arg InsertAssessmentParams) error {
+	_, err := q.db.Exec(ctx, insertAssessment,
+		arg.ID,
+		arg.SessionID,
+		arg.Mode,
+		arg.CandidateID,
+		arg.TenantID,
+		arg.AssessorVersion,
+		arg.Document,
+		arg.Route,
+		arg.AttemptedRoute,
+		arg.FallbackUsed,
+		arg.FailureClass,
+		arg.ModelVersion,
+		arg.PromptVersion,
+		arg.PolicyVersion,
+		arg.EvidenceDigest,
 	)
 	return err
 }

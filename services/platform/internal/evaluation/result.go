@@ -53,7 +53,7 @@ type Result struct {
 
 // StoreResult persists one aggregation with its completed event, exactly
 // once per session. A duplicate run reads the existing result back.
-func (s *Store) StoreResult(ctx context.Context, events *outbox.Store, ref SessionRef, pin RubricPin, extractionVersion string, aggregation Aggregation, warnings []string) (Result, error) {
+func (s *Store) StoreResult(ctx context.Context, events *outbox.Store, ref SessionRef, pin RubricPin, extractionVersion string, aggregation Aggregation, warnings []string, provenance Provenance) (Result, error) {
 	competencies, err := json.Marshal(aggregation.Competencies)
 	if err != nil {
 		return Result{}, fmt.Errorf("evaluation: encoding competencies: %w", err)
@@ -84,8 +84,9 @@ func (s *Store) StoreResult(ctx context.Context, events *outbox.Store, ref Sessi
 		CandidateID: ref.CandidateID, TenantID: ref.TenantID,
 		RubricReference: pin.Reference, RubricVersion: pin.Version, RubricDigest: pin.Digest,
 		AggregationVersion: AggregationVersion, ExtractionVersion: extractionVersion,
-		ModelVersion: "none", PolicyVersion: "none",
-		Competencies: competencies, ResultDigest: resultDigest,
+		ModelVersion:  firstNonEmpty(provenance.ModelVersion, "none"),
+		PolicyVersion: firstNonEmpty(provenance.PolicyVersion, "none"),
+		Competencies:  competencies, ResultDigest: resultDigest,
 		CoveredCompetencies: int32(aggregation.CoveredCompetencies),
 		TotalCompetencies:   int32(aggregation.TotalCompetencies),
 		Warnings:            encodedWarnings,

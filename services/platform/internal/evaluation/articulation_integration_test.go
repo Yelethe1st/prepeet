@@ -81,7 +81,7 @@ func TestUnassessableDeliveryLeavesTheEvaluationUntouched(t *testing.T) {
 		span(1, "systems-design", "we cut latency by 40 percent"),
 		span(2, "systems-design", "the cache held 2 million entries"),
 	)
-	before, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregated(t, pin, spans), nil)
+	before, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregated(t, pin, spans), nil, evaluation.Provenance{})
 	if err != nil {
 		t.Fatalf("result: %v", err)
 	}

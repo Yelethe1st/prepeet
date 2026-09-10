@@ -164,3 +164,34 @@ SELECT insight_kind, insight_key, dimension, helpful, updated_at
 FROM evaluation.insight_feedback
 WHERE session_id = sqlc.arg(session_id)::uuid
 ORDER BY insight_kind, insight_key;
+
+-- name: DeleteAssessment :exec
+-- Wholesale per assessor version, as evidence is: a retried stage converges.
+DELETE FROM evaluation.assessments
+WHERE session_id = sqlc.arg(session_id)::uuid
+  AND assessor_version = sqlc.arg(assessor_version)::text;
+
+-- name: InsertAssessment :exec
+INSERT INTO evaluation.assessments
+    (id, session_id, mode, candidate_id, tenant_id, assessor_version, document,
+     route, attempted_route, fallback_used, failure_class, model_version,
+     prompt_version, policy_version, evidence_digest)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(session_id)::uuid, sqlc.arg(mode)::text,
+        sqlc.arg(candidate_id)::uuid, nullif(sqlc.arg(tenant_id)::text, '')::uuid,
+        sqlc.arg(assessor_version)::text, sqlc.arg(document)::jsonb,
+        sqlc.arg(route)::text, sqlc.arg(attempted_route)::text,
+        sqlc.arg(fallback_used)::boolean, sqlc.arg(failure_class)::text,
+        sqlc.arg(model_version)::text, sqlc.arg(prompt_version)::text,
+        sqlc.arg(policy_version)::text, sqlc.arg(evidence_digest)::text);
+
+-- name: GetAssessment :one
+-- The newest recommendation for a session. Newest rather than "the" one,
+-- because a session assessed under two assessor versions has two rows and
+-- the result was produced by the one that ran last.
+SELECT id::text AS id, assessor_version, document, route, attempted_route,
+       fallback_used, failure_class, model_version, prompt_version,
+       policy_version, evidence_digest, created_at
+FROM evaluation.assessments
+WHERE session_id = sqlc.arg(session_id)::uuid
+ORDER BY created_at DESC, id DESC
+LIMIT 1;

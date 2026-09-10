@@ -26,15 +26,52 @@ type grpcEvidence struct {
 	client    intelligencev1.IntelligenceServiceClient
 	store     *objectstore.S3Store
 	completer *interview.Completer
+	// pins answers the rubric and model policy the session's own bundle
+	// pinned. They ride the request rather than the sealed input, because
+	// the sealed input is the conversation as evaluated and policy
+	// versions independently of it.
+	pins pinnedPolicySource
+}
+
+// pinnedPolicySource is what the adapters need of the bundle: the two
+// artifacts a model-backed stage reads, by digest.
+type pinnedPolicySource interface {
+	PinnedRubric(ctx context.Context, ref evaluation.SessionRef) (evaluation.RubricPin, error)
+	PinnedPolicy(ctx context.Context, ref evaluation.SessionRef) (evaluation.PolicyPin, error)
+}
+
+// pinnedArtifacts resolves both pins into the wire shape, verified on the
+// far side against the digests carried here. A bundle missing either pin
+// is not an error: the stage then runs its deterministic floor, which is
+// exactly what a session composed before the model phases should do.
+func pinnedArtifacts(ctx context.Context, pins pinnedPolicySource, ref evaluation.SessionRef) []*intelligencev1.PinnedArtifact {
+	if pins == nil {
+		return nil
+	}
+	artifacts := make([]*intelligencev1.PinnedArtifact, 0, 2)
+	if rubric, err := pins.PinnedRubric(ctx, ref); err == nil && len(rubric.Body) > 0 {
+		artifacts = append(artifacts, &intelligencev1.PinnedArtifact{
+			ArtifactType: "rubric", Reference: rubric.Reference,
+			Version: rubric.Version, Digest: rubric.Digest, Body: rubric.Body,
+		})
+	}
+	if policy, err := pins.PinnedPolicy(ctx, ref); err == nil && len(policy.Body) > 0 {
+		artifacts = append(artifacts, &intelligencev1.PinnedArtifact{
+			ArtifactType: "model_policy", Reference: policy.Reference,
+			Version: policy.Version, Digest: policy.Digest, Body: policy.Body,
+		})
+	}
+	return artifacts
 }
 
 const evidenceFetchTTL = 5 * time.Minute
 
-func newEvidence(conn *grpc.ClientConn, store *objectstore.S3Store, completer *interview.Completer) *grpcEvidence {
+func newEvidence(conn *grpc.ClientConn, store *objectstore.S3Store, completer *interview.Completer, pins pinnedPolicySource) *grpcEvidence {
 	return &grpcEvidence{
 		client:    intelligencev1.NewIntelligenceServiceClient(conn),
 		store:     store,
 		completer: completer,
+		pins:      pins,
 	}
 }
 
@@ -73,6 +110,7 @@ func (e *grpcEvidence) Extract(ctx context.Context, ref evaluation.SessionRef) (
 			MediaType:  "application/json",
 			FetchUrl:   fetchURL,
 		}},
+		PinnedInputs: pinnedArtifacts(ctx, e.pins, ref),
 	})
 	if err != nil {
 		return evaluation.Extraction{}, translateEvidenceFailure(err)
@@ -126,9 +164,17 @@ func (e *grpcEvidence) Extract(ctx context.Context, ref evaluation.SessionRef) (
 	if err != nil {
 		return evaluation.Extraction{}, err
 	}
+	meta := response.GetMeta()
 	return evaluation.Extraction{
 		Sealed: sealed, Spans: spans, Contradictions: pairs,
-		CostUnits: int(response.GetMeta().GetUsage().GetCostUnits()),
+		CostUnits:      int(meta.GetUsage().GetCostUnits()),
+		Route:          meta.GetRoute(),
+		AttemptedRoute: meta.GetAttemptedRoute(),
+		FallbackUsed:   meta.GetFallbackUsed(),
+		FailureClass:   meta.GetFailureClass(),
+		ModelVersion:   meta.GetModelVersion(),
+		PromptVersion:  meta.GetPromptVersion(),
+		Warnings:       meta.GetWarnings(),
 	}, nil
 }
 

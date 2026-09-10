@@ -68,14 +68,14 @@ func TestStoreResultIsExactlyOncePerSession(t *testing.T) {
 	)
 	aggregation := aggregated(t, pin, spans)
 
-	first, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregation, nil)
+	first, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregation, nil, evaluation.Provenance{})
 	if err != nil {
 		t.Fatalf("first store: %v", err)
 	}
 
 	// The retry: same session, same inputs, run again as a workflow retry
 	// would. It converges on the stored result rather than duplicating.
-	second, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregation, nil)
+	second, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregation, nil, evaluation.Provenance{})
 	if err != nil {
 		t.Fatalf("the retry errored instead of converging: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestTheResultRecordsThePinNotThePublishedVersion(t *testing.T) {
 		span(2, "systems-design", "we halved the p99 to 80ms"),
 	)
 
-	stored, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregated(t, pin, spans), nil)
+	stored, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregated(t, pin, spans), nil, evaluation.Provenance{})
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestAStoredResultRefusesToChange(t *testing.T) {
 		span(1, "systems-design", "the migration moved 3 billion rows"),
 		span(2, "systems-design", "downtime was 0 minutes"),
 	)
-	if _, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregated(t, pin, spans), nil); err != nil {
+	if _, err := store.StoreResult(ctx, events, ref, pin, "evidence-1", aggregated(t, pin, spans), nil, evaluation.Provenance{}); err != nil {
 		t.Fatalf("store: %v", err)
 	}
 

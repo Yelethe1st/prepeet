@@ -239,11 +239,18 @@ func main() {
 
 				evaluationWorker := sdkworker.New(workflows, evaluation.TaskQueue, sdkworker.Options{})
 				evaluationWorker.RegisterWorkflow(evaluation.EvidenceWorkflow)
+				// The bundle's own pins, read by digest: what the model
+				// stages are judged against and what they may spend.
+				pinned := bundleRubricSource{
+					sessions: interview.NewStore(pool), registry: content.NewStore(pool),
+				}
+				completer := interview.NewCompleter(interview.NewStore(pool))
 				evidenceActivities := evaluation.NewActivities(
 					evaluation.NewStore(pool), outbox.New(pool),
-					newEvidence(conn, documents, interview.NewCompleter(interview.NewStore(pool))),
-					bundleRubricSource{sessions: interview.NewStore(pool), registry: content.NewStore(pool)})
+					newEvidence(conn, documents, completer, pinned), pinned).
+					WithAssessor(newAssessment(conn, completer, pinned))
 				evaluationWorker.RegisterActivity(evidenceActivities.ExtractAndStore)
+				evaluationWorker.RegisterActivity(evidenceActivities.Assess)
 				evaluationWorker.RegisterActivity(evidenceActivities.Aggregate)
 				evaluationWorker.RegisterActivity(evidenceActivities.PublishFailed)
 				evaluationWorker.RegisterWorkflow(evaluation.ArticulationWorkflow)

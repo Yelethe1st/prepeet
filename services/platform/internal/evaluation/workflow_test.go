@@ -11,9 +11,13 @@ import (
 )
 
 // EVL-02's control flow under Temporal's test environment: extraction
-// feeds aggregation, a failure at either stage publishes the failed event
-// with that stage's own code, and success publishes nothing extra here
-// (the completed event is StoreResult's, same transaction as the row).
+// feeds the assessment and then aggregation, a failure at either required
+// stage publishes the failed event with that stage's own code, and success
+// publishes nothing extra here (the completed event is StoreResult's, same
+// transaction as the row).
+//
+// The assessment sits between them and is never allowed to decide the
+// workflow's fate: it is optional, and a result without it is a result.
 
 var evidenceInput = evaluation.EvidenceInput{
 	SessionID:   "00000000-0000-7000-8000-0000000000a1",
@@ -27,6 +31,7 @@ func workflowEnvironment(t *testing.T) *testsuite.TestWorkflowEnvironment {
 	env := suite.NewTestWorkflowEnvironment()
 	var activities *evaluation.Activities
 	env.RegisterActivity(activities.ExtractAndStore)
+	env.RegisterActivity(activities.Assess)
 	env.RegisterActivity(activities.Aggregate)
 	env.RegisterActivity(activities.PublishFailed)
 	return env
@@ -43,10 +48,11 @@ func TestExtractionFeedsAggregationAndNothingElse(t *testing.T) {
 		},
 	}
 	env.OnActivity("ExtractAndStore", mock.Anything, evidenceInput).Return(outcome, nil)
-	// Aggregation receives exactly what extraction produced: the version
-	// and the competency list, never refetched, never invented.
-	env.OnActivity("Aggregate", mock.Anything, evidenceInput,
-		"evidence-1", outcome.Sealed).Return(nil)
+	env.OnActivity("Assess", mock.Anything, evidenceInput).Return("not_configured", nil)
+	// Aggregation receives exactly what extraction produced: the version,
+	// the competency list and the route's provenance, never refetched and
+	// never invented.
+	env.OnActivity("Aggregate", mock.Anything, evidenceInput, outcome).Return(nil)
 
 	env.ExecuteWorkflow(evaluation.EvidenceWorkflow, evidenceInput)
 
@@ -74,7 +80,8 @@ func TestAFabricationRefusalSkipsAggregationAndPublishesItsOwnCode(t *testing.T)
 		t.Fatal("a refused extraction must fail the workflow, not succeed quietly")
 	}
 	env.AssertExpectations(t)
-	env.AssertNotCalled(t, "Aggregate", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	env.AssertNotCalled(t, "Aggregate", mock.Anything, mock.Anything, mock.Anything)
+	env.AssertNotCalled(t, "Assess", mock.Anything, mock.Anything)
 }
 
 func TestAnAggregationFailureIsPublishedNotSwallowed(t *testing.T) {
@@ -86,8 +93,8 @@ func TestAnAggregationFailureIsPublishedNotSwallowed(t *testing.T) {
 	refusal := temporal.NewNonRetryableApplicationError(
 		"the session's bundle pins no rubric",
 		"FAILURE_CODE_ARTIFACT_NOT_FOUND", nil)
-	env.OnActivity("Aggregate", mock.Anything, evidenceInput,
-		"evidence-1", outcome.Sealed).Return(refusal).Once()
+	env.OnActivity("Assess", mock.Anything, evidenceInput).Return("not_configured", nil)
+	env.OnActivity("Aggregate", mock.Anything, evidenceInput, outcome).Return(refusal).Once()
 	env.OnActivity("PublishFailed", mock.Anything, evidenceInput,
 		"FAILURE_CODE_ARTIFACT_NOT_FOUND").Return(nil)
 
@@ -111,8 +118,8 @@ func TestAnUnpublishableResultFailsVisiblyNotSilently(t *testing.T) {
 	refusal := temporal.NewNonRetryableApplicationError(
 		"the result does not match its stored evidence",
 		"FAILURE_CODE_SCHEMA_VALIDATION_FAILED", evaluation.ErrUnpublishable)
-	env.OnActivity("Aggregate", mock.Anything, evidenceInput,
-		"evidence-1", outcome.Sealed).Return(refusal).Once()
+	env.OnActivity("Assess", mock.Anything, evidenceInput).Return("not_configured", nil)
+	env.OnActivity("Aggregate", mock.Anything, evidenceInput, outcome).Return(refusal).Once()
 	env.OnActivity("PublishFailed", mock.Anything, evidenceInput,
 		"FAILURE_CODE_SCHEMA_VALIDATION_FAILED").Return(nil)
 
@@ -122,4 +129,26 @@ func TestAnUnpublishableResultFailsVisiblyNotSilently(t *testing.T) {
 		t.Fatal("an unpublishable result must fail the workflow")
 	}
 	env.AssertExpectations(t)
+}
+
+func TestAFailedAssessmentStillProducesAResult(t *testing.T) {
+	// The assessment is optional and its failure is its own. A route that
+	// timed out must not cost a candidate the evaluation their interview
+	// already produced.
+	env := workflowEnvironment(t)
+
+	outcome := evaluation.ExtractOutcome{ExtractionVersion: "evidence-1"}
+	env.OnActivity("ExtractAndStore", mock.Anything, evidenceInput).Return(outcome, nil)
+	env.OnActivity("Assess", mock.Anything, evidenceInput).
+		Return("", temporal.NewNonRetryableApplicationError(
+			"the route did not answer", "FAILURE_CODE_PROVIDER_TIMEOUT", nil))
+	env.OnActivity("Aggregate", mock.Anything, evidenceInput, outcome).Return(nil)
+
+	env.ExecuteWorkflow(evaluation.EvidenceWorkflow, evidenceInput)
+
+	if !env.IsWorkflowCompleted() || env.GetWorkflowError() != nil {
+		t.Fatalf("an assessment failure ended the workflow: %v", env.GetWorkflowError())
+	}
+	env.AssertExpectations(t)
+	env.AssertNotCalled(t, "PublishFailed", mock.Anything, mock.Anything, mock.Anything)
 }

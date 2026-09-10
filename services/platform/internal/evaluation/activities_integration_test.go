@@ -181,7 +181,7 @@ func TestAggregateStoresTheResultAndRefusesAnIncoherentRubric(t *testing.T) {
 	if err != nil {
 		t.Fatalf("extract: %v", err)
 	}
-	if err := activities.Aggregate(ctx, input, outcome.ExtractionVersion, outcome.Sealed); err != nil {
+	if err := activities.Aggregate(ctx, input, outcome); err != nil {
 		t.Fatalf("aggregate: %v", err)
 	}
 
@@ -194,7 +194,7 @@ func TestAggregateStoresTheResultAndRefusesAnIncoherentRubric(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 	// Re-running converges on the same stored result.
-	if err := activities.Aggregate(ctx, input, outcome.ExtractionVersion, outcome.Sealed); err != nil {
+	if err := activities.Aggregate(ctx, input, outcome); err != nil {
 		t.Fatalf("aggregate retry: %v", err)
 	}
 
@@ -205,7 +205,8 @@ func TestAggregateStoresTheResultAndRefusesAnIncoherentRubric(t *testing.T) {
 			Reference: "rubric/broken", Version: "9", Digest: "sha256:b",
 			Body: json.RawMessage(`{"bands":[]}`),
 		}})
-	err = incoherent.Aggregate(ctx, activityInput(id.New().String()), "evidence-1", sealed)
+	err = incoherent.Aggregate(ctx, activityInput(id.New().String()),
+		evaluation.ExtractOutcome{ExtractionVersion: "evidence-1", Sealed: sealed})
 	var applicationErr *temporal.ApplicationError
 	if !errors.As(err, &applicationErr) || !applicationErr.NonRetryable() {
 		t.Fatalf("an incoherent rubric = %v", err)
@@ -216,7 +217,8 @@ func TestAggregateStoresTheResultAndRefusesAnIncoherentRubric(t *testing.T) {
 		fakeRubrics{err: &evaluation.ExtractFailure{
 			Code: "FAILURE_CODE_ARTIFACT_NOT_FOUND", Retryable: false, Message: "no rubric",
 		}})
-	err = missing.Aggregate(ctx, activityInput(id.New().String()), "evidence-1", sealed)
+	err = missing.Aggregate(ctx, activityInput(id.New().String()),
+		evaluation.ExtractOutcome{ExtractionVersion: "evidence-1", Sealed: sealed})
 	if !errors.As(err, &applicationErr) || applicationErr.Type() != "FAILURE_CODE_ARTIFACT_NOT_FOUND" {
 		t.Fatalf("a missing rubric = %v", err)
 	}
@@ -328,7 +330,7 @@ func completeEvaluation(t *testing.T, sessionID string) evaluation.Result {
 	if err != nil {
 		t.Fatalf("extract: %v", err)
 	}
-	if err := activities.Aggregate(ctx, input, outcome.ExtractionVersion, outcome.Sealed); err != nil {
+	if err := activities.Aggregate(ctx, input, outcome); err != nil {
 		t.Fatalf("aggregate: %v", err)
 	}
 	result, err := store.ResultOf(ctx, evaluation.SessionRef{

@@ -1,0 +1,35 @@
+{
+  "approved_on": "2026-09-11",
+  "approver": {
+    "id": "person:olabode-omoyele",
+    "kind": "person",
+    "name": "Olabode Omoyele"
+  },
+  "artifact": {
+    "file": "rubric/practice-default@2.0.0.json",
+    "reference": "rubric/practice-default",
+    "sha256": "080c186603c981d24f480581448579b69685bfe991c2edf534ed0e18de625542",
+    "type": "rubric",
+    "version": "2.0.0"
+  },
+  "author": {
+    "id": "agent:claude",
+    "kind": "service",
+    "name": "Claude, authoring pass for ICT-05 and model-backed evaluation"
+  },
+  "change": {
+    "material": true,
+    "summary": "Rubric schema 2.0: five generic criteria, each with a behavioural anchor per band, applied to every competency the catalogue names, plus scope, per-competency sufficiency and all eight prohibited inferences. The deterministic floor reads the same sufficiency and band thresholds out of it as out of 1.1.0, so publishing it changes no result until a model route is configured."
+  },
+  "evaluation_report": {
+    "governed_digest": "5e585552a2b261e5f1e56c85ebe03944ca646df1bd6a2c898047d55e47617b95",
+    "path": "evals/reports/latest.json",
+    "results_digest": "00cbd13f8a0ce5b71c66c87dc767854dfa5121d9d211d564ae592a0193f7b64b"
+  },
+  "record_version": "1.0.0",
+  "rollback": {
+    "kind": "previous_version",
+    "to_sha256": "a436eb4bdb1416f67bb0bc0d11594a1bceb06909e5a0a20ab40b9d95effb42fd",
+    "to_version": "1.1.0"
+  }
+}

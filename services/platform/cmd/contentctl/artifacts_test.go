@@ -109,10 +109,20 @@ func TestASupersededArtifactHasItsReplacementAuthored(t *testing.T) {
 	// This test fails if a superseded artifact loses its replacement, which is
 	// the state where the gap stops being a pending approval and becomes an
 	// environment that cannot run interviews with nothing authored to fix it.
+	//
+	// Both trees are searched, because a replacement moves from one to the
+	// other when it is approved and the guarantee is the same either side of
+	// that move: no superseded artifact is left with nothing to succeed it.
+	// Searching only the proposed tree made this test fail on the publication
+	// it exists to make possible.
 	current := currentSchemaVersions()
-	proposed := map[string]bool{}
-	for _, artifact := range artifactsUnder(t, proposedDir) {
-		proposed[artifact.Reference] = true
+	replaced := map[string]bool{}
+	for _, root := range []string{publishedDir, proposedDir} {
+		for _, artifact := range artifactsUnder(t, root) {
+			if want, known := current[artifact.Type]; known && artifact.SchemaVersion == want {
+				replaced[artifact.Reference] = true
+			}
+		}
 	}
 
 	superseded := 0
@@ -122,14 +132,13 @@ func TestASupersededArtifactHasItsReplacementAuthored(t *testing.T) {
 			continue
 		}
 		superseded++
-		if !proposed[artifact.Reference] {
+		if !replaced[artifact.Reference] {
 			t.Errorf("%s is schema %s, the current schema is %s, and nothing is authored "+
 				"to replace it: a fresh environment cannot publish %s at all",
 				artifact.Path, artifact.SchemaVersion, want, artifact.Reference)
 		}
 	}
-	t.Logf("%d superseded artifacts, each with an authored replacement awaiting publication approval",
-		superseded)
+	t.Logf("%d superseded artifacts, each with a schema-current successor authored", superseded)
 }
 
 func TestEveryProposedArtifactPublishesUnderTodaysValidators(t *testing.T) {
@@ -181,22 +190,17 @@ func TestAnArtifactsEnvelopeAgreesWithItsFilename(t *testing.T) {
 // moment a proposed plan changes underneath one. That failure is the point:
 // the correct response is a fresh approval, never an updated constant.
 var proposedDigests = map[string]string{
-	"plan/shape_behavioural": "sha256:8cf7e6dec0233b7d0e272dc1dd7614265724301dd09f2def991dc95e16a7cb82",
-	"plan/shape_case":        "sha256:4dd3d48172a70d9dc7a373f5976ed126e717d9fe5cd9837ee4eba824c0667720",
-	"plan/shape_panel":       "sha256:5077c57e88f95437930104e8faeaf1c927ee0c971631ed3126845f297b768003",
-	"plan/shape_screen":      "sha256:529020c8b34065ca1663419eb282d9082749dfcb5fb71d2a6015fd602aaf4746",
-	"plan/shape_technical":   "sha256:365bce83bd744d203b5c6c355b4e72b1d86981b478b288ea0fabd9e06e7d0880",
-	// The rich rubric and the routed policy (model-backed-evaluation.md,
-	// Phases 1a and 2). Published together: the policy routes the evidence
-	// and assessment stages to the deployment default and the rubric is
-	// what those stages read anchors from. Until they land, every session
-	// pins 1.1.0 and 1.0.0 and evaluates at the deterministic floor.
-	"rubric/practice-default": "sha256:933c41f2e1f0d62ecbd6c8eadacfda53d81a18bad4e9063346500d06eb081a9d",
-	"policy/practice-default": "sha256:de7d502a033d263c9346e45ac36a6f47c375df62087360c2e63f6c68cfc9729b",
 	// The catalogue, gaining the practice drills (PRC-04). The list was a
 	// constant inside the web application, which made adding a drill a
 	// deployment and made the coaching's drill keys unverifiable against
 	// anything somebody had written down.
+	//
+	// It is the last one waiting, and for a different reason from the others:
+	// the evaluation harness records the rubric, the policy and every plan by
+	// digest and records no catalogue at all, so report_covers answers false
+	// for one. That is an honest refusal rather than a missing approval, and
+	// closing it means teaching the harness what a catalogue change does to a
+	// candidate's results.
 	"catalog": "sha256:782c1225a3b980880351a84d39776e291c29cc62c3e760920dd22b7f044a34bd",
 }
 

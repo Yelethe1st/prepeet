@@ -1,0 +1,35 @@
+{
+  "approved_on": "2026-09-11",
+  "approver": {
+    "id": "person:olabode-omoyele",
+    "kind": "person",
+    "name": "Olabode Omoyele"
+  },
+  "artifact": {
+    "file": "plan/shape_technical@2.0.0.json",
+    "reference": "plan/shape_technical",
+    "sha256": "94206a6a025d3765e628e36b63bcc5f6479c20e5256132cdb6a4b454cdfb0b74",
+    "type": "plan",
+    "version": "2.0.0"
+  },
+  "author": {
+    "id": "agent:claude",
+    "kind": "service",
+    "name": "Claude, authoring pass for ICT-05 and model-backed evaluation"
+  },
+  "change": {
+    "material": true,
+    "summary": "Plan schema 2.0 for shape_technical: the same shape, now carrying stage kinds, per-stage question and follow-up limits, role-bound coverage with a minimum number of opportunities per competency, required obligations with their verbatim text, a closing reserve no proposal may spend, and fallback templates for provider failure. It replaces a list of stage names the plan reader cannot parse, so this is what lets the structured controller drive a session at all. Every shape now reaches all four of the role's competencies; three shapes previously reached two or three, which is how a teaching candidate was never asked about safeguarding."
+  },
+  "evaluation_report": {
+    "governed_digest": "5e585552a2b261e5f1e56c85ebe03944ca646df1bd6a2c898047d55e47617b95",
+    "path": "evals/reports/latest.json",
+    "results_digest": "00cbd13f8a0ce5b71c66c87dc767854dfa5121d9d211d564ae592a0193f7b64b"
+  },
+  "record_version": "1.0.0",
+  "rollback": {
+    "kind": "previous_version",
+    "to_sha256": "09ec917ef3de082339e34f6225520b93f8c41b910cc53aa226d17e82fd80ea19",
+    "to_version": "1.0.0"
+  }
+}

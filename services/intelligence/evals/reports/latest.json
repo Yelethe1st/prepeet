@@ -2299,13 +2299,13 @@
     }
   ],
   "failures": [],
-  "generated": "2026-09-09",
+  "generated": "2026-09-11",
   "governed_inputs": {
     "articulation_policy_version": "articulation-practice-v1",
     "calculation_version": "articulation-features-v2",
     "coaching_version": "articulation-coaching-v1",
     "dataset_manifest_sha256": "0dd4c99abd5241d35115d35839de20d2c9271d5d533ad2c5f3eb41d45caf38ad",
-    "digest": "b06e22cb8c5e6fb76fd78a8d07f193b2a6d9a6fbeff59e35993a5d93014da2c9",
+    "digest": "5e585552a2b261e5f1e56c85ebe03944ca646df1bd6a2c898047d55e47617b95",
     "evaluation_schema_version": "0.2",
     "extraction_version": "evidence-1",
     "model_policy": "none: evidence-1 consults no model",
@@ -2338,28 +2338,15 @@
     },
     "policy": {
       "reference": "policy/practice-default",
-      "sha256": "bf1a1e85ea26559eff567bf29994def119e88182fc0f1e72f3370d1bff95edbd",
-      "version": "1.0.0"
+      "sha256": "f725558b10bf822d636cd1874e02d4e40db7cad3ae5a7fe12e4ab55f8a12304d",
+      "version": "2.0.0"
     },
     "profile_version": "articulation-profile-v1",
-    "proposed": {
-      "080c186603c981d24f480581448579b69685bfe991c2edf534ed0e18de625542": {
-        "reference": "rubric/practice-default",
-        "sha256": "080c186603c981d24f480581448579b69685bfe991c2edf534ed0e18de625542",
-        "type": "rubric",
-        "version": "2.0.0"
-      },
-      "f725558b10bf822d636cd1874e02d4e40db7cad3ae5a7fe12e4ab55f8a12304d": {
-        "reference": "policy/practice-default",
-        "sha256": "f725558b10bf822d636cd1874e02d4e40db7cad3ae5a7fe12e4ab55f8a12304d",
-        "type": "policy",
-        "version": "2.0.0"
-      }
-    },
+    "proposed": {},
     "rubric": {
       "reference": "rubric/practice-default",
-      "sha256": "a436eb4bdb1416f67bb0bc0d11594a1bceb06909e5a0a20ab40b9d95effb42fd",
-      "version": "1.1.0"
+      "sha256": "080c186603c981d24f480581448579b69685bfe991c2edf534ed0e18de625542",
+      "version": "2.0.0"
     }
   },
   "harness_version": "evals-harness-1",
@@ -2535,7 +2522,7 @@
     "violations": 0
   },
   "report_schema_version": "1.0",
-  "results_digest": "2cf66dea0b533af6a1d022973c768221b126c039184b4a4ad9101c44529daa7c",
+  "results_digest": "00cbd13f8a0ce5b71c66c87dc767854dfa5121d9d211d564ae592a0193f7b64b",
   "totals": {
     "by_profession": {
       "engineering": {

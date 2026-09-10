@@ -75,12 +75,18 @@ of files nobody prunes."""
 
 ARTIFACT_ROOT = EVALS_ROOT.parent / "artifacts"
 
-RUBRIC_PATH = ARTIFACT_ROOT / "rubric" / "practice-default@1.1.0.json"
+RUBRIC_PATH = ARTIFACT_ROOT / "rubric" / "practice-default@2.0.0.json"
 """Pinned by version on purpose. The harness never resolves the currently
 published rubric, for the same reason no stage resolves `latest` after a
-session starts: a report has to say which rubric it was produced against."""
+session starts: a report has to say which rubric it was produced against.
 
-POLICY_PATH = ARTIFACT_ROOT / "policy" / "practice-default@1.0.0.json"
+Moved to 2.0.0 when 2.0.0 was published. The floor reads the same
+sufficiency and band thresholds out of it as out of 1.1.0, so the corpus
+behaves identically and the digest is what actually changed. Pointing the
+harness at a superseded rubric would produce a report that is evidence
+about bytes no session resolves."""
+
+POLICY_PATH = ARTIFACT_ROOT / "policy" / "practice-default@2.0.0.json"
 
 _UNASSESSABLE_REASONS = {
     "NO_CANDIDATE_SPEECH": "no_candidate_speech",

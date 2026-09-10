@@ -339,8 +339,14 @@ class TestPlansWithNoRoleCoverage:
         assert violations(findings) == []
 
 
-class TestTheShippedPlansAwaitingPublication:
-    """The five that would publish, evaluated as the gate would."""
+class TestTheShippedSchemaCurrentPlans:
+    """The five schema 2.0 plans a session now resolves, evaluated as the
+    gate evaluated them before they were approved.
+
+    The class used to read the proposed tree and was renamed when they
+    published: a test named for where a file sits stops testing anything
+    the moment the file moves.
+    """
 
     @pytest.mark.parametrize(
         "shape",
@@ -352,15 +358,15 @@ class TestTheShippedPlansAwaitingPublication:
             "shape_technical",
         ],
     )
-    def test_no_proposed_plan_carries_a_violation(self, shape: str) -> None:
+    def test_no_published_plan_carries_a_violation(self, shape: str) -> None:
         """A plan with a violation must not reach a candidate.
 
         Observations are expected and are the point: the report exists so
         somebody weighs them before approving.
         """
-        from prepeet_ai.evals.plans import CATALOGUE_PATH, PROPOSED_PLAN_DIR
+        from prepeet_ai.evals.plans import CATALOGUE_PATH, PUBLISHED_PLAN_DIR
 
-        body = json.loads((PROPOSED_PLAN_DIR / f"{shape}@2.0.0.json").read_text())["body"]
+        body = json.loads((PUBLISHED_PLAN_DIR / f"{shape}@2.0.0.json").read_text())["body"]
         roles = json.loads(CATALOGUE_PATH.read_text())["body"]["roles"]
 
         findings = evaluate_plan(body, roles)

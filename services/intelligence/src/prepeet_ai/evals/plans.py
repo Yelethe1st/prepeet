@@ -35,6 +35,8 @@ from typing import Any
 SERVICE_ROOT = pathlib.Path(__file__).resolve().parents[3]
 CATALOGUE_PATH = SERVICE_ROOT / "artifacts/catalogue/catalog@1.0.0.json"
 PROPOSED_PLAN_DIR = SERVICE_ROOT / "artifacts-proposed/plan"
+"""Where a plan waits for approval. Empty once a migration lands, and kept
+because the next one starts here."""
 PUBLISHED_PLAN_DIR = SERVICE_ROOT / "artifacts/plan"
 
 PLAN_EVALUATION_VERSION = "plan-evaluation-1"

@@ -38,8 +38,8 @@ from prepeet_ai.gateway.contract import (
 from prepeet_ai.gateway.structured import schema_problems
 
 REPO = __import__("pathlib").Path(__file__).resolve().parents[3]
-RUBRIC_PATH = REPO / "services/intelligence/artifacts-proposed/rubric/practice-default@2.0.0.json"
-POLICY_PATH = REPO / "services/intelligence/artifacts-proposed/policy/practice-default@2.0.0.json"
+RUBRIC_PATH = REPO / "services/intelligence/artifacts/rubric/practice-default@2.0.0.json"
+POLICY_PATH = REPO / "services/intelligence/artifacts/policy/practice-default@2.0.0.json"
 
 COMPETENCIES = [
     {"id": "systems-design", "name": "Systems design"},

@@ -1,0 +1,35 @@
+{
+  "approved_on": "2026-09-11",
+  "approver": {
+    "id": "person:olabode-omoyele",
+    "kind": "person",
+    "name": "Olabode Omoyele"
+  },
+  "artifact": {
+    "file": "policy/practice-default@2.0.0.json",
+    "reference": "policy/practice-default",
+    "sha256": "f725558b10bf822d636cd1874e02d4e40db7cad3ae5a7fe12e4ab55f8a12304d",
+    "type": "policy",
+    "version": "2.0.0"
+  },
+  "author": {
+    "id": "agent:claude",
+    "kind": "service",
+    "name": "Claude, authoring pass for ICT-05 and model-backed evaluation"
+  },
+  "change": {
+    "material": true,
+    "summary": "Model policy schema 2.0: adds the assessment stage with an eighty unit budget, and routes the evidence and assessment stages to the deployment-default route with evidence-1 and aggregate-1 as their floors. Carries no credential and no host. A deployment with no route configured evaluates exactly as it does under 1.0.0 and spends nothing."
+  },
+  "evaluation_report": {
+    "governed_digest": "5e585552a2b261e5f1e56c85ebe03944ca646df1bd6a2c898047d55e47617b95",
+    "path": "evals/reports/latest.json",
+    "results_digest": "00cbd13f8a0ce5b71c66c87dc767854dfa5121d9d211d564ae592a0193f7b64b"
+  },
+  "record_version": "1.0.0",
+  "rollback": {
+    "kind": "previous_version",
+    "to_sha256": "bf1a1e85ea26559eff567bf29994def119e88182fc0f1e72f3370d1bff95edbd",
+    "to_version": "1.0.0"
+  }
+}

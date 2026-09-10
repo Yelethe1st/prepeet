@@ -458,6 +458,29 @@ const assessedCompetencies = result.competencies.map((competency) =>
     : competency,
 );
 
+describe("a failure that leaves the result intact", () => {
+  it("offers a retry that asks again rather than reloading the page", async () => {
+    vi.mocked(api.getResults).mockRejectedValue(new ApiError({ status: 500, message: "boom", requestId: "x" }));
+    vi.mocked(api.getTranscript).mockResolvedValue(transcript);
+    vi.mocked(replay.getRecording).mockResolvedValue(recording);
+    render(<ResultsScreen sessionId="00000000-0000-7000-8000-0000000000e1" />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryProvider>{children}</QueryProvider>
+      ),
+    });
+
+    const retry = await screen.findByRole("button", { name: /try again/i });
+    const before = vi.mocked(api.getResults).mock.calls.length;
+    await userEvent.click(retry);
+
+    await waitFor(() =>
+      expect(vi.mocked(api.getResults).mock.calls.length).toBeGreaterThan(
+        before,
+      ),
+    );
+  });
+});
+
 describe("an assessed band", () => {
   it("shows what each criterion found and what would go further", async () => {
     renderResults({ competencies: assessedCompetencies });

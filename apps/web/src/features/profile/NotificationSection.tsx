@@ -36,9 +36,10 @@ export function NotificationSection() {
   const [edited, setEdited] = useState<CandidateProfile | undefined>();
   const draft = edited ?? profile.data;
 
-  if (profile.isPending || !draft) {
-    return <p className="text-sm text-fg-2">Loading your preferences.</p>;
-  }
+  // The failure first, and the order matters. A failed read leaves the
+  // query with no data, so checking the pending branch first would render
+  // "loading" forever and never reach this: somebody would watch a
+  // spinner that had already given up. A test asks for these words.
   if (profile.error) {
     return (
       <p className="text-sm text-fg-2">
@@ -46,6 +47,9 @@ export function NotificationSection() {
         only this view failed.
       </p>
     );
+  }
+  if (profile.isPending || !draft) {
+    return <p className="text-sm text-fg-2">Loading your preferences.</p>;
   }
 
   const quiet = draft.quiet_hours;

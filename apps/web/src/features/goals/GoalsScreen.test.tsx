@@ -175,6 +175,102 @@ describe("GoalsScreen", () => {
     }
   });
 
+  it("says a reached goal keeps tracking rather than closing itself", async () => {
+    // Reaching a band is not the end of a goal: somebody may keep the
+    // target and keep practising, and a screen that closed it for them
+    // would be deciding that on their behalf.
+    renderGoals([goal({ state: "reached", current_band: "strong" })]);
+
+    const state = await screen.findByTestId(
+      "state-00000000-0000-7000-8000-0000000000c1",
+    );
+    expect(state).toHaveTextContent(/what you were aiming for/i);
+    expect(state).toHaveTextContent(/keeps tracking/i);
+  });
+
+  it("says nothing has measured it when there is no reason to give", async () => {
+    // A state with no reason is a reading the server could not explain,
+    // and the screen says the plain thing rather than inventing one.
+    renderGoals([
+      goal({ state: "not_started", current_band: undefined, milestones: [] }),
+    ]);
+
+    expect(
+      await screen.findByTestId("state-00000000-0000-7000-8000-0000000000c1"),
+    ).toHaveTextContent(/nothing has measured structure yet/i);
+  });
+
+  it("labels a competency goal as a competency", async () => {
+    renderGoals([
+      goal({
+        goal: {
+          ...goal().goal,
+          origin: "gap",
+          origin_reference: "",
+          subject: "competency",
+          subject_id: "systems-design",
+        },
+      }),
+    ]);
+
+    const card = await screen.findByTestId(
+      "goal-00000000-0000-7000-8000-0000000000c1",
+    );
+    expect(card).toHaveTextContent(/competency/i);
+    // No drill raised it, so nothing claims one did.
+    expect(
+      screen.queryByTestId("from-00000000-0000-7000-8000-0000000000c1"),
+    ).toBeNull();
+  });
+
+  it("retires a goal and keeps what it earned", async () => {
+    vi.mocked(api.setGoalStatus).mockResolvedValue(undefined);
+    renderGoals([goal()]);
+
+    await userEvent.click(
+      await screen.findByTestId("retire-00000000-0000-7000-8000-0000000000c1"),
+    );
+
+    await waitFor(() =>
+      expect(vi.mocked(api.setGoalStatus)).toHaveBeenCalledWith(
+        "00000000-0000-7000-8000-0000000000c1",
+        "retired",
+      ),
+    );
+  });
+
+  it("picks a paused goal up again from the resting list", async () => {
+    vi.mocked(api.setGoalStatus).mockResolvedValue(undefined);
+    renderGoals([
+      goal({ goal: { ...goal().goal, status: "paused" } }),
+    ]);
+
+    await userEvent.click(
+      await screen.findByTestId("resume-00000000-0000-7000-8000-0000000000c1"),
+    );
+
+    await waitFor(() =>
+      expect(vi.mocked(api.setGoalStatus)).toHaveBeenCalledWith(
+        "00000000-0000-7000-8000-0000000000c1",
+        "active",
+      ),
+    );
+  });
+
+  it("offers nothing to change on a retired goal", async () => {
+    // Retired stays retired: the server refuses to bring one back, and a
+    // button that would try is a button that lies about what happens.
+    renderGoals([goal({ goal: { ...goal().goal, status: "retired" } })]);
+
+    await screen.findByTestId("goal-00000000-0000-7000-8000-0000000000c1");
+    expect(
+      screen.queryByTestId("retire-00000000-0000-7000-8000-0000000000c1"),
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("resume-00000000-0000-7000-8000-0000000000c1"),
+    ).toBeNull();
+  });
+
   it("explains where a goal comes from when there are none", async () => {
     renderGoals([]);
 

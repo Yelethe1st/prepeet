@@ -218,15 +218,22 @@ const plainSession = {
 function renderDelivery(
   value: DeliveryView = delivery,
   baseline = absentBaseline,
+  recording?: recordingApi.RecordingView,
 ) {
   vi.mocked(api.getDelivery).mockResolvedValue(value);
   vi.mocked(api.getTranscript).mockResolvedValue(transcript);
   vi.mocked(api.getBaseline).mockResolvedValue(baseline);
   vi.mocked(api.getInterview).mockResolvedValue(plainSession);
   vi.mocked(goalsApi.listDrills).mockResolvedValue(catalogueDrills);
-  vi.mocked(recordingApi.getRecording).mockRejectedValue(
-    new Error("no recording in this fixture"),
-  );
+  // Most cases here have no recording, and the screen must show the
+  // measurements anyway. A case that has one passes it.
+  if (recording) {
+    vi.mocked(recordingApi.getRecording).mockResolvedValue(recording);
+  } else {
+    vi.mocked(recordingApi.getRecording).mockRejectedValue(
+      new Error("no recording in this fixture"),
+    );
+  }
   return render(
     <DeliveryScreen sessionId="00000000-0000-7000-8000-0000000000e1" />,
     {
@@ -814,6 +821,74 @@ describe("a delivery that will never arrive", () => {
  * trust, and a button that adds a label rather than a target is worse
  * than no button.
  */
+describe("a failure that is not the delivery's own", () => {
+  it("offers a retry that asks again rather than reloading the page", async () => {
+    vi.mocked(api.getDelivery).mockRejectedValue(new ApiError({ status: 500, message: "boom", requestId: "x" }));
+    vi.mocked(api.getTranscript).mockResolvedValue(transcript);
+    vi.mocked(api.getBaseline).mockResolvedValue(absentBaseline);
+    vi.mocked(api.getInterview).mockResolvedValue(plainSession);
+    vi.mocked(recordingApi.getRecording).mockRejectedValue(new Error("none"));
+    render(
+      <DeliveryScreen sessionId="00000000-0000-7000-8000-0000000000e1" />,
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryProvider>{children}</QueryProvider>
+        ),
+      },
+    );
+
+    const retry = await screen.findByRole("button", { name: /try again/i });
+    const before = vi.mocked(api.getDelivery).mock.calls.length;
+    await userEvent.click(retry);
+
+    await waitFor(() =>
+      expect(vi.mocked(api.getDelivery).mock.calls.length).toBeGreaterThan(
+        before,
+      ),
+    );
+  });
+});
+
+describe("listening back", () => {
+  const recording = {
+    session_id: "00000000-0000-7000-8000-0000000000e1",
+    status: "available" as const,
+    note: "This is your own recording of this session.",
+    tracks: [
+      {
+        track: "candidate" as const,
+        url: "https://store.example/candidate.webm?sig=1",
+        expires_at: "2026-09-10T10:00:00Z",
+        media_type: "audio/webm",
+        size_bytes: 240_000,
+      },
+    ],
+  };
+
+  it("moves the recording to the moment an observation names", async () => {
+    // ART-05's box: an observation that jumps to its moment in the
+    // transcript jumps to it in the audio too.
+    renderDelivery(delivery, absentBaseline, recording);
+
+    const audio = (await screen.findByTestId(
+      "recording-candidate",
+    )) as HTMLAudioElement;
+    const why = await screen.findByTestId("why-deliberate_pause");
+    await userEvent.click(within(why).getByRole("button", { name: /jump to/i }));
+
+    expect(audio.currentTime).toBe(61);
+  });
+
+  it("keeps the measurements when the recording cannot be loaded", async () => {
+    renderDelivery();
+
+    expect(await screen.findByTestId("recording-unloaded")).toHaveTextContent(
+      /complete and unaffected/i,
+    );
+    expect(screen.getByTestId("drill-deliberate_pause")).toBeInTheDocument();
+  });
+});
+
 describe("drills", () => {
   it("says which observation chose each selected drill, and jumps to it", async () => {
     renderDelivery();

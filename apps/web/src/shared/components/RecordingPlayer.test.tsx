@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RecordingPlayer } from "./RecordingPlayer";
@@ -105,6 +105,68 @@ describe("RecordingPlayer", () => {
     expect(screen.getByTestId("recording-absent")).toHaveTextContent(
       /complete and unaffected/i,
     );
+  });
+
+  it("follows the lead track with the other, so the two cannot drift apart", () => {
+    render(<RecordingPlayer recording={available} />);
+
+    const own = screen.getByTestId("recording-candidate") as HTMLAudioElement;
+    const other = screen.getByTestId(
+      "recording-interviewer",
+    ) as HTMLAudioElement;
+    const played = vi.spyOn(other, "play").mockResolvedValue(undefined);
+    const paused = vi.spyOn(other, "pause").mockImplementation(() => {});
+
+    own.dispatchEvent(new Event("play"));
+    expect(played).toHaveBeenCalled();
+
+    own.dispatchEvent(new Event("pause"));
+    expect(paused).toHaveBeenCalled();
+
+    own.currentTime = 42;
+    own.dispatchEvent(new Event("seeked"));
+    expect(other.currentTime).toBe(42);
+  });
+
+  it("says the link expires when the audio does not load", async () => {
+    render(<RecordingPlayer recording={available} />);
+
+    fireEvent.error(screen.getByTestId("recording-candidate"));
+
+    expect(await screen.findByTestId("recording-failed")).toHaveTextContent(
+      /link expires/i,
+    );
+    // The transcript and the results are untouched, and it says so rather
+    // than leaving somebody to wonder what else broke.
+    expect(screen.getByTestId("recording-failed")).toHaveTextContent(
+      /unaffected/i,
+    );
+  });
+
+  it("a seek before the audio is ready does not break the page", () => {
+    let seek: ((ms: number) => void) | undefined;
+    render(
+      <RecordingPlayer
+        recording={available}
+        onReady={(fn) => {
+          seek = fn;
+        }}
+      />,
+    );
+    const own = screen.getByTestId("recording-candidate") as HTMLAudioElement;
+    // Some browsers throw on assignment before the media is seekable. The
+    // seek is a convenience and must never take the page with it.
+    Object.defineProperty(own, "currentTime", {
+      set() {
+        throw new Error("not seekable yet");
+      },
+      get() {
+        return 0;
+      },
+      configurable: true,
+    });
+
+    expect(() => seek?.(1000)).not.toThrow();
   });
 
   it("offers no seek when there is nothing to play", () => {

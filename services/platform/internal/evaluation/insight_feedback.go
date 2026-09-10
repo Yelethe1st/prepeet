@@ -17,6 +17,7 @@ import (
 	"time"
 
 	db "github.com/Yelethe1st/prepeet/services/platform/internal/evaluation/db"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/database"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
 
@@ -134,4 +135,73 @@ func (s *Store) InsightFeedbackFor(ctx context.Context, ref SessionRef) ([]Insig
 		})
 	}
 	return verdicts, nil
+}
+
+// InsightRate is how one generated insight was received, per the artifact
+// version that produced it.
+//
+// The rate is the measurement. An individual rejection says nothing on its
+// own and must not be actionable on its own, or the honest coaching is the
+// coaching that gets tuned away: "this was harsh" and "this did not
+// describe me" arrive as the same thumb, and only the second is a quality
+// signal.
+type InsightRate struct {
+	ArtifactDigest string
+	PolicyVersion  string
+	Kind           string
+	Dimension      string
+	Verdicts       int
+	Unhelpful      int
+	FirstVerdict   time.Time
+	LastVerdict    time.Time
+}
+
+// Share is the proportion said not to describe the person, or zero when
+// nobody answered. Never a percentage of nothing.
+func (r InsightRate) Share() float64 {
+	if r.Verdicts == 0 {
+		return 0
+	}
+	return float64(r.Unhelpful) / float64(r.Verdicts)
+}
+
+// InsightFeedbackSince answers the rates an operator reads (ART-09,
+// QUA-06).
+//
+// Under an operator's identity rather than a candidate's, because the
+// question is about an artifact version across everybody who saw it. The
+// policy that admits this is select-only and the tool audits before it
+// opens, so a read across candidates is a read a named person made.
+//
+// What it never returns is who: no session, no candidate, no quote. The
+// row is a count against a digest.
+func (s *Store) InsightFeedbackSince(ctx context.Context, operatorID string, since time.Time) ([]InsightRate, error) {
+	if operatorID == "" {
+		// Refused here as well as by the policy. An empty identity would
+		// match nothing and answer "no feedback", which is the silent
+		// wrong answer this whole read exists to avoid.
+		return nil, errors.New("evaluation: reading feedback rates needs a named operator")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("evaluation: beginning the feedback read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := database.SetOperator(ctx, tx, operatorID); err != nil {
+		return nil, err
+	}
+	rows, err := db.New(tx).InsightFeedbackRates(ctx, since)
+	if err != nil {
+		return nil, fmt.Errorf("evaluation: reading feedback rates: %w", err)
+	}
+	rates := make([]InsightRate, 0, len(rows))
+	for _, row := range rows {
+		rates = append(rates, InsightRate{
+			ArtifactDigest: row.ArtifactDigest, PolicyVersion: row.PolicyVersion,
+			Kind: row.InsightKind, Dimension: row.Dimension,
+			Verdicts: int(row.Verdicts), Unhelpful: int(row.Unhelpful),
+			FirstVerdict: row.FirstVerdict, LastVerdict: row.LastVerdict,
+		})
+	}
+	return rates, nil
 }

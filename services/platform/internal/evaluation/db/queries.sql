@@ -195,3 +195,26 @@ FROM evaluation.assessments
 WHERE session_id = sqlc.arg(session_id)::uuid
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
+
+-- name: InsightFeedbackRates :many
+-- How often each generated insight was said not to describe the person.
+--
+-- ART-09's read, and the one the table was built for. Grouped by the
+-- artifact digest and policy version that produced the insight, because a
+-- drop in helpfulness is attributable to a version rather than to a date,
+-- and by kind and dimension, because "the priorities are wrong" and "the
+-- drills are wrong" are different findings.
+--
+-- No session, no candidate, no quote. The rate is the measurement; an
+-- individual rejection says nothing on its own and must not be actionable
+-- on its own, or the honest coaching is the coaching that gets tuned away.
+SELECT artifact_digest, policy_version, insight_kind,
+       coalesce(dimension, '')::text AS dimension,
+       count(*)::integer AS verdicts,
+       count(*) FILTER (WHERE NOT helpful)::integer AS unhelpful,
+       min(updated_at)::timestamptz AS first_verdict,
+       max(updated_at)::timestamptz AS last_verdict
+FROM evaluation.insight_feedback
+WHERE updated_at >= sqlc.arg(since)::timestamptz
+GROUP BY artifact_digest, policy_version, insight_kind, coalesce(dimension, '')
+ORDER BY artifact_digest, insight_kind, dimension;

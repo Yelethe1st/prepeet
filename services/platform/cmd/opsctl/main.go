@@ -8,7 +8,7 @@
 // The web surface, when it comes, consumes the same operations context and
 // inherits the same guarantees; nothing here is a decision, only a way in.
 //
-// Six subcommands, and no more:
+// Seven subcommands, and no more:
 //
 //	opsctl backlog                        how much work is waiting and how old
 //	opsctl failed [limit]                 what has failed and why
@@ -16,6 +16,7 @@
 //	opsctl discard <id> <reason>          decide one item must never be delivered
 //	opsctl controller                     whether a structured interview could run
 //	opsctl controller metrics [--days N]  what the controller's sessions measured, and whether to roll back
+//	opsctl coaching feedback [--days N]   what candidates said about the coaching they were shown
 //
 // The acting operator arrives by environment, as PREPEET_OPERATOR, because
 // every action here writes an audit row bound to a real account. There is no
@@ -56,6 +57,7 @@ const usage = `usage:
   opsctl retry <event-id> <reason>
   opsctl discard <event-id> <reason>
   opsctl controller
+  opsctl coaching feedback [--days N]
 
 PREPEET_DATABASE_URL and PREPEET_OPERATOR must be set. PREPEET_OPERATOR is the
 user id every action here is audited against.`
@@ -85,6 +87,15 @@ func run(ctx context.Context, args []string) error {
 		return showFailed(ctx, console, args[1:])
 	case "retry", "discard":
 		return act(ctx, console, args)
+	case "coaching":
+		// A read, never a decision. It aggregates verdicts per artifact
+		// version so a drop in helpfulness is attributable to a version
+		// rather than to a date; nothing here changes what anybody is
+		// shown.
+		if len(args) > 1 && args[1] == "feedback" {
+			return showCoachingFeedback(ctx, pool, args[2:])
+		}
+		return fmt.Errorf("unknown command %q\n%s", strings.Join(args, " "), usage)
 	case "controller":
 		// A readiness check rather than a switch. It writes nothing, and every
 		// prerequisite it reports is somebody's decision: a tool that could

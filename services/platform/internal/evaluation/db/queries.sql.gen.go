@@ -515,6 +515,70 @@ func (q *Queries) InsertStageOutcome(ctx context.Context, arg InsertStageOutcome
 	return err
 }
 
+const insightFeedbackRates = `-- name: InsightFeedbackRates :many
+SELECT artifact_digest, policy_version, insight_kind,
+       coalesce(dimension, '')::text AS dimension,
+       count(*)::integer AS verdicts,
+       count(*) FILTER (WHERE NOT helpful)::integer AS unhelpful,
+       min(updated_at)::timestamptz AS first_verdict,
+       max(updated_at)::timestamptz AS last_verdict
+FROM evaluation.insight_feedback
+WHERE updated_at >= $1::timestamptz
+GROUP BY artifact_digest, policy_version, insight_kind, coalesce(dimension, '')
+ORDER BY artifact_digest, insight_kind, dimension
+`
+
+type InsightFeedbackRatesRow struct {
+	ArtifactDigest string
+	PolicyVersion  string
+	InsightKind    string
+	Dimension      string
+	Verdicts       int32
+	Unhelpful      int32
+	FirstVerdict   time.Time
+	LastVerdict    time.Time
+}
+
+// How often each generated insight was said not to describe the person.
+//
+// ART-09's read, and the one the table was built for. Grouped by the
+// artifact digest and policy version that produced the insight, because a
+// drop in helpfulness is attributable to a version rather than to a date,
+// and by kind and dimension, because "the priorities are wrong" and "the
+// drills are wrong" are different findings.
+//
+// No session, no candidate, no quote. The rate is the measurement; an
+// individual rejection says nothing on its own and must not be actionable
+// on its own, or the honest coaching is the coaching that gets tuned away.
+func (q *Queries) InsightFeedbackRates(ctx context.Context, since time.Time) ([]InsightFeedbackRatesRow, error) {
+	rows, err := q.db.Query(ctx, insightFeedbackRates, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsightFeedbackRatesRow{}
+	for rows.Next() {
+		var i InsightFeedbackRatesRow
+		if err := rows.Scan(
+			&i.ArtifactDigest,
+			&i.PolicyVersion,
+			&i.InsightKind,
+			&i.Dimension,
+			&i.Verdicts,
+			&i.Unhelpful,
+			&i.FirstVerdict,
+			&i.LastVerdict,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listArticulation = `-- name: ListArticulation :many
 SELECT id::text AS id, session_id::text AS session_id, status, warnings, analysis,
        calculation_version, policy_version, input_digest, created_at

@@ -292,7 +292,13 @@ func startIntelligence(t *testing.T) string {
 	})
 
 	address := fmt.Sprintf("127.0.0.1:%d", port)
-	deadline := time.Now().Add(30 * time.Second)
+	// Ninety seconds rather than thirty. The coverage run starts every
+	// package's container at once and this interpreter comes up beside
+	// them; at thirty it failed under that load and passed on its own,
+	// which is a flake that reads as a broken cross-language path. The
+	// number is a tolerance for a busy machine, not a claim about how long
+	// starting a server should take.
+	deadline := time.Now().Add(90 * time.Second)
 	for {
 		conn, err := net.DialTimeout("tcp", address, time.Second)
 		if err == nil {

@@ -355,12 +355,7 @@ func main() {
 	if cfg.SMTPAddress == "" {
 		log.Warn("no SMTP address is configured; enqueued email will wait in notification.emails unsent")
 	} else {
-		transport, err := email.New(email.Config{
-			Address:  cfg.SMTPAddress,
-			From:     cfg.EmailFrom,
-			Username: cfg.SMTPUsername,
-			Password: cfg.SMTPPassword,
-		})
+		transport, err := email.New(mailerConfig(cfg))
 		if err != nil {
 			log.Error("the email transport is not usable", slog.String("error", err.Error()))
 			os.Exit(1)
@@ -480,4 +475,24 @@ func wakeupsOrNil(bus *broadcast.Postgres) broadcast.Broadcaster {
 		return nil
 	}
 	return bus
+}
+
+// mailerConfig is the transport the configuration decided on.
+//
+// A function rather than a literal at the call site because one of these
+// fields is a decision made elsewhere: config reads the environment and
+// says whether a relay without STARTTLS may be used at all, and a literal
+// that omits it silently answers no. Local development then enqueues
+// every verification email and sends none, and the log blames the relay.
+func mailerConfig(cfg config.Config) email.Config {
+	return email.Config{
+		Address:  cfg.SMTPAddress,
+		From:     cfg.EmailFrom,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		// The decision, carried rather than remade: only config can tell a
+		// laptop running Mailpit from a production relay that quietly
+		// stopped offering an upgrade.
+		AllowPlaintext: cfg.SMTPAllowPlaintext,
+	}
 }

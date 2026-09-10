@@ -52,6 +52,14 @@ tools/apicompat/apicompat
 tools/authzgen/authzgen
 tools/eventgen/eventgen
 
+# The two services' own compiled binaries, for the same reason and at ten
+# times the size: a hundred megabytes of darwin executables that were
+# rebuilt and re-committed by whoever last ran `go build ./...`, and that
+# CI cannot use because it runs Linux and builds its own. `make build`
+# writes them here; nothing reads the committed copies.
+services/platform/api
+services/platform/worker
+
 # The pnpm store, if a containerised run puts one here.
 .pnpm-store/
 

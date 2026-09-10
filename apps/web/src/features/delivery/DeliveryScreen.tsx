@@ -4,6 +4,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { getRecording } from "@/lib/api/recording";
+import { RecordingPlayer } from "@/shared/components/RecordingPlayer";
+import type { RecordingView } from "@/lib/api/recording";
 import { ApiError } from "@/lib/api/client";
 import {
   DelayedState,
@@ -83,6 +86,15 @@ export function DeliveryScreen({ sessionId }: { sessionId: string }) {
     queryFn: () => getDelivery(originalId as string),
     enabled: Boolean(originalId),
     retry: false,
+  });
+  // The recording, as its own read and its own failure: a link that did
+  // not presign must not take the measurements down with it. Not cached,
+  // because the links expire.
+  const recording = useQuery({
+    queryKey: ["recording", sessionId],
+    queryFn: () => getRecording(sessionId),
+    retry: false,
+    gcTime: 0,
   });
 
   if (delivery.isPending || transcript.isPending) {
@@ -180,6 +192,7 @@ export function DeliveryScreen({ sessionId }: { sessionId: string }) {
       segments={transcript.data.segments.filter((s) => !s.superseded)}
       redoOf={session.data?.redo_of}
       original={original.data}
+      recording={recording.data}
     />
   );
 }
@@ -191,6 +204,7 @@ function DeliveryBody({
   segments,
   redoOf,
   original,
+  recording,
 }: {
   sessionId: string;
   delivery: DeliveryView;
@@ -203,6 +217,7 @@ function DeliveryBody({
   }[];
   redoOf?: { session_id: string; sequence: number; question: string };
   original?: DeliveryView;
+  recording?: RecordingView;
 }) {
   const analysis = delivery.analysis as Analysis;
   const turns = analysis.turns ?? [];
@@ -279,11 +294,19 @@ function DeliveryBody({
       ? analysis.coaching.note
       : undefined;
   const segmentRefs = useRef(new Map<number, HTMLDivElement>());
+  // The player's seek, once there is audio to seek. ART-05's open box is
+  // this: every observation already jumps to its moment in the transcript,
+  // and now moves the recording to the same moment.
+  const seekTo = useRef<((ms: number) => void) | null>(null);
   const jumpTo = (sequence: number) => {
     const target = segmentRefs.current.get(sequence);
     if (target) {
       target.scrollIntoView?.({ block: "center" });
       target.focus();
+    }
+    const segment = segments.find((one) => one.sequence === sequence);
+    if (segment && seekTo.current) {
+      seekTo.current(segment.start_ms);
     }
   };
   const selectedDrills = new Set(
@@ -314,6 +337,32 @@ function DeliveryBody({
           )}
         </section>
       )}
+
+      <section
+        aria-labelledby="replay-heading"
+        className="rounded-lg border border-border bg-surface p-5"
+      >
+        <h2 id="replay-heading" className="text-lg font-semibold">
+          Listen back
+        </h2>
+        <p className="mt-1 mb-3 text-sm text-fg-2">
+          Every timestamp below moves the transcript and the recording to the
+          same moment, so an observation can be heard rather than only read.
+        </p>
+        {recording ? (
+          <RecordingPlayer
+            recording={recording}
+            onReady={(seek) => {
+              seekTo.current = seek;
+            }}
+          />
+        ) : (
+          <p className="text-sm text-fg-2" data-testid="recording-unloaded">
+            The recording could not be loaded. Your measurements and coaching
+            are complete and unaffected.
+          </p>
+        )}
+      </section>
 
       <section
         aria-labelledby="measured-heading"

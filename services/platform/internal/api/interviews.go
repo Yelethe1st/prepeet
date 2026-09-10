@@ -54,6 +54,10 @@ type Interviews interface {
 	ReplayEvents(ctx context.Context, userID, sessionID string, afterEpoch, afterSequence int) ([]ControlEventOut, error)
 	// Transcript answers the assembled read model, provenance included.
 	Transcript(ctx context.Context, userID, sessionID string) (TranscriptView, error)
+	// Recording answers time-bound links to the session's own tracks, or
+	// the honest absence. Never an error for "there is no recording": a
+	// session that chose transcript only has a status saying so.
+	Recording(ctx context.Context, userID, sessionID string) (RecordingView, error)
 	// CompleteInterview seals at the final cursor, idempotently to the
 	// receipt. Refusals arrive as *StartRefusedError with their codes.
 	CompleteInterview(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (CompletionReceiptView, error)
@@ -212,6 +216,80 @@ type CoachingPointView struct {
 type RewritePartView struct {
 	Kind string
 	Text string
+}
+
+// The recording's states, as a candidate reads them.
+const (
+	// RecordingAvailable means every track landed and is playable.
+	RecordingAvailable = "available"
+	// RecordingNotRecorded means the session chose transcript only, so no
+	// durable audio was ever captured. The strongest honouring of that
+	// choice and the one the consent text promised.
+	RecordingNotRecorded = "not_recorded"
+	// RecordingMissing means a track was expected and is not there. A fact
+	// about the capture, never about the candidate.
+	RecordingMissing = "missing"
+	// RecordingPending means the session has not finished reconciling.
+	RecordingPending = "pending"
+)
+
+// The words each state is served with. Server-supplied so no surface can
+// soften "this was never recorded" into "this is unavailable", which are
+// different promises to somebody who chose one of them.
+const (
+	NoteRecordingAvailable = "This is your own recording of this session. " +
+		"The two voices are stored separately and mixed as you play them."
+	NoteRecordingNotRecorded = "You chose transcript only for this session, so no audio was " +
+		"ever recorded. There is nothing stored to play, and nothing to delete. " +
+		"Delivery measurements that need audio are absent for the same reason."
+	NoteRecordingMissing = "Part of this session's audio did not reach storage, so replay is " +
+		"not available. Your transcript, results and coaching are complete and unaffected."
+	NoteRecordingPending = "This session is still being finalised. Replay appears here once " +
+		"the recording is checked."
+)
+
+// RecordingView is the session's own audio, as links that expire.
+type RecordingView struct {
+	SessionID string
+	Status    string
+	Tracks    []RecordingTrackView
+}
+
+// RecordingTrackView is one track's time-bound link.
+type RecordingTrackView struct {
+	Track     string
+	URL       string
+	ExpiresAt time.Time
+	MediaType string
+	SizeBytes int64
+}
+
+// recordingTrackBody is the contract's own shape for one track. An alias
+// to the generated anonymous struct, so this stays an assignment.
+type recordingTrackBody = struct {
+	ExpiresAt time.Time                           `json:"expires_at"`
+	MediaType string                              `json:"media_type"`
+	SizeBytes *int                                `json:"size_bytes,omitempty"`
+	Track     prepeetapi.RecordingViewTracksTrack `json:"track"`
+
+	// URL A short-lived presigned GET of the artifact itself. It
+	// expires; a surface that keeps one is holding a link that
+	// will stop working rather than a permission that will not.
+	URL string `json:"url"`
+}
+
+// RecordingNote is what a candidate is told about a recording's state.
+func RecordingNote(status string) string {
+	switch status {
+	case RecordingAvailable:
+		return NoteRecordingAvailable
+	case RecordingNotRecorded:
+		return NoteRecordingNotRecorded
+	case RecordingMissing:
+		return NoteRecordingMissing
+	default:
+		return NoteRecordingPending
+	}
 }
 
 // ErrResultNotReady says evaluation has not landed yet: the session is
@@ -1436,6 +1514,49 @@ func (i *interviews) EndInterviewAsService(ctx context.Context, request prepeeta
 	}, nil
 }
 
+// GetRecording answers time-bound links to the session's own tracks.
+//
+// The absence cases are answers rather than errors, because each means
+// something different to the person asking and only one of them is a
+// fault: "you chose not to record this" is a promise kept.
+func (i *interviews) GetRecording(ctx context.Context, request prepeetapi.GetRecordingRequestObject) (prepeetapi.GetRecordingResponseObject, error) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		return i.authentication.rejectedSession(ctx), nil
+	}
+	principal, err := i.authentication.identity.Lookup(ctx, presented)
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+
+	recording, err := i.flows.Recording(ctx, principal.UserID, request.SessionID.String())
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	sessionID, err := uuid.Parse(recording.SessionID)
+	if err != nil {
+		return nil, fmt.Errorf("api: the recording's session id is not a uuid: %w", err)
+	}
+
+	body := prepeetapi.RecordingView{
+		SessionID: sessionID,
+		Status:    prepeetapi.RecordingViewStatus(recording.Status),
+		Note:      RecordingNote(recording.Status),
+		Tracks:    make([]recordingTrackBody, 0, len(recording.Tracks)),
+	}
+	for _, track := range recording.Tracks {
+		size := int(track.SizeBytes)
+		body.Tracks = append(body.Tracks, recordingTrackBody{
+			ExpiresAt: track.ExpiresAt, MediaType: track.MediaType, SizeBytes: &size,
+			Track: prepeetapi.RecordingViewTracksTrack(track.Track), URL: track.URL,
+		})
+	}
+	return prepeetapi.GetRecording200JSONResponse{
+		Body:    body,
+		Headers: prepeetapi.GetRecording200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
 // GetTranscript answers the assembled transcript.
 func (i *interviews) GetTranscript(ctx context.Context, request prepeetapi.GetTranscriptRequestObject) (prepeetapi.GetTranscriptResponseObject, error) {
 	presented := sessionTokenFromContext(ctx)
@@ -1973,6 +2094,7 @@ var (
 	_ prepeetapi.IngestControlEventsResponseObject   = failure{}
 	_ prepeetapi.ReplayControlEventsResponseObject   = failure{}
 	_ prepeetapi.GetTranscriptResponseObject         = failure{}
+	_ prepeetapi.GetRecordingResponseObject          = failure{}
 	_ prepeetapi.GetResultsResponseObject            = failure{}
 	_ prepeetapi.GetReviewResponseObject             = failure{}
 	_ prepeetapi.GetDeliveryResponseObject           = failure{}
@@ -1996,6 +2118,7 @@ func (f failure) VisitResumeInterviewResponse(w http.ResponseWriter) error     {
 func (f failure) VisitIngestControlEventsResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitReplayControlEventsResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitGetTranscriptResponse(w http.ResponseWriter) error       { return f.write(w) }
+func (f failure) VisitGetRecordingResponse(w http.ResponseWriter) error        { return f.write(w) }
 func (f failure) VisitGetResultsResponse(w http.ResponseWriter) error          { return f.write(w) }
 func (f failure) VisitGetReviewResponse(w http.ResponseWriter) error           { return f.write(w) }
 func (f failure) VisitGetDeliveryResponse(w http.ResponseWriter) error         { return f.write(w) }

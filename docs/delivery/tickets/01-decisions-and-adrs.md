@@ -546,3 +546,62 @@ provider's data-processing terms, stays open and is a production item.
 **Done when**
 - [ ] The suite has run against the route and its record verifies (`make controller-readiness`).
 - [ ] Terms reviewed before production, per DEC-10.
+
+---
+
+### DEC-23 · Decide how an evaluation stage names the model route it uses
+
+**Depends on** DEC-10, DEC-22 · **Blocks** EVL-01, EVL-02 · **Provisional** 2026-09-10
+
+Made by Claude to unblock. The pinned model policy names a route per stage and carries no credential
+and no host, so the deployment has to supply what a name means. Two decisions were needed: what the
+default name is, and where its configuration lives.
+
+The default route is `deployment-default`, and it reads the same `PREPEET_LLM_*` variables the
+interviewer reads. A deployment that configured a model for the interview has configured one for
+evaluation, which is the behaviour somebody setting this up locally expects, and one that configured
+nothing runs the deterministic floors at no cost. Any other route named in a policy is configured
+under `PREPEET_MODEL_ROUTE_<NAME>_` with the same variable names, so adding a route is configuration
+rather than code.
+
+The alternative, a separate variable set per stage from the start, was rejected for the practice
+case: it makes the first local run a configuration exercise, and the product is a practice tool
+first. A deployment that wants the interview and the evaluation on different models names a second
+route in its policy and configures it; nothing about the shape has to change.
+
+**Done when**
+- [x] The default route reads the interviewer's variables and an unconfigured deployment runs the floors.
+- [x] A named route is configured under its own prefix, with the same variable names.
+- [ ] Production names routes explicitly rather than relying on the default, per DEC-10's region terms.
+
+**Spec** [model-backed-evaluation.md](../../architecture/model-backed-evaluation.md)
+
+---
+
+### DEC-24 · Decide what a cost unit is
+
+**Depends on** DEC-10 · **Blocks** EVL-07 · **Provisional** 2026-09-10
+
+Made by Claude to unblock. Stage budgets are denominated in the cost units the RPC contract reports,
+and nothing said what one was. Without an answer the budgets were uncheckable: every model stage
+would report zero and every budget would be infinite.
+
+A cost unit is one thousand tokens, input and output together, rounded up. It is provider-neutral,
+it is derived from a number every provider reports, and it is one number in one place
+(`ModelResponse.cost_units`), so changing it is a policy change rather than an archaeology. It is
+deliberately not money: prices differ per provider and per model and change without notice, and a
+budget denominated in money would be wrong the day after it was written.
+
+What this does not do is price a session. Turning units into money is a billing question with its
+own rate table per route, and BIL owns it.
+
+A route that reports no usage counts zero units, and the result carries `USAGE_UNREPORTED`. That is
+the honest reading: a route that will not say what it spent has not spent nothing, and a budget it
+cannot be held to is a fact an operator should see rather than a number that looks fine.
+
+**Done when**
+- [x] Cost units are computed in one place from reported tokens.
+- [x] Unreported usage is a warning rather than a zero.
+- [ ] The units-to-money rate per route is decided with BIL before a paid deployment.
+
+**Spec** [model-backed-evaluation.md](../../architecture/model-backed-evaluation.md) · [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md)

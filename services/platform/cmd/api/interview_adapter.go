@@ -388,6 +388,81 @@ func (a interviewAdapter) Review(ctx context.Context, userID, sessionID string) 
 	return view, nil
 }
 
+// recordingLinkTTL is how long a playback link lives.
+//
+// Long enough to open a results page and listen through a long answer,
+// short enough that a link copied out of a browser's network tab is not a
+// standing grant. The permission is the session cookie; this is a lease.
+const recordingLinkTTL = 30 * time.Minute
+
+// Recording answers time-bound links to the owner's own tracks.
+//
+// Every absence is a state with its own words rather than an error,
+// because they mean different things to the person asking: a session that
+// chose transcript only kept a promise, and a track that did not reach
+// storage is a fault in the capture. Only the second is worth apologising
+// for, and conflating them would apologise for keeping a promise.
+func (a interviewAdapter) Recording(ctx context.Context, userID, sessionID string) (api.RecordingView, error) {
+	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
+	if err != nil {
+		if errors.Is(err, interview.ErrNotFound) {
+			return api.RecordingView{}, api.ErrSessionMissing
+		}
+		return api.RecordingView{}, err
+	}
+	view := api.RecordingView{SessionID: sessionID, Tracks: []api.RecordingTrackView{}}
+
+	if session.RecordingPreference != "audio_and_transcript" {
+		// Nothing was ever captured. Structural rather than remembered:
+		// egress never started, so there is no object to presign.
+		view.Status = api.RecordingNotRecorded
+		return view, nil
+	}
+
+	tracks, err := a.sessions.MediaTracks(ctx, session)
+	if err != nil {
+		return api.RecordingView{}, err
+	}
+	if len(tracks) == 0 {
+		view.Status = api.RecordingPending
+		return view, nil
+	}
+
+	expiresAt := time.Now().Add(recordingLinkTTL)
+	for _, track := range tracks {
+		switch track.State {
+		case "finalized":
+		case "recording":
+			// Still being captured or not yet reconciled: a link now would
+			// point at an object whose digest nobody has checked.
+			view.Status = api.RecordingPending
+			return api.RecordingView{
+				SessionID: sessionID, Status: api.RecordingPending,
+				Tracks: []api.RecordingTrackView{},
+			}, nil
+		default:
+			return api.RecordingView{
+				SessionID: sessionID, Status: api.RecordingMissing,
+				Tracks: []api.RecordingTrackView{},
+			}, nil
+		}
+		key, err := objectstore.ParseKey(track.StorageKey)
+		if err != nil {
+			return api.RecordingView{}, err
+		}
+		url, err := a.documents.PresignPlayback(ctx, key, recordingLinkTTL)
+		if err != nil {
+			return api.RecordingView{}, err
+		}
+		view.Tracks = append(view.Tracks, api.RecordingTrackView{
+			Track: track.Track, URL: url, ExpiresAt: expiresAt,
+			MediaType: "audio/webm", SizeBytes: track.SizeBytes,
+		})
+	}
+	view.Status = api.RecordingAvailable
+	return view, nil
+}
+
 // Results answers the owner's stored evaluation. The session is confirmed
 // theirs FIRST, so "not yours" and "not ready" never share an answer: a
 // stranger learns nothing, the owner learns the honest state.

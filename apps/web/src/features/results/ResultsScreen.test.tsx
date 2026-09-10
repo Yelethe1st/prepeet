@@ -6,11 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/lib/api/QueryProvider";
 import { ApiError } from "@/lib/api/client";
 
+import * as replay from "@/lib/api/recording";
+
 import { ResultsScreen } from "./ResultsScreen";
 import * as api from "./api";
 import type { EvaluationResult, TranscriptView } from "./api";
 
 vi.mock("./api");
+vi.mock("@/lib/api/recording");
 
 /**
  * PRC-01 from the outside: every score expands to the exact sentences that
@@ -175,9 +178,25 @@ const transcript: TranscriptView = {
   orphan_corrections: [],
 };
 
+const recording = {
+  session_id: "00000000-0000-7000-8000-0000000000e1",
+  status: "available" as const,
+  note: "This is your own recording of this session.",
+  tracks: [
+    {
+      track: "candidate" as const,
+      url: "https://store.example/candidate.webm?sig=1",
+      expires_at: "2026-09-10T10:00:00Z",
+      media_type: "audio/webm",
+      size_bytes: 240_000,
+    },
+  ],
+};
+
 function renderResults(overrides: Partial<typeof result> = {}) {
   vi.mocked(api.getResults).mockResolvedValue({ ...result, ...overrides });
   vi.mocked(api.getTranscript).mockResolvedValue(transcript);
+  vi.mocked(replay.getRecording).mockResolvedValue(recording);
   return render(
     <ResultsScreen sessionId="00000000-0000-7000-8000-0000000000e1" />,
     {
@@ -191,6 +210,7 @@ function renderResults(overrides: Partial<typeof result> = {}) {
 afterEach(() => {
   vi.mocked(api.getResults).mockReset();
   vi.mocked(api.getTranscript).mockReset();
+  vi.mocked(replay.getRecording).mockReset();
 });
 
 describe("the outcome", () => {
@@ -507,5 +527,40 @@ describe("an assessed band", () => {
     expect(container.textContent).not.toMatch(
       /\b\d+\s*(of|\/)\s*\d+\s*criteri/i,
     );
+  });
+});
+
+/**
+ * PRC-01's last open box: an evidence timestamp moves the recording to
+ * the same moment it moves the transcript to.
+ */
+describe("replay", () => {
+  it("moves the recording to the moment an evidence timestamp names", async () => {
+    renderResults();
+
+    const jump = await screen.findByRole("button", {
+      name: /jump to 01:01 in the transcript/i,
+    });
+    const audio = screen.getByTestId("recording-candidate") as HTMLAudioElement;
+
+    await userEvent.click(jump);
+
+    expect(audio.currentTime).toBe(61);
+  });
+
+  it("keeps the outcome when the recording could not be loaded", async () => {
+    vi.mocked(api.getResults).mockResolvedValue(result);
+    vi.mocked(api.getTranscript).mockResolvedValue(transcript);
+    vi.mocked(replay.getRecording).mockRejectedValue(new Error("expired"));
+    render(<ResultsScreen sessionId="00000000-0000-7000-8000-0000000000e1" />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryProvider>{children}</QueryProvider>
+      ),
+    });
+
+    expect(await screen.findByTestId("recording-unloaded")).toHaveTextContent(
+      /complete and unaffected/i,
+    );
+    expect(screen.getByTestId("competency-systems-design")).toBeInTheDocument();
   });
 });

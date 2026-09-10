@@ -43,6 +43,7 @@ type fakeInterviews struct {
 	err            error
 	selection      *api.InterviewSelection
 	users          []string
+	recording      api.RecordingView
 }
 
 func (f *fakeInterviews) CreatePractice(_ context.Context, userID string, selection api.InterviewSelection) (api.InterviewSession, error) {
@@ -85,6 +86,11 @@ func (f *fakeInterviews) ReplayEvents(_ context.Context, userID, sessionID strin
 func (f *fakeInterviews) Transcript(_ context.Context, userID, sessionID string) (api.TranscriptView, error) {
 	f.users = append(f.users, "transcript:"+userID+":"+sessionID)
 	return f.transcript, f.err
+}
+
+func (f *fakeInterviews) Recording(_ context.Context, userID, sessionID string) (api.RecordingView, error) {
+	f.users = append(f.users, "recording:"+userID+":"+sessionID)
+	return f.recording, f.err
 }
 
 func (f *fakeInterviews) Results(_ context.Context, userID, sessionID string) (api.EvaluationResultView, error) {
@@ -1973,5 +1979,127 @@ func TestAnUnassessedCompetencyKeepsTheFindingsThatSayWhatWouldResolveIt(t *test
 	}
 	if lowered.Criteria == nil || len(*lowered.Criteria) != 2 {
 		t.Fatal("the findings were dropped with the band")
+	}
+}
+
+func TestARecordingIsServedAsLinksThatExpireAndNeverProxiedAudio(t *testing.T) {
+	// ADR-0013: replay is a presigned GET of the artifact, two tracks
+	// rather than a mix, and the server never carries the bytes.
+	expires := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Second)
+	interviews := &fakeInterviews{recording: api.RecordingView{
+		SessionID: "00000000-0000-7000-8000-0000000000e1",
+		Status:    api.RecordingAvailable,
+		Tracks: []api.RecordingTrackView{
+			{Track: "candidate", URL: "https://store.example/c?sig=1", ExpiresAt: expires,
+				MediaType: "audio/webm", SizeBytes: 240_000},
+			{Track: "interviewer", URL: "https://store.example/i?sig=1", ExpiresAt: expires,
+				MediaType: "audio/webm", SizeBytes: 180_000},
+		},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := get(t, handler,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/recording", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	var body struct {
+		Status string `json:"status"`
+		Note   string `json:"note"`
+		Tracks []struct {
+			Track     string `json:"track"`
+			URL       string `json:"url"`
+			MediaType string `json:"media_type"`
+			SizeBytes *int   `json:"size_bytes"`
+		} `json:"tracks"`
+	}
+	decodeInto(t, response, &body)
+
+	if body.Status != "available" || len(body.Tracks) != 2 {
+		t.Fatalf("body = %+v", body)
+	}
+	if body.Tracks[0].Track != "candidate" || body.Tracks[1].Track != "interviewer" {
+		t.Fatalf("tracks = %+v", body.Tracks)
+	}
+	if body.Tracks[0].URL == "" || body.Tracks[0].MediaType != "audio/webm" {
+		t.Fatalf("track = %+v", body.Tracks[0])
+	}
+	if body.Note == "" {
+		t.Fatal("a recording arrived with no words about what it is")
+	}
+	// Not cached: a link that expires must not be stored by anything in
+	// front of the browser.
+	if response.Header().Get("Cache-Control") != api.NoStore {
+		t.Fatalf("cache-control = %q", response.Header().Get("Cache-Control"))
+	}
+}
+
+func TestTranscriptOnlySessionsSayNothingWasRecordedRatherThanUnavailable(t *testing.T) {
+	// The consent text promised audio would never exist. "Unavailable"
+	// would report keeping that promise as a fault.
+	interviews := &fakeInterviews{recording: api.RecordingView{
+		SessionID: "00000000-0000-7000-8000-0000000000e1",
+		Status:    api.RecordingNotRecorded,
+		Tracks:    []api.RecordingTrackView{},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := get(t, handler,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/recording", sessionCookie())
+	var body struct {
+		Status string     `json:"status"`
+		Note   string     `json:"note"`
+		Tracks []struct{} `json:"tracks"`
+	}
+	decodeInto(t, response, &body)
+
+	if body.Status != "not_recorded" || len(body.Tracks) != 0 {
+		t.Fatalf("body = %+v", body)
+	}
+	if !strings.Contains(body.Note, "no audio was ever recorded") {
+		t.Fatalf("note = %q", body.Note)
+	}
+	if strings.Contains(strings.ToLower(body.Note), "unavailable") {
+		t.Fatalf("a kept promise was reported as a fault: %q", body.Note)
+	}
+}
+
+func TestAMissingTrackSaysTheResultsAreUnaffected(t *testing.T) {
+	interviews := &fakeInterviews{recording: api.RecordingView{
+		SessionID: "00000000-0000-7000-8000-0000000000e1",
+		Status:    api.RecordingMissing,
+		Tracks:    []api.RecordingTrackView{},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := get(t, handler,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/recording", sessionCookie())
+	var body struct {
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	}
+	decodeInto(t, response, &body)
+
+	if body.Status != "missing" || !strings.Contains(body.Note, "complete and unaffected") {
+		t.Fatalf("body = %+v", body)
+	}
+}
+
+func TestReadingARecordingIsAnAuditedEvent(t *testing.T) {
+	// authorization-model.md: reading transcript or audio is independently
+	// authorized and audited. The contract declares it, and the middleware
+	// reads that declaration, so this is one line in the document rather
+	// than a call somebody has to remember to add.
+	sensitive, err := api.SensitiveOperationsForTest()
+	if err != nil {
+		t.Fatalf("reading the contract: %v", err)
+	}
+	// The embedded contract carries the generated operation ids, which are
+	// the Go method names rather than the document's camelCase spelling.
+	if !sensitive["GetRecording"] {
+		t.Fatal("reading a candidate's own voice is not declared an audited read")
+	}
+	if !sensitive["GetTranscript"] {
+		t.Fatal("the transcript read stopped being audited")
 	}
 }

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 
 import { ApiError } from "@/lib/api/client";
+import { getRecording } from "@/lib/api/recording";
+import { RecordingPlayer } from "@/shared/components/RecordingPlayer";
 import {
   DelayedState,
   ErrorState,
@@ -13,6 +15,8 @@ import {
   SkeletonBlock,
   SkeletonText,
 } from "@/shared/states";
+
+import type { RecordingView } from "@/lib/api/recording";
 
 import {
   getResults,
@@ -59,6 +63,15 @@ export function ResultsScreen({ sessionId }: { sessionId: string }) {
   const transcript = useQuery({
     queryKey: ["transcript", sessionId],
     queryFn: () => getTranscript(sessionId),
+  });
+  // The recording is a separate read and a separate failure: a link that
+  // did not presign must not take the outcome down with it. Not retried
+  // and not cached, because the links expire.
+  const recording = useQuery({
+    queryKey: ["recording", sessionId],
+    queryFn: () => getRecording(sessionId),
+    retry: false,
+    gcTime: 0,
   });
 
   if (results.isPending || transcript.isPending) {
@@ -119,6 +132,7 @@ export function ResultsScreen({ sessionId }: { sessionId: string }) {
       sessionId={sessionId}
       result={results.data}
       segments={transcript.data.segments.filter((s) => !s.superseded)}
+      recording={recording.data}
     />
   );
 }
@@ -127,12 +141,19 @@ function ResultsBody({
   sessionId,
   result,
   segments,
+  recording,
 }: {
   sessionId: string;
   result: EvaluationResult;
   segments: TranscriptSegment[];
+  recording: RecordingView | undefined;
 }) {
   const segmentRefs = useRef(new Map<number, HTMLDivElement>());
+  // The seek the player hands back, once it has audio to seek. Every
+  // evidence timestamp already moves focus to its transcript segment;
+  // with a recording it moves the playhead to the same moment, which is
+  // the whole of PRC-01's open box.
+  const seekTo = useRef<((ms: number) => void) | null>(null);
   const spansById = new Map(result.evidence.map((span) => [span.id, span]));
   // What happened to each competency, by id. Empty for a session that kept no
   // ledger, and the list below then says the reason is unavailable rather than
@@ -148,6 +169,10 @@ function ResultsBody({
       // jsdom has no scrollIntoView; focus alone is the observable contract.
       target.scrollIntoView?.({ block: "center" });
       target.focus();
+    }
+    const segment = segments.find((one) => one.sequence === sequence);
+    if (segment && seekTo.current) {
+      seekTo.current(segment.start_ms);
     }
   };
 
@@ -272,12 +297,23 @@ function ResultsBody({
         <h2 id="replay-heading" className="text-lg font-semibold">
           Replay
         </h2>
-        <p className="mt-2 text-sm text-fg-2">
-          Audio replay is not available yet: the recording pipeline has not
-          shipped. Every evidence timestamp on this page jumps to the same
-          moment in the transcript below, and will drive the recording when it
-          arrives.
+        <p className="mt-2 mb-3 text-sm text-fg-2">
+          Every evidence timestamp on this page moves the transcript below to
+          that moment, and moves the recording with it.
         </p>
+        {recording ? (
+          <RecordingPlayer
+            recording={recording}
+            onReady={(seek) => {
+              seekTo.current = seek;
+            }}
+          />
+        ) : (
+          <p className="text-sm text-fg-2" data-testid="recording-unloaded">
+            The recording could not be loaded. Your transcript and results are
+            complete and unaffected.
+          </p>
+        )}
       </section>
 
       <section

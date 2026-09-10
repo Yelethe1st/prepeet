@@ -1766,6 +1766,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interviews/{sessionId}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Time-bound links to the session's own recorded tracks
+         * @description Two tracks, never a mix (ADR-0013): the candidate's audio and the
+         *     interviewer's synthesized audio, so delivery measurement never has
+         *     the interviewer's voice inside the candidate's acoustic features
+         *     and replay mixes at playback instead.
+         *
+         *     The links are presigned and short-lived, and the server never
+         *     proxies the audio. A session that chose transcript only has no
+         *     recording at all rather than an empty one: durable audio was never
+         *     started, which is the strongest way to honour that choice, and the
+         *     status says so in those words.
+         */
+        get: operations["getRecording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interviews/{sessionId}/transcript": {
         parameters: {
             query?: never;
@@ -3660,6 +3689,42 @@ export interface components {
             unverified: number;
             gaps: number;
             reason_codes: string[];
+        };
+        RecordingView: {
+            /** Format: uuid */
+            session_id: string;
+            /**
+             * @description available means every track landed and is playable.
+             *     not_recorded means the session chose transcript only, so no
+             *     audio was ever captured. missing means a track was expected
+             *     and the object store does not hold it, which is a fact about
+             *     the capture and never about the candidate. pending means the
+             *     session has not finished reconciling yet.
+             * @enum {string}
+             */
+            status: "available" | "not_recorded" | "missing" | "pending";
+            /**
+             * @description What the status means, in the words the candidate reads.
+             *     Server-supplied so no surface can soften "this was never
+             *     recorded" into "this is unavailable".
+             */
+            note: string;
+            /** @description Empty for every status but available. */
+            tracks: {
+                /** @enum {string} */
+                track: "candidate" | "interviewer";
+                /**
+                 * Format: uri
+                 * @description A short-lived presigned GET of the artifact itself. It
+                 *     expires; a surface that keeps one is holding a link that
+                 *     will stop working rather than a permission that will not.
+                 */
+                url: string;
+                /** Format: date-time */
+                expires_at: string;
+                media_type: string;
+                size_bytes?: number;
+            }[];
         };
         TranscriptView: {
             segments: components["schemas"]["TranscriptSegment"][];
@@ -6962,6 +7027,31 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recording's tracks, or the honest absence. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     getTranscript: {

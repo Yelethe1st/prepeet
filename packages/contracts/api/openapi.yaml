@@ -2954,6 +2954,41 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /interviews/{sessionId}/recording:
+    get:
+      tags: [interview]
+      operationId: getRecording
+      x-prepeet-capability: session.read_own_practice
+      # The same obligation the transcript read carries, for the stronger
+      # version of the same reason: this is the candidate's own voice.
+      x-prepeet-sensitive-read: true
+      summary: Time-bound links to the session's own recorded tracks
+      description: |
+        Two tracks, never a mix (ADR-0013): the candidate's audio and the
+        interviewer's synthesized audio, so delivery measurement never has
+        the interviewer's voice inside the candidate's acoustic features
+        and replay mixes at playback instead.
+
+        The links are presigned and short-lived, and the server never
+        proxies the audio. A session that chose transcript only has no
+        recording at all rather than an empty one: durable audio was never
+        started, which is the strongest way to honour that choice, and the
+        status says so in those words.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: The recording's tracks, or the honest absence.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingView"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /interviews/{sessionId}/transcript:
     get:
       tags: [interview]
@@ -5739,6 +5774,48 @@ components:
         reason_codes:
           type: array
           items: { type: string }
+
+    RecordingView:
+      type: object
+      required: [session_id, status, note, tracks]
+      properties:
+        session_id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [available, not_recorded, missing, pending]
+          description: |
+            available means every track landed and is playable.
+            not_recorded means the session chose transcript only, so no
+            audio was ever captured. missing means a track was expected
+            and the object store does not hold it, which is a fact about
+            the capture and never about the candidate. pending means the
+            session has not finished reconciling yet.
+        note:
+          type: string
+          description: |
+            What the status means, in the words the candidate reads.
+            Server-supplied so no surface can soften "this was never
+            recorded" into "this is unavailable".
+        tracks:
+          type: array
+          description: Empty for every status but available.
+          items:
+            type: object
+            required: [track, url, expires_at, media_type]
+            properties:
+              track:
+                type: string
+                enum: [candidate, interviewer]
+              url:
+                type: string
+                format: uri
+                description: |
+                  A short-lived presigned GET of the artifact itself. It
+                  expires; a surface that keeps one is holding a link that
+                  will stop working rather than a permission that will not.
+              expires_at: { type: string, format: date-time }
+              media_type: { type: string }
+              size_bytes: { type: integer }
 
     TranscriptView:
       type: object

@@ -69,7 +69,7 @@ func TestAVerifiedProviderAccountSignsInAndStaysLinked(t *testing.T) {
 		t.Fatal("no PKCE challenge was sent to the provider")
 	}
 
-	session, redirect, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	session, redirect, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 	if err != nil {
 		t.Fatalf("complete: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestAVerifiedProviderAccountSignsInAndStaysLinked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin again: %v", err)
 	}
-	second, _, err := service.CompleteOAuth(ctx, "google", again.State, "auth-code")
+	second, _, err := service.CompleteOAuth(ctx, "google", again.State, "auth-code", again.Transaction)
 	if err != nil {
 		t.Fatalf("complete again: %v", err)
 	}
@@ -112,11 +112,11 @@ func TestAReplayedStateIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code"); err != nil {
+	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction); err != nil {
 		t.Fatalf("first completion: %v", err)
 	}
 
-	_, _, err = service.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	_, _, err = service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 	if !errors.Is(err, identity.ErrOAuthStateInvalid) {
 		t.Fatalf("a replayed state was not refused: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestAnUnknownStateIsRefused(t *testing.T) {
 	ctx := context.Background()
 	service := oauthService(t, &stubProvider{})
 
-	_, _, err := service.CompleteOAuth(ctx, "google", "not-a-state-we-minted", "auth-code")
+	_, _, err := service.CompleteOAuth(ctx, "google", "not-a-state-we-minted", "auth-code", "any-binding")
 
 	if !errors.Is(err, identity.ErrOAuthStateInvalid) {
 		t.Fatalf("a forged state was not refused: %v", err)
@@ -142,7 +142,7 @@ func TestAnAbsentStateIsRefused(t *testing.T) {
 	ctx := context.Background()
 	service := oauthService(t, &stubProvider{})
 
-	_, _, err := service.CompleteOAuth(ctx, "google", "", "auth-code")
+	_, _, err := service.CompleteOAuth(ctx, "google", "", "auth-code", "any-binding")
 
 	if !errors.Is(err, identity.ErrOAuthStateInvalid) {
 		t.Fatalf("a missing state was tolerated: %v", err)
@@ -166,7 +166,7 @@ func TestAStateCannotCrossProviders(t *testing.T) {
 		t.Fatalf("begin: %v", err)
 	}
 
-	_, _, err = service.CompleteOAuth(ctx, "microsoft", begun.State, "auth-code")
+	_, _, err = service.CompleteOAuth(ctx, "microsoft", begun.State, "auth-code", begun.Transaction)
 	if !errors.Is(err, identity.ErrOAuthStateInvalid) {
 		t.Fatalf("a google state completed a microsoft callback: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestAnExpiredStateIsToldItExpired(t *testing.T) {
 		t.Fatalf("begin: %v", err)
 	}
 
-	_, _, err = oauthService(t, provider).CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	_, _, err = oauthService(t, provider).CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 
 	// Distinct from invalid: "start again" is a different sentence from
 	// "something is wrong", and the person deserves the right one.
@@ -223,7 +223,7 @@ func TestAnUnverifiedAddressNeverReachesAnExistingAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	_, _, err = oauth.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	_, _, err = oauth.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 
 	if !errors.Is(err, identity.ErrOAuthEmailUnverified) {
 		t.Fatalf("an unverified address reached an existing account: %v", err)
@@ -252,7 +252,7 @@ func TestAVerifiedAddressLinksToTheAccountThatOwnsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	session, _, err := oauth.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	session, _, err := oauth.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 	if err != nil {
 		t.Fatalf("complete: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestAProviderOnlyAccountRefusesAPasswordLikeAnyWrongOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code"); err != nil {
+	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 
@@ -345,7 +345,7 @@ func TestANewAccountAndItsProviderLinkAreOneTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	session, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	session, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 	if err != nil {
 		t.Fatalf("complete: %v", err)
 	}
@@ -390,15 +390,16 @@ func TestTwoSimultaneousFirstSignInsResolveToOneAccount(t *testing.T) {
 
 	results := make(chan string, 2)
 	failures := make(chan error, 2)
-	for _, state := range []string{first.State, second.State} {
-		go func(state string) {
-			session, _, err := service().CompleteOAuth(ctx, "google", state, "auth-code")
+	for _, begun := range []identity.Authorization{first, second} {
+		go func(begun identity.Authorization) {
+			session, _, err := service().CompleteOAuth(
+				ctx, "google", begun.State, "auth-code", begun.Transaction)
 			if err != nil {
 				failures <- err
 				return
 			}
 			results <- session.UserID
-		}(state)
+		}(begun)
 	}
 
 	seen := []string{}
@@ -429,7 +430,7 @@ func TestTheDestinationSurvivesTheRoundTrip(t *testing.T) {
 		t.Fatalf("begin: %v", err)
 	}
 
-	_, redirect, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	_, redirect, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 	if err != nil {
 		t.Fatalf("complete: %v", err)
 	}
@@ -487,7 +488,7 @@ func TestTheSweepLeavesLiveStatesAlone(t *testing.T) {
 		t.Fatalf("begin again: %v", err)
 	}
 
-	if _, _, err := service.CompleteOAuth(ctx, "google", inFlight.State, "auth-code"); err != nil {
+	if _, _, err := service.CompleteOAuth(ctx, "google", inFlight.State, "auth-code", inFlight.Transaction); err != nil {
 		t.Fatalf("a sign-in in flight was swept away: %v", err)
 	}
 }
@@ -520,7 +521,7 @@ func TestAProviderSignUpCreatesNoTenant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	session, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	session, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 	if err != nil {
 		t.Fatalf("complete: %v", err)
 	}
@@ -580,7 +581,7 @@ func TestAProviderAccountCanBeInvitedIntoAWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	session, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code")
+	session, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction)
 	if err != nil {
 		t.Fatalf("complete: %v", err)
 	}
@@ -609,5 +610,116 @@ func TestAProviderAccountCanBeInvitedIntoAWorkspace(t *testing.T) {
 	if invited.UserID != session.UserID {
 		t.Fatalf("the invitation reached %s rather than the provider account %s",
 			invited.UserID, session.UserID)
+	}
+}
+
+func TestACallbackWithoutTheInitiatingBrowserIsRefused(t *testing.T) {
+	// Login CSRF, which PKCE does not prevent.
+	//
+	// An attacker begins authorisation for their own provider account, gets as
+	// far as a valid state and code, and then induces a victim's browser to
+	// submit that callback. Every check in the flow passes: the state was
+	// minted here, the code is the attacker's own and the provider will
+	// exchange it. The victim ends up signed into the attacker's account and
+	// whatever they do next, including uploading a CV, happens there.
+	//
+	// PKCE binds the code to the client that began the exchange, which is this
+	// server in both cases. Nothing bound the completion to the browser.
+	ctx := context.Background()
+	provider := &stubProvider{identity: identity.ProviderIdentity{
+		Subject: "google-" + id.New().String(), Email: newAddress(), EmailVerified: true,
+	}}
+	service := oauthService(t, provider)
+
+	begun, err := service.BeginOAuth(ctx, "google", "/practice")
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if begun.Transaction == "" {
+		t.Fatal("the start minted nothing for the browser to hold, so the " +
+			"callback has nothing to check against")
+	}
+
+	// The victim's browser: it has the state from the attacker's link and
+	// none of the attacker's cookies.
+	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", ""); err == nil {
+		t.Fatal("a callback with no transaction secret completed and issued a session")
+	}
+}
+
+func TestACallbackFromADifferentBrowserIsRefused(t *testing.T) {
+	// The same attack with a cookie from some other sign-in the victim's
+	// browser happens to be holding.
+	ctx := context.Background()
+	provider := &stubProvider{identity: identity.ProviderIdentity{
+		Subject: "google-" + id.New().String(), Email: newAddress(), EmailVerified: true,
+	}}
+	service := oauthService(t, provider)
+
+	attacker, err := service.BeginOAuth(ctx, "google", "")
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	victim, err := service.BeginOAuth(ctx, "google", "")
+	if err != nil {
+		t.Fatalf("begin again: %v", err)
+	}
+
+	_, _, err = service.CompleteOAuth(ctx, "google", attacker.State, "auth-code", victim.Transaction)
+	if err == nil {
+		t.Fatal("one browser's secret completed another browser's authorisation")
+	}
+}
+
+func TestARefusedCallbackDoesNotLeaveTheStateUsable(t *testing.T) {
+	// The state is consumed before the transaction is checked, so an attack
+	// that fails destroys the attempt it was mounted with rather than leaving
+	// it for a second try against a different victim.
+	ctx := context.Background()
+	provider := &stubProvider{identity: identity.ProviderIdentity{
+		Subject: "google-" + id.New().String(), Email: newAddress(), EmailVerified: true,
+	}}
+	service := oauthService(t, provider)
+
+	begun, err := service.BeginOAuth(ctx, "google", "")
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", ""); err == nil {
+		t.Fatal("the wrong browser completed the sign-in")
+	}
+	// And now the right browser cannot either, which is the correct cost: the
+	// attempt was interfered with and starting again is one click.
+	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction); err == nil {
+		t.Fatal("a state survived a refused callback and stayed usable")
+	}
+}
+
+func TestAStateBoundToNoBrowserCompletesForNobody(t *testing.T) {
+	// The migration window. The column was added with a default so it could be
+	// added at all, and the default was dropped in the same migration, so the
+	// only rows that can be blank are the sign-ins that were in flight while
+	// it ran. Such a row binds to no browser, and comparing against it would
+	// admit whichever browser presented nothing.
+	ctx := context.Background()
+	provider := &stubProvider{identity: identity.ProviderIdentity{
+		Subject: "google-" + id.New().String(), Email: newAddress(), EmailVerified: true,
+	}}
+	service := oauthService(t, provider)
+
+	begun, err := service.BeginOAuth(ctx, "google", "")
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, err := adminPool.Exec(ctx,
+		`UPDATE identity.oauth_states SET transaction_hash = '' WHERE used_at IS NULL`); err != nil {
+		t.Fatalf("blanking the binding: %v", err)
+	}
+
+	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", ""); err == nil {
+		t.Fatal("a state bound to no browser completed for a browser holding nothing")
+	}
+	if _, _, err := service.CompleteOAuth(ctx, "google", begun.State, "auth-code", begun.Transaction); err == nil {
+		t.Fatal("a state bound to no browser completed")
 	}
 }

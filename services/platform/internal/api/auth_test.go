@@ -107,6 +107,10 @@ type fakeIdentity struct {
 	scopedTo []string
 	assigned []string
 
+	// oauthTransactions is every browser-binding secret the callback was
+	// handed.
+	oauthTransactions []string
+
 	// allowed, when set, makes Authorize answer the capability it was asked
 	// for rather than ignoring it. Nil means every capability is granted,
 	// which is what every test written before capabilities mattered expects.
@@ -978,7 +982,13 @@ func (f *fakeIdentity) BeginOAuth(_ context.Context, provider, redirectTo string
 	return f.oauthStart, nil
 }
 
-func (f *fakeIdentity) CompleteOAuth(_ context.Context, provider, state, code string) (api.Session, string, error) {
+func (f *fakeIdentity) CompleteOAuth(
+	_ context.Context, provider, state, code, transaction string,
+) (api.Session, string, error) {
+	// The transaction is recorded alongside the rest so a test can prove the
+	// edge carried the cookie through rather than dropping it and leaving the
+	// domain to refuse an empty one.
+	f.oauthTransactions = append(f.oauthTransactions, transaction)
 	f.oauthCompleted = append(f.oauthCompleted, provider+":"+state+":"+code)
 	if f.oauthErr != nil {
 		return api.Session{}, "", f.oauthErr
@@ -1074,14 +1084,19 @@ func TestTheCallbackIssuesTheSameCookiesLoginDoes(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", response.Code, response.Body)
 	}
+	// The two login sets, plus the browser-binding cookie being cleared now
+	// that the round trip is over.
 	cookies := response.Result().Cookies()
-	if len(cookies) != 2 {
-		t.Fatalf("want two cookies as login sets, got %d", len(cookies))
+	if len(cookies) != 3 {
+		t.Fatalf("want the two login cookies and the cleared binding, got %d", len(cookies))
 	}
 	for _, cookie := range cookies {
 		if !cookie.HttpOnly {
 			t.Fatalf("%s is readable by script", cookie.Name)
 		}
+	}
+	if cleared := namedCookie(t, cookies, api.OAuthTransactionCookieName); cleared.MaxAge >= 0 {
+		t.Fatalf("the binding cookie survived the sign-in it belonged to: %+v", cleared)
 	}
 	if len(identity.oauthCompleted) != 1 || identity.oauthCompleted[0] != "google:abc:auth-code" {
 		t.Fatalf("the callback did not pass through intact: %v", identity.oauthCompleted)
@@ -1111,10 +1126,17 @@ func TestEachOAuthRefusalGetsItsOwnAnswer(t *testing.T) {
 			if !strings.Contains(response.Body.String(), refusal.code) {
 				t.Fatalf("want %s, got %s", refusal.code, response.Body)
 			}
-			// No cookies on a refusal: a failed sign-in must not leave
-			// anything behind that looks like a session.
-			if len(response.Result().Cookies()) != 0 {
-				t.Fatal("a refused sign-in set a cookie")
+			// Nothing that looks like a session, and the browser binding
+			// cleared: the state it belonged to is spent, so leaving the
+			// secret behind would only offer it to whatever tried next.
+			cookies := response.Result().Cookies()
+			for _, cookie := range cookies {
+				if cookie.Name != api.OAuthTransactionCookieName {
+					t.Fatalf("a refused sign-in set %s", cookie.Name)
+				}
+				if cookie.MaxAge >= 0 {
+					t.Fatalf("a refused sign-in left the binding usable: %+v", cookie)
+				}
 			}
 		})
 	}
@@ -1212,13 +1234,89 @@ func TestTheCallbackStillSetsBothCookiesWithTheNewBody(t *testing.T) {
 	response := post(t, serve(t, identity), "/api/v1/auth/oauth/google/callback",
 		`{"state":"abc","code":"auth-code"}`)
 
+	// The two login sets, plus the browser-binding cookie being cleared now
+	// that the round trip is over.
 	cookies := response.Result().Cookies()
-	if len(cookies) != 2 {
-		t.Fatalf("want two cookies as login sets, got %d", len(cookies))
+	if len(cookies) != 3 {
+		t.Fatalf("want the two login cookies and the cleared binding, got %d", len(cookies))
 	}
 	for _, cookie := range cookies {
 		if !cookie.HttpOnly {
 			t.Fatalf("%s is readable by script", cookie.Name)
 		}
+	}
+	if cleared := namedCookie(t, cookies, api.OAuthTransactionCookieName); cleared.MaxAge >= 0 {
+		t.Fatalf("the binding cookie survived the sign-in it belonged to: %+v", cleared)
+	}
+}
+
+// namedCookie finds one cookie by name, or fails.
+func namedCookie(t *testing.T, cookies []*http.Cookie, name string) *http.Cookie {
+	t.Helper()
+	for _, cookie := range cookies {
+		if cookie.Name == name {
+			return cookie
+		}
+	}
+	t.Fatalf("no %s cookie among %d", name, len(cookies))
+	return nil
+}
+
+func TestTheCallbackCarriesTheBrowserBindingThroughToTheDomain(t *testing.T) {
+	// The edge reads a cookie and the domain compares it. If the edge drops it
+	// the domain refuses every sign-in, which looks like a broken provider and
+	// is a dropped field.
+	identity := workingIdentity()
+	identity.oauthSession = identity.session
+	handler := serve(t, identity)
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/google/callback",
+		strings.NewReader(`{"state":"abc","code":"auth-code"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: api.OAuthTransactionCookieName, Value: "the-binding"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	if len(identity.oauthTransactions) != 1 || identity.oauthTransactions[0] != "the-binding" {
+		t.Fatalf("the domain was handed %v, want the cookie the browser presented",
+			identity.oauthTransactions)
+	}
+}
+
+func TestStartingASignInGivesTheBrowserSomethingOnlyItHolds(t *testing.T) {
+	identity := workingIdentity()
+	identity.oauthStart = api.OAuthStart{
+		AuthorizationURL: "https://accounts.google.com/o/oauth2/v2/auth?state=abc",
+		State:            "abc",
+		Transaction:      "the-binding",
+	}
+	handler := serve(t, identity)
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/google/start",
+		strings.NewReader(`{}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	cookie := namedCookie(t, response.Result().Cookies(), api.OAuthTransactionCookieName)
+	if cookie.Value != "the-binding" {
+		t.Fatalf("cookie = %q, want the secret the domain minted", cookie.Value)
+	}
+	if !cookie.HttpOnly {
+		t.Error("the binding is readable by script, so it can be copied into another browser")
+	}
+	if cookie.SameSite != http.SameSiteLaxMode {
+		t.Errorf("SameSite = %v: Strict would withhold it on the provider's redirect "+
+			"and refuse every legitimate sign-in", cookie.SameSite)
+	}
+	// And it must not also be in the body, where a script could read it.
+	if strings.Contains(response.Body.String(), "the-binding") {
+		t.Error("the binding was returned in the body, so it can travel to another browser")
 	}
 }

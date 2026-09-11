@@ -36,6 +36,7 @@ type credentials struct {
 	// by the middleware because a strict handler cannot reach the
 	// request, and never read from anything the caller can choose.
 	network string
+	oauth   string
 }
 
 // withCredentials reads the session and refresh cookies, and the bearer
@@ -48,9 +49,19 @@ func withCredentials(ctx context.Context, r *http.Request, trustProxy bool) cont
 	return context.WithValue(ctx, credentialsKey, credentials{
 		session: SessionTokenFrom(r),
 		refresh: RefreshTokenFrom(r),
+		// The OAuth round trip's browser binding. Carried like the others
+		// because the callback handler has the context and not the request.
+		oauth:   OAuthTransactionFrom(r),
 		bearer:  bearer,
 		network: clientNetwork(r, trustProxy),
 	})
+}
+
+// oauthTransactionFromContext returns the secret the initiating browser
+// presented at the callback, or empty when it presented none.
+func oauthTransactionFromContext(ctx context.Context) string {
+	presented, _ := ctx.Value(credentialsKey).(credentials)
+	return presented.oauth
 }
 
 // networkFromContext returns the caller's network prefix, or empty.

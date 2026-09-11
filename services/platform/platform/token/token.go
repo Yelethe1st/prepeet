@@ -53,19 +53,24 @@ const (
 	PurposeInvitation    Purpose = "invitation"
 	PurposeOAuthState    Purpose = "oauth_state"
 	PurposeOAuthVerifier Purpose = "oauth_verifier"
+	// PurposeOAuthTransaction is the secret the initiating browser holds for
+	// the length of one sign-in round trip. It binds the callback to that
+	// browser, which state and PKCE between them do not.
+	PurposeOAuthTransaction Purpose = "oauth_transaction"
 )
 
 // prefixes maps each purpose to its wire prefix.
 var prefixes = map[Purpose]string{
-	PurposeSession:       "ses",
-	PurposeRefresh:       "ref",
-	PurposeEmailVerify:   "vrf",
-	PurposePasswordReset: "rst",
-	PurposeMagicLink:     "mgc",
-	PurposeOTP:           "otp",
-	PurposeInvitation:    "inv",
-	PurposeOAuthState:    "oas",
-	PurposeOAuthVerifier: "oav",
+	PurposeSession:          "ses",
+	PurposeRefresh:          "ref",
+	PurposeEmailVerify:      "vrf",
+	PurposePasswordReset:    "rst",
+	PurposeMagicLink:        "mgc",
+	PurposeOTP:              "otp",
+	PurposeInvitation:       "inv",
+	PurposeOAuthState:       "oas",
+	PurposeOAuthVerifier:    "oav",
+	PurposeOAuthTransaction: "oat",
 }
 
 // Purposes returns every known purpose, in a stable order.

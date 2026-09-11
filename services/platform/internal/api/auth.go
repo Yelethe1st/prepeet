@@ -597,12 +597,13 @@ func (a *authentication) StartOAuth(ctx context.Context, request prepeetapi.Star
 	if err != nil {
 		return a.failed(ctx, err), nil
 	}
-	return prepeetapi.StartOAuth200JSONResponse{
-		Body: prepeetapi.OAuthStart{
+	return oauthStarted{
+		body: prepeetapi.OAuthStart{
 			AuthorizationURL: start.AuthorizationURL,
 			State:            start.State,
 		},
-		Headers: prepeetapi.StartOAuth200ResponseHeaders{CacheControl: NoStore},
+		environment: a.environment,
+		transaction: start.Transaction,
 	}, nil
 }
 
@@ -620,8 +621,8 @@ func (a *authentication) CompleteOAuth(ctx context.Context, request prepeetapi.C
 		return a.failed(ctx, ErrOAuthStateRejected), nil
 	}
 
-	session, redirectTo, err := a.identity.CompleteOAuth(ctx, request.Provider,
-		request.Body.State, request.Body.Code)
+	session, redirectTo, err := a.identity.CompleteOAuth(ctx, string(request.Provider),
+		request.Body.State, request.Body.Code, oauthTransactionFromContext(ctx))
 	if err != nil {
 		return a.failed(ctx, err), nil
 	}

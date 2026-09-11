@@ -363,12 +363,16 @@ func (a identityAdapter) BeginOAuth(ctx context.Context, provider, redirectTo st
 	if err != nil {
 		return api.OAuthStart{}, a.translateOAuth(err)
 	}
-	return api.OAuthStart{AuthorizationURL: start.URL, State: start.State}, nil
+	return api.OAuthStart{
+		AuthorizationURL: start.URL, State: start.State, Transaction: start.Transaction,
+	}, nil
 }
 
 // CompleteOAuth finishes the round trip and issues the session.
-func (a identityAdapter) CompleteOAuth(ctx context.Context, provider, state, code string) (api.Session, string, error) {
-	session, redirectTo, err := a.service.CompleteOAuth(ctx, provider, state, code)
+func (a identityAdapter) CompleteOAuth(
+	ctx context.Context, provider, state, code, transaction string,
+) (api.Session, string, error) {
+	session, redirectTo, err := a.service.CompleteOAuth(ctx, provider, state, code, transaction)
 	if err != nil {
 		return api.Session{}, "", a.translateOAuth(err)
 	}

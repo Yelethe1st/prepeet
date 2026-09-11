@@ -93,15 +93,16 @@ UPDATE identity.oauth_states
 SET used_at = now()
 WHERE state_hash = $1::text
   AND used_at IS NULL
-RETURNING id::text AS id, provider, code_verifier, redirect_to, expires_at
+RETURNING id::text AS id, provider, transaction_hash, code_verifier, redirect_to, expires_at
 `
 
 type ConsumeOAuthStateRow struct {
-	ID           string
-	Provider     string
-	CodeVerifier string
-	RedirectTo   string
-	ExpiresAt    time.Time
+	ID              string
+	Provider        string
+	TransactionHash string
+	CodeVerifier    string
+	RedirectTo      string
+	ExpiresAt       time.Time
 }
 
 // Take the state exactly once.
@@ -116,6 +117,7 @@ func (q *Queries) ConsumeOAuthState(ctx context.Context, stateHash string) (Cons
 	err := row.Scan(
 		&i.ID,
 		&i.Provider,
+		&i.TransactionHash,
 		&i.CodeVerifier,
 		&i.RedirectTo,
 		&i.ExpiresAt,
@@ -658,18 +660,21 @@ func (q *Queries) InsertInvitedMembership(ctx context.Context, arg InsertInvited
 }
 
 const insertOAuthState = `-- name: InsertOAuthState :exec
-INSERT INTO identity.oauth_states (id, provider, state_hash, code_verifier, redirect_to, expires_at)
+INSERT INTO identity.oauth_states
+    (id, provider, state_hash, transaction_hash, code_verifier, redirect_to, expires_at)
 VALUES ($1::uuid, $2::text, $3::text,
-        $4::text, $5::text, $6::timestamptz)
+        $4::text,
+        $5::text, $6::text, $7::timestamptz)
 `
 
 type InsertOAuthStateParams struct {
-	ID           string
-	Provider     string
-	StateHash    string
-	CodeVerifier string
-	RedirectTo   string
-	ExpiresAt    time.Time
+	ID              string
+	Provider        string
+	StateHash       string
+	TransactionHash string
+	CodeVerifier    string
+	RedirectTo      string
+	ExpiresAt       time.Time
 }
 
 // Mint one in-flight authorisation. The state is stored hashed; the verifier
@@ -679,6 +684,7 @@ func (q *Queries) InsertOAuthState(ctx context.Context, arg InsertOAuthStatePara
 		arg.ID,
 		arg.Provider,
 		arg.StateHash,
+		arg.TransactionHash,
 		arg.CodeVerifier,
 		arg.RedirectTo,
 		arg.ExpiresAt,

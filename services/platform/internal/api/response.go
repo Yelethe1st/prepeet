@@ -80,6 +80,10 @@ type oauthSessionIssued struct {
 }
 
 func (r oauthSessionIssued) VisitCompleteOAuthResponse(w http.ResponseWriter) error {
+	// The round trip is over, so the browser keeps nothing that could complete
+	// another one. Cleared on the failure path too, which the failure writer
+	// does for the same reason.
+	ClearOAuthTransactionCookie(w, r.environment)
 	SetSessionCookies(w, r.environment,
 		r.session.SessionToken, r.session.RefreshToken,
 		r.session.ExpiresAt, r.session.RefreshExpires)
@@ -219,3 +223,24 @@ var (
 	_ prepeetapi.ListMembershipsResponseObject = failure{}
 	_ prepeetapi.SetActiveTenantResponseObject = failure{}
 )
+
+// oauthStarted is the answer to beginning a sign-in: where to send the browser,
+// and the secret that browser must present to finish.
+//
+// The secret is a cookie rather than part of the body on purpose. A body the
+// page can read is a body a script can copy into another browser, and the
+// binding is worth exactly as much as the secret's inability to travel.
+type oauthStarted struct {
+	body        prepeetapi.OAuthStart
+	environment config.Environment
+	transaction string
+}
+
+func (r oauthStarted) VisitStartOAuthResponse(w http.ResponseWriter) error {
+	SetOAuthTransactionCookie(w, r.environment, r.transaction)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", NoStore)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	return json.NewEncoder(w).Encode(r.body)
+}

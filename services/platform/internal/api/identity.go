@@ -25,6 +25,11 @@ import (
 type OAuthStart struct {
 	AuthorizationURL string
 	State            string
+	// Transaction is the secret the handler sets as a short-lived cookie on
+	// the browser it is about to redirect. It appears in no URL, which is
+	// what makes presenting it at the callback evidence of being the same
+	// browser.
+	Transaction string
 }
 
 // The OAuth refusals, named here because the API decides what each one says
@@ -92,7 +97,11 @@ type Identity interface {
 	// same session Authenticate issues. It returns the post-sign-in
 	// destination the start recorded. ErrOAuthStateRejected,
 	// ErrOAuthStateExpired and ErrOAuthAddressUnverified are its refusals.
-	CompleteOAuth(ctx context.Context, provider, state, code string) (Session, string, error)
+	// The transaction secret is the cookie the initiating browser was given at
+	// start. A callback that cannot present it is refused however valid its
+	// state and code, because state and PKCE together still admit a callback
+	// driven into somebody else's browser.
+	CompleteOAuth(ctx context.Context, provider, state, code, transaction string) (Session, string, error)
 
 	// Authorize resolves the session AND decides one capability through the
 	// single policy path. The Principal comes back only when the decision

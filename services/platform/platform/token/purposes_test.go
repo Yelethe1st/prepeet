@@ -21,6 +21,7 @@ func TestEveryIssuablePurposeIsEnumerated(t *testing.T) {
 		token.PurposeSession, token.PurposeRefresh, token.PurposeEmailVerify,
 		token.PurposePasswordReset, token.PurposeMagicLink, token.PurposeOTP,
 		token.PurposeInvitation, token.PurposeOAuthState, token.PurposeOAuthVerifier,
+		token.PurposeOAuthTransaction,
 	}
 
 	enumerated := make(map[token.Purpose]bool, len(token.Purposes()))

@@ -2123,8 +2123,18 @@ func (f failure) VisitGetResultsResponse(w http.ResponseWriter) error          {
 func (f failure) VisitGetReviewResponse(w http.ResponseWriter) error           { return f.write(w) }
 func (f failure) VisitGetDeliveryResponse(w http.ResponseWriter) error         { return f.write(w) }
 func (f failure) VisitStartOAuthResponse(w http.ResponseWriter) error          { return f.write(w) }
-func (f failure) VisitCompleteOAuthResponse(w http.ResponseWriter) error       { return f.write(w) }
-func (f failure) VisitListOAuthProvidersResponse(w http.ResponseWriter) error  { return f.write(w) }
+
+// A refused callback clears the transaction cookie as well.
+//
+// The state it belonged to has already been spent, so leaving the secret in the
+// jar would only make it available to whatever tried next. Clearing on both
+// paths is what makes an interfered-with sign-in cost one click rather than
+// leaving something usable behind.
+func (f failure) VisitCompleteOAuthResponse(w http.ResponseWriter) error {
+	ClearOAuthTransactionCookie(w, f.environment)
+	return f.write(w)
+}
+func (f failure) VisitListOAuthProvidersResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitRecordInsightFeedbackResponse(w http.ResponseWriter) error {
 	return f.write(w)
 }

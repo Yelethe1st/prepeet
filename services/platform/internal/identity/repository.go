@@ -616,7 +616,8 @@ func (r *PostgresRepository) RevokeFamily(ctx context.Context, familyID, reason 
 func (r *PostgresRepository) CreateOAuthState(ctx context.Context, state OAuthState) error {
 	return r.q.InsertOAuthState(ctx, db.InsertOAuthStateParams{
 		ID: state.ID, Provider: state.Provider, StateHash: state.StateHash,
-		CodeVerifier: state.CodeVerifier, RedirectTo: state.RedirectTo,
+		TransactionHash: state.TransactionHash,
+		CodeVerifier:    state.CodeVerifier, RedirectTo: state.RedirectTo,
 		ExpiresAt: state.ExpiresAt,
 	})
 }
@@ -635,8 +636,10 @@ func (r *PostgresRepository) ConsumeOAuthState(ctx context.Context, stateHash st
 		return OAuthState{}, fmt.Errorf("identity: consuming oauth state: %w", err)
 	}
 	return OAuthState{
-		ID: row.ID, Provider: row.Provider, CodeVerifier: row.CodeVerifier,
-		RedirectTo: row.RedirectTo, ExpiresAt: row.ExpiresAt,
+		ID: row.ID, Provider: row.Provider,
+		TransactionHash: row.TransactionHash,
+		CodeVerifier:    row.CodeVerifier,
+		RedirectTo:      row.RedirectTo, ExpiresAt: row.ExpiresAt,
 	}, nil
 }
 

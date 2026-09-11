@@ -332,8 +332,10 @@ VALUES (sqlc.arg(id)::uuid, sqlc.arg(tenant_id)::uuid, sqlc.arg(actor_id)::uuid,
 -- name: InsertOAuthState :exec
 -- Mint one in-flight authorisation. The state is stored hashed; the verifier
 -- must be plaintext because the provider's token endpoint has to receive it.
-INSERT INTO identity.oauth_states (id, provider, state_hash, code_verifier, redirect_to, expires_at)
+INSERT INTO identity.oauth_states
+    (id, provider, state_hash, transaction_hash, code_verifier, redirect_to, expires_at)
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(provider)::text, sqlc.arg(state_hash)::text,
+        sqlc.arg(transaction_hash)::text,
         sqlc.arg(code_verifier)::text, sqlc.arg(redirect_to)::text, sqlc.arg(expires_at)::timestamptz);
 
 -- name: ConsumeOAuthState :one
@@ -347,7 +349,7 @@ UPDATE identity.oauth_states
 SET used_at = now()
 WHERE state_hash = sqlc.arg(state_hash)::text
   AND used_at IS NULL
-RETURNING id::text AS id, provider, code_verifier, redirect_to, expires_at;
+RETURNING id::text AS id, provider, transaction_hash, code_verifier, redirect_to, expires_at;
 
 -- name: FindOAuthIdentity :one
 -- Which person this provider account signs in as, by the provider's own

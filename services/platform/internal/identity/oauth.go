@@ -15,6 +15,7 @@ package identity
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strings"
@@ -99,12 +100,21 @@ type OAuthRepository interface {
 
 // OAuthState is one in-flight authorisation.
 type OAuthState struct {
-	ID           string
-	Provider     string
-	StateHash    string
-	CodeVerifier string
-	RedirectTo   string
-	ExpiresAt    time.Time
+	ID        string
+	Provider  string
+	StateHash string
+	// TransactionHash binds the round trip to the browser that began it.
+	//
+	// State says the callback belongs to an authorisation this server started,
+	// and PKCE says the code is being exchanged by the client that asked for
+	// it, which is this server whoever is driving the browser. Neither says
+	// the browser finishing is the browser that started, and without that an
+	// attacker can hand a victim a valid callback for the attacker's own
+	// account.
+	TransactionHash string
+	CodeVerifier    string
+	RedirectTo      string
+	ExpiresAt       time.Time
 }
 
 // Authorization is what the caller needs to send the browser onward.
@@ -113,6 +123,11 @@ type Authorization struct {
 	// State in plaintext, which exists only in this return value and in the
 	// query string. Storage holds its hash.
 	State string
+	// Transaction in plaintext, for the caller to set as a short-lived cookie
+	// on the browser being sent to the provider. It travels in no URL and no
+	// query string, which is what makes presenting it evidence of being the
+	// same browser. Storage holds its hash.
+	Transaction string
 }
 
 // BeginOAuth mints one authorisation and answers where to send the browser.
@@ -130,12 +145,17 @@ func (s *Service) BeginOAuth(ctx context.Context, providerName, redirectTo strin
 	if err != nil {
 		return Authorization{}, err
 	}
+	transaction, err := token.New(token.PurposeOAuthTransaction)
+	if err != nil {
+		return Authorization{}, err
+	}
 
 	err = s.oauth.CreateOAuthState(ctx, OAuthState{
 		ID: id.New().String(), Provider: providerName,
-		StateHash: state.Hash, CodeVerifier: verifier.Plaintext,
-		RedirectTo: redirectTo,
-		ExpiresAt:  s.clock().Add(oauthStateTTL),
+		StateHash: state.Hash, TransactionHash: transaction.Hash,
+		CodeVerifier: verifier.Plaintext,
+		RedirectTo:   redirectTo,
+		ExpiresAt:    s.clock().Add(oauthStateTTL),
 	})
 	if err != nil {
 		return Authorization{}, fmt.Errorf("identity: recording the sign-in attempt: %w", err)
@@ -156,8 +176,9 @@ func (s *Service) BeginOAuth(ctx context.Context, providerName, redirectTo strin
 	_ = s.oauth.DeleteExpiredOAuthStates(ctx, s.clock())
 
 	return Authorization{
-		URL:   provider.AuthorizationURL(state.Plaintext, token.ChallengeFor(verifier.Plaintext)),
-		State: state.Plaintext,
+		URL:         provider.AuthorizationURL(state.Plaintext, token.ChallengeFor(verifier.Plaintext)),
+		State:       state.Plaintext,
+		Transaction: transaction.Plaintext,
 	}, nil
 }
 
@@ -166,7 +187,9 @@ func (s *Service) BeginOAuth(ctx context.Context, providerName, redirectTo strin
 // The order matters. The state is consumed before the provider is called, so
 // a replayed callback is refused whether or not the provider would have
 // answered, and a slow provider cannot leave a state usable in the meantime.
-func (s *Service) CompleteOAuth(ctx context.Context, providerName, state, code string) (Session, string, error) {
+func (s *Service) CompleteOAuth(
+	ctx context.Context, providerName, state, code, transaction string,
+) (Session, string, error) {
 	provider, ok := s.providers[providerName]
 	if !ok {
 		return Session{}, "", fmt.Errorf("%w: %q", ErrOAuthProviderUnknown, providerName)
@@ -181,6 +204,31 @@ func (s *Service) CompleteOAuth(ctx context.Context, providerName, state, code s
 			return Session{}, "", ErrOAuthStateInvalid
 		}
 		return Session{}, "", fmt.Errorf("identity: consuming the sign-in state: %w", err)
+	}
+
+	// The browser that began this, or nobody.
+	//
+	// Checked after the state is consumed on purpose. A callback that fails
+	// here has already spent the attempt it was mounted with, so an attacker
+	// who guesses wrong destroys their own transaction rather than keeping it
+	// for a second victim. The legitimate browser is holding the cookie and
+	// never reaches this branch.
+	//
+	// Constant time, because the comparison is against a secret and an
+	// attacker who can time it can recover one.
+	// One comparison and no special cases. Hashing is total, so a presented
+	// secret always produces a hash and never the empty string: a browser that
+	// presents nothing is refused, and so is a row written during the
+	// migration that added this column and bound to no browser at all. Both
+	// were guarded explicitly for a while, and no test could distinguish
+	// either guard from the comparison, which is what unreachable code looks
+	// like when it is about security.
+	//
+	// Constant time because the comparison is against a secret, and an
+	// attacker who can time it can recover one.
+	if subtle.ConstantTimeCompare(
+		[]byte(token.HashOf(transaction)), []byte(stored.TransactionHash)) != 1 {
+		return Session{}, "", ErrOAuthStateInvalid
 	}
 	// A state minted for Google must not complete a Microsoft callback, or
 	// one provider's redirect could be replayed at another.

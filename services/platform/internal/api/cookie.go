@@ -18,7 +18,69 @@ const (
 	// not sent cannot be stolen from a request that had no reason to include
 	// it.
 	refreshCookiePath = "/api/v1/auth/refresh"
+
+	// OAuthTransactionCookieName holds the secret that binds one sign-in round
+	// trip to the browser that began it.
+	OAuthTransactionCookieName = "prepeet_oauth"
+	// oauthCookiePath is the callback and nothing else, for the same reason
+	// the refresh cookie is scoped: a cookie that is not sent cannot be stolen
+	// from a request that had no reason to include it.
+	oauthCookiePath = "/api/v1/auth/oauth"
+	// oauthTransactionTTL bounds how long a started sign-in may be finished.
+	//
+	// Longer than a person needs to type a password at their provider and far
+	// shorter than a session. It is deliberately not read from the state row's
+	// own expiry: the server already refuses an expired state, and this is the
+	// browser's copy going stale on its own so an abandoned attempt does not
+	// sit in a cookie jar.
+	oauthTransactionTTL = 10 * time.Minute
 )
+
+// SetOAuthTransactionCookie writes the secret the callback will demand back.
+//
+// SameSite is Lax and cannot be Strict: the browser arrives at the callback by
+// a top-level redirect from the provider, which is a cross-site navigation, and
+// Strict would withhold the cookie and refuse every legitimate sign-in. Lax
+// sends it on exactly that navigation and withholds it from cross-site form
+// posts and subresource requests.
+func SetOAuthTransactionCookie(w http.ResponseWriter, environment config.Environment, secret string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     OAuthTransactionCookieName,
+		Value:    secret,
+		Path:     oauthCookiePath,
+		MaxAge:   int(oauthTransactionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   environment != config.EnvironmentLocal,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// ClearOAuthTransactionCookie removes it, whether the round trip succeeded or
+// failed.
+//
+// Both outcomes, because a secret left in the jar after a refused callback is
+// a secret available to the next attempt, and the server has already spent the
+// state it belonged to.
+func ClearOAuthTransactionCookie(w http.ResponseWriter, environment config.Environment) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     OAuthTransactionCookieName,
+		Value:    "",
+		Path:     oauthCookiePath,
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   environment != config.EnvironmentLocal,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// OAuthTransactionFrom reads the secret the browser presented, or empty.
+func OAuthTransactionFrom(r *http.Request) string {
+	cookie, err := r.Cookie(OAuthTransactionCookieName)
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
 
 // SetSessionCookies writes the session and refresh cookies.
 //

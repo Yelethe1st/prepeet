@@ -518,34 +518,41 @@ an act a person takes, and the tool records who.
 
 ### DEC-22 · Decide the model route for practice in development
 
-**Depends on** DEC-10 · **Blocks** structured-controller criterion 21 · **Provisional** 2026-09-08
+**Depends on** DEC-10 · **Blocks** structured-controller criterion 21 · **Settled** 2026-09-11
 
-Made by Claude to unblock, without incurring cost: choosing is free and running is not. The route
-for practice interviews in development is Anthropic, model `claude-sonnet-5`, under ADR-0019's
-Anthropic adapter, with a 20 second turn budget. Set:
+Provisionally Anthropic and `claude-sonnet-5` on 2026-09-08, chosen without incurring cost. Settled
+on 2026-09-11 by the repository owner, who authorised the spend and chose the key already in the
+local environment. The route for practice in development is OpenAI, model `gpt-5.5`:
 
 ```text
-PREPEET_LLM_PROVIDER=anthropic
-PREPEET_LLM_MODEL=claude-sonnet-5
-PREPEET_LLM_API_KEY=<the key>
+PREPEET_LLM_PROVIDER=openai
+PREPEET_LLM_MODEL=gpt-5.5
+PREPEET_LLM_API_KEY=<the key already in .env>
+PREPEET_LLM_TIMEOUT_SECONDS=25
 PREPEET_CONTROLLER_STAGE=structured-practice
 ```
 
-Then qualify it once, which makes provider calls and is the owner's to run:
+One route serves both the interviewer and the evaluation stages, which is DEC-23's
+`deployment-default`. The interviewer caps its answer at 200 output tokens and gives up after its
+own budget, so the model had to answer inside that without spending it on reasoning; measured
+against the live API it returns a greeting and a first question in about two and a half seconds and
+finishes rather than truncating.
 
-```text
-cd services/intelligence && uv run python -m prepeet_ai.evals.qualify \
-  --route-id anthropic:claude-sonnet-5 --out ../../.local/qualification.json
-PREPEET_LLM_QUALIFICATION=.local/qualification.json
-```
-
-An OpenAI key exists in the local environment; if that is the preferred spend, the same variables
-take `openai` and a model name, and the suite is indifferent to which. DEC-10's open box, the
-provider's data-processing terms, stays open and is a production item.
+Configuring this uncovered a defect that would have made any OpenAI route unusable. Both call sites
+sent `max_tokens`, which current OpenAI models refuse outright, and the refusal classified as
+`invalid_input` so the failure named the request rather than the parameter. Fixed in `output_cap`,
+which keys the field name on the provider because the local servers speaking the same API kept the
+old name.
 
 **Done when**
 - [ ] The suite has run against the route and its record verifies (`make controller-readiness`).
 - [ ] Terms reviewed before production, per DEC-10.
+
+**Open against this route.** The assessment stage falls back to `aggregate-1` with
+`provider_unavailable` and the transport message `Connection error.`, deterministically, while the
+evidence stage on the same route in the same session succeeds. Bands are therefore still placed by
+the ratio arithmetic rather than against anchors. Not yet root-caused; the stage behaved correctly
+in refusing to publish a band it could not obtain.
 
 ---
 

@@ -203,3 +203,90 @@ func TestWithoutLimitersConfiguredNothingIsRefused(t *testing.T) {
 		}
 	}
 }
+
+/*
+What the limiter counts, and what it counts it under.
+
+The key was the address exactly as typed, while identity lowercases and trims
+before resolving an account, so every capitalisation of one address was a fresh
+allowance against the same credentials and the per-address limit was one shift
+key away from absent.
+
+A review also reported that only register, login and the two OAuth operations
+were counted at all. That turned out to be wrong: the token-email, reset,
+magic-link and one-time-code routes each carry their own limiter call. The test
+below was written expecting it to fail and passed on the first run, so it stays
+as the thing that keeps the coverage from quietly going away.
+*/
+
+func TestOneAddressIsOneSubjectHoweverItIsTyped(t *testing.T) {
+	perAddress := newCountingLimiter(1)
+	handler := serveLimited(t, perAddress, newCountingLimiter(100))
+
+	// The same account, typed three ways somebody might type it.
+	for _, typed := range []string{
+		"person@example.com", "Person@Example.com", "  person@example.com  ",
+	} {
+		attempt(t, handler, typed, "198.51.100.9:1")
+	}
+
+	keys := perAddress.keys()
+	if len(keys) != 1 {
+		t.Fatalf("one address produced %d limiter subjects: %v", len(keys), keys)
+	}
+}
+
+func TestTheThirdAttemptAtOneAddressIsRefusedWhateverTheCasing(t *testing.T) {
+	perAddress := newCountingLimiter(2)
+	handler := serveLimited(t, perAddress, newCountingLimiter(100))
+
+	attempt(t, handler, "person@example.com", "198.51.100.9:1")
+	attempt(t, handler, "PERSON@EXAMPLE.COM", "198.51.100.9:1")
+	refused := attempt(t, handler, "Person@Example.Com ", "198.51.100.9:1")
+
+	if refused.Code != http.StatusTooManyRequests {
+		t.Fatalf("status %d, want 429: a capitalisation bought another allowance "+
+			"against the same account", refused.Code)
+	}
+}
+
+// tokenEmailFlows are the operations that send something to an address, and
+// the ones that consume what was sent. Each is a way to reach an account
+// without a password, and each is counted today.
+var tokenEmailFlows = []struct {
+	name string
+	path string
+	body string
+}{
+	{"a token email", "/api/v1/auth/email/request",
+		`{"kind":"magic_link","email":"person@example.com"}`},
+	{"a password reset", "/api/v1/auth/password/reset",
+		`{"token":"tok_x","password":"correct horse battery staple"}`},
+	{"a magic link", "/api/v1/auth/magic/consume", `{"token":"tok_x"}`},
+	{"a one-time code", "/api/v1/auth/otp/consume",
+		`{"email":"person@example.com","code":"123456"}`},
+}
+
+func TestEveryPasswordlessRouteIntoAnAccountIsCounted(t *testing.T) {
+	for _, flow := range tokenEmailFlows {
+		t.Run(flow.name, func(t *testing.T) {
+			perNetwork := newCountingLimiter(2)
+			handler := serveLimited(t, newCountingLimiter(100), perNetwork)
+
+			var last *httptest.ResponseRecorder
+			for range 3 {
+				request := httptest.NewRequest(http.MethodPost, flow.path,
+					strings.NewReader(flow.body))
+				request.Header.Set("Content-Type", "application/json")
+				request.RemoteAddr = "198.51.100.9:1"
+				last = httptest.NewRecorder()
+				handler.ServeHTTP(last, request)
+			}
+
+			if last.Code != http.StatusTooManyRequests {
+				t.Fatalf("status %d, want 429: %s can be attempted without limit",
+					last.Code, flow.name)
+			}
+		})
+	}
+}

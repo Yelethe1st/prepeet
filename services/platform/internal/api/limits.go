@@ -17,6 +17,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/emailaddr"
 	"time"
 )
 
@@ -60,6 +61,14 @@ type limits struct {
 // in is not spent by asking for a password reset: an attacker must not be
 // able to lock somebody out of one endpoint by exhausting another.
 func (l limits) check(ctx context.Context, operation, address, network string) error {
+	// Counted against the address identity will resolve, not the one that was
+	// typed. Identity lowercases and trims before it looks an account up, so
+	// counting the raw string gave every capitalisation of one address a fresh
+	// allowance against the same credentials, and the per-address limit was
+	// one shift key away from absent. Every caller passes a raw value, so this
+	// is the one place it can be got right for all of them.
+	address = emailaddr.Canonical(address)
+
 	var worst time.Duration
 	refused := false
 

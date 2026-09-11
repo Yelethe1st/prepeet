@@ -28,6 +28,7 @@ package identity
 import (
 	"errors"
 	"fmt"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/emailaddr"
 	"strings"
 	"unicode"
 )
@@ -67,12 +68,12 @@ var (
 
 // NormaliseEmail prepares an address for storage and comparison.
 //
-// Case folding and trimming only. Treating dots or plus addressing as
-// equivalent is a provider-specific rule, and applying it here would merge two
-// addresses the provider considers different, which silently hands one person's
-// account to another.
+// Delegated rather than implemented, because the API layer counts rate-limit
+// attempts against the same canonical form and may not import this package. A
+// second copy of the rule is how the two drifted: the limiter counted
+// "Alice@Example.com " separately from the account it resolved to.
 func NormaliseEmail(raw string) string {
-	return strings.ToLower(strings.TrimSpace(raw))
+	return emailaddr.Canonical(raw)
 }
 
 // ValidateEmail checks an address is one we could deliver to.

@@ -397,7 +397,7 @@ func TestEveryRequiredKindIsAnsweredEvenWithNothingToOffer(t *testing.T) {
 		{Type: "plan"},
 		{Type: "catalogue"},
 	}}
-	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+	handler := serveCampaignsHolding(t, rec, authz.CampaignCreate)
 
 	status, body := campaignRequest(t, handler, http.MethodGet,
 		"/api/v1/campaigns/pinnable", "")
@@ -431,7 +431,7 @@ func TestAPinnableOptionCarriesTheDigestThatWillBeFrozen(t *testing.T) {
 			{Reference: "plan/acme", Version: "2.0.0", Digest: "sha256:abc", Template: false},
 		}},
 	}}
-	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+	handler := serveCampaignsHolding(t, rec, authz.CampaignCreate)
 
 	_, body := campaignRequest(t, handler, http.MethodGet,
 		"/api/v1/campaigns/pinnable", "")
@@ -451,7 +451,7 @@ func TestAPinnableOptionCarriesTheDigestThatWillBeFrozen(t *testing.T) {
 
 func TestThePinnableReadIsScopedToTheCallersOwnWorkspace(t *testing.T) {
 	rec := &stubRecruiting{}
-	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+	handler := serveCampaignsHolding(t, rec, authz.CampaignCreate)
 
 	if status, body := campaignRequest(t, handler, http.MethodGet,
 		"/api/v1/campaigns/pinnable", ""); status != http.StatusOK {
@@ -466,7 +466,7 @@ func TestAFailedPinnableReadIsAnErrorRatherThanAnEmptyList(t *testing.T) {
 	// An empty list reads as "nothing is published", which sends a recruiter
 	// to go and publish artifacts that already exist.
 	rec := &stubRecruiting{pinnableErr: errors.New("the registry is unreachable")}
-	handler := serveCampaignsHolding(t, rec, authz.CampaignManage)
+	handler := serveCampaignsHolding(t, rec, authz.CampaignCreate)
 
 	status, _ := campaignRequest(t, handler, http.MethodGet,
 		"/api/v1/campaigns/pinnable", "")
@@ -480,6 +480,13 @@ func TestReadingWhatMayBePinnedNeedsAuthorityToChangeACampaign(t *testing.T) {
 	// Choosing what a campaign freezes is a change rather than a read, and the
 	// list itself is worth guarding: it enumerates a workspace's rubrics,
 	// personas and interview plans, which together describe how it hires.
+	//
+	// It takes campaign.create rather than campaign.manage, which it used to,
+	// and the difference is not a relaxation. There is no campaign in this
+	// route, so a campaign-scoped capability could never be satisfied here and
+	// the operation answered 403 for everybody once scopes were decided rather
+	// than ignored. campaign.create is the same authority without the scope: the
+	// roles that may set a campaign up hold it and the viewer does not.
 	handler := serveCampaigns(t, &stubRecruiting{})
 
 	status, _ := campaignRequest(t, handler, http.MethodGet,

@@ -90,6 +90,28 @@ func (h *appealHandlers) caller(ctx context.Context) (Principal, *failure) {
 	return principal, nil
 }
 
+// callerIn authorizes a request that is about one campaign.
+//
+// The capability the contract declares for these operations is campaign scoped,
+// which means it was denied unconditionally while the only path available named
+// no scope: the whole screening review and appeal surface answered 403. Naming
+// the campaign is what makes those routes work and what makes an assignment
+// mean something.
+func (h *appealHandlers) callerIn(ctx context.Context, campaignID string) (Principal, *failure) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		refusal := h.authentication.rejectedSession(ctx)
+		return Principal{}, &refusal
+	}
+	principal, err := h.authentication.identity.AuthorizeIn(
+		ctx, presented, requiredCapabilityFrom(ctx), campaignID)
+	if err != nil {
+		refusal := h.authentication.failed(ctx, err)
+		return Principal{}, &refusal
+	}
+	return principal, nil
+}
+
 // admit resolves the campaign for the caller through the join.
 func (h *appealHandlers) admit(ctx context.Context, principal Principal, campaignID string) (Campaign, *failure) {
 	campaign, err := h.campaigns.CampaignForRecruiter(ctx, principal.ActiveTenantID, campaignID, principal.UserID)
@@ -102,7 +124,7 @@ func (h *appealHandlers) admit(ctx context.Context, principal Principal, campaig
 
 // RaiseReReview opens the appeal, freezing at this moment.
 func (h *appealHandlers) RaiseReReview(ctx context.Context, request prepeetapi.RaiseReReviewRequestObject) (prepeetapi.RaiseReReviewResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}
@@ -124,7 +146,7 @@ func (h *appealHandlers) RaiseReReview(ctx context.Context, request prepeetapi.R
 
 // AssignReReview seats the reviewer who answers.
 func (h *appealHandlers) AssignReReview(ctx context.Context, request prepeetapi.AssignReReviewRequestObject) (prepeetapi.AssignReReviewResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}
@@ -146,7 +168,7 @@ func (h *appealHandlers) AssignReReview(ctx context.Context, request prepeetapi.
 
 // ResolveReReview answers, once, as the session's user.
 func (h *appealHandlers) ResolveReReview(ctx context.Context, request prepeetapi.ResolveReReviewRequestObject) (prepeetapi.ResolveReReviewResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}
@@ -169,7 +191,7 @@ func (h *appealHandlers) ResolveReReview(ctx context.Context, request prepeetapi
 
 // ListReReviews answers the session's appeals, oldest first.
 func (h *appealHandlers) ListReReviews(ctx context.Context, request prepeetapi.ListReReviewsRequestObject) (prepeetapi.ListReReviewsResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}

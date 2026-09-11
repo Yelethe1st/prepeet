@@ -244,6 +244,25 @@ func TestTheServerEnforcesTheCapabilityTheContractDeclares(t *testing.T) {
 			if len(identity.asked) != 1 || identity.asked[0] != declared {
 				t.Errorf("%s %s declares %q but asked for %v", method, path, declared, identity.asked)
 			}
+			// And a scoped capability must have been decided against a
+			// resource, not just asked for.
+			//
+			// Asking is not deciding. A handler that called the unscoped path
+			// for a campaign-scoped capability would satisfy the check above
+			// and be authorised by tenant membership alone, which is the exact
+			// shape of the escalation this file failed to see the first time.
+			// The scoped path records what it was asked about; the unscoped one
+			// records nothing.
+			if requirement.Scope == authz.ScopeCampaign && len(identity.scopedTo) == 0 {
+				t.Errorf("%s %s declares the campaign-scoped %q and decided it "+
+					"against no campaign, so tenant membership alone authorises it",
+					method, path, declared)
+			}
+			if requirement.Scope == authz.ScopeNone && len(identity.scopedTo) != 0 {
+				t.Errorf("%s %s declares the unscoped %q and went through the "+
+					"scoped path, which will start refusing it the day the "+
+					"capability gains a scope", method, path, declared)
+			}
 			checked++
 		}
 	}

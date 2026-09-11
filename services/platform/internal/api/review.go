@@ -124,9 +124,31 @@ func (h *reviewHandlers) caller(ctx context.Context) (Principal, *failure) {
 	return principal, nil
 }
 
+// callerIn authorizes a request that is about one campaign.
+//
+// The capability the contract declares for these operations is campaign scoped,
+// which means it was denied unconditionally while the only path available named
+// no scope: the whole screening review and appeal surface answered 403. Naming
+// the campaign is what makes those routes work and what makes an assignment
+// mean something.
+func (h *reviewHandlers) callerIn(ctx context.Context, campaignID string) (Principal, *failure) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		refusal := h.authentication.rejectedSession(ctx)
+		return Principal{}, &refusal
+	}
+	principal, err := h.authentication.identity.AuthorizeIn(
+		ctx, presented, requiredCapabilityFrom(ctx), campaignID)
+	if err != nil {
+		refusal := h.authentication.failed(ctx, err)
+		return Principal{}, &refusal
+	}
+	return principal, nil
+}
+
 // GetScreeningReview answers the review for a recruiter on the campaign.
 func (h *reviewHandlers) GetScreeningReview(ctx context.Context, request prepeetapi.GetScreeningReviewRequestObject) (prepeetapi.GetScreeningReviewResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}

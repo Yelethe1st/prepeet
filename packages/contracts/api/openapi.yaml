@@ -1227,7 +1227,7 @@ paths:
     get:
       tags: [recruiting]
       operationId: listPinnableArtifacts
-      x-prepeet-capability: campaign.manage
+      x-prepeet-capability: campaign.create
       summary: What a campaign may pin, per artifact kind it must pin
       description: |
         A campaign freezes five things before it opens: the rubric it is judged

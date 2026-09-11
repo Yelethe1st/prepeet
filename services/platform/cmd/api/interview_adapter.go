@@ -1649,6 +1649,12 @@ func standingsOf(observations []progression.Observation) []interview.CompetencyS
 		}
 	}
 	byCompetency := map[string]*interview.CompetencyStanding{}
+	// When each competency's standing band was read. Kept apart from the
+	// standing's own ObservedAt, which moves on every reading: comparing the
+	// band's date against a field the same loop had already advanced meant
+	// the first band seen always won and a candidate who improved was ranked
+	// on the session they had moved past.
+	bandAt := map[string]time.Time{}
 	for _, observation := range observations {
 		standing, known := byCompetency[observation.CompetencyID]
 		if !known {
@@ -1663,12 +1669,15 @@ func standingsOf(observations []progression.Observation) []interview.CompetencyS
 		if observation.ObservedAt.After(standing.ObservedAt) {
 			standing.ObservedAt = observation.ObservedAt
 		}
-		// The most recent reading that placed a band and was not corrected.
+		// The most recent reading that placed a band and was not corrected. A
+		// thin session after a placed one says nothing about the competency,
+		// so it does not erase what the placed one said.
 		if superseded[observation.ID] || observation.Band == "" {
 			continue
 		}
-		if standing.Band == "" || observation.ObservedAt.After(standing.ObservedAt) {
+		if standing.Band == "" || observation.ObservedAt.After(bandAt[observation.CompetencyID]) {
 			standing.Band = observation.Band
+			bandAt[observation.CompetencyID] = observation.ObservedAt
 		}
 	}
 	standings := make([]interview.CompetencyStanding, 0, len(byCompetency))

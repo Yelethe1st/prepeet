@@ -89,6 +89,21 @@ JOIN recruiting.campaign_recruiter r ON r.campaign_id = c.id
 WHERE r.user_id = $1
 ORDER BY c.created_at DESC;
 
+-- name: CampaignScopesForRecruiter :many
+-- Which campaigns inside one tenant this person was assigned to.
+--
+-- Identifiers only, because this answers an authorization question and not a
+-- listing one: the policy needs to know whether a scope is held, and handing
+-- it whole campaign rows would put the resource inside the decision about the
+-- resource. Filtered by tenant as well as by user even though RLS also does,
+-- because the decision this feeds must not depend on a session variable being
+-- set correctly somewhere else.
+SELECT campaign_id::text AS campaign_id
+FROM recruiting.campaign_recruiter
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid
+  AND user_id = sqlc.arg(user_id)::uuid
+ORDER BY campaign_id;
+
 -- name: RecordAcceptance :exec
 INSERT INTO recruiting.disclosure_acceptance
     (id, tenant_id, campaign_id, candidate_id, disclosure_digest, disclosure_version)

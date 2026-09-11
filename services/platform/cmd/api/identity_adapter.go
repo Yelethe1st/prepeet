@@ -6,6 +6,7 @@ import (
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/identity"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/authz"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/config"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/oidc"
@@ -408,6 +409,32 @@ func oauthSettings(cfg config.Config) map[string]config.OAuthProvider {
 		"google":    cfg.OAuthGoogle,
 		"microsoft": cfg.OAuthMicrosoft,
 	}
+}
+
+// campaignScopes answers the policy's scope question from recruiting's
+// assignments.
+//
+// A scope is a kind and an identifier and nothing else. The resolver decides
+// nothing: it says which campaigns this person was put on, and the policy
+// decides whether the capability they hold applies to the one being asked
+// about. Handing it campaign rows would put the resource inside the decision
+// about the resource.
+type campaignScopes struct {
+	campaigns *recruiting.Store
+}
+
+func (c campaignScopes) ScopesFor(
+	ctx context.Context, userID, tenantID string,
+) ([]authz.Scope, error) {
+	assigned, err := c.campaigns.AssignedCampaigns(ctx, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	scopes := make([]authz.Scope, 0, len(assigned))
+	for _, campaignID := range assigned {
+		scopes = append(scopes, authz.Scope{Kind: authz.ScopeCampaign, Value: campaignID})
+	}
+	return scopes, nil
 }
 
 func oauthProviders(cfg config.Config) map[string]identity.Provider {

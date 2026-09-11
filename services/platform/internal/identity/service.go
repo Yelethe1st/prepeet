@@ -219,6 +219,10 @@ type SessionRow struct {
 type Service struct {
 	repo Repository
 	now  func() time.Time
+	// scopes is nil until WithScopes. A process that decides no scoped
+	// capability wires none, and one that does and forgot refuses every
+	// scoped capability rather than deciding it against the tenant.
+	scopes ScopeSource
 	// flows is nil until WithTokenFlows: the processes that never send email
 	// do not construct a mailer to satisfy a constructor.
 	flows *TokenFlows
@@ -251,6 +255,28 @@ func (s *Service) WithOAuth(repo OAuthRepository, providers map[string]Provider)
 // on the wall clock and so expiry can be exercised without waiting.
 func NewService(repo Repository, now func() time.Time) *Service {
 	return &Service{repo: repo, now: now, region: DefaultRegion}
+}
+
+// ScopeSource answers which scoped resources one actor may reach inside one
+// tenant.
+//
+// A port because the answer lives in another context. Recruiting owns who was
+// assigned to which campaign and identity owns who is acting, and a service
+// that read the other's table directly would be the boundary violation
+// ADR-0005 exists to prevent. The composition root wires the two together.
+type ScopeSource interface {
+	ScopesFor(ctx context.Context, userID, tenantID string) ([]authz.Scope, error)
+}
+
+// WithScopes wires the resolver that scoped capabilities are decided against.
+//
+// Optional at construction and fatal at decision time: a service without one
+// refuses every scoped capability rather than falling back to the tenant.
+// Falling back is precisely the behaviour a scope exists to prevent, so the
+// unwired case must look like a denial and not like an absence.
+func (s *Service) WithScopes(source ScopeSource) *Service {
+	s.scopes = source
+	return s
 }
 
 // DefaultRegion is where a tenant is created unless told otherwise.
@@ -618,6 +644,72 @@ func (s *Service) Authorize(ctx context.Context, sessionToken string, capability
 		return SessionRow{}, &ForbiddenError{Reason: decision.Reason}
 	}
 	return row, nil
+}
+
+// AuthorizeIn decides one capability about one scoped resource.
+//
+// The same single policy path as Authorize, with two additions: the request
+// names the scope being asked about, and the context carries the scopes this
+// actor actually holds. Capabilities that declare no scope are unaffected,
+// which is why a route may use this without first knowing whether the
+// capability it declares happens to be scoped today.
+func (s *Service) AuthorizeIn(
+	ctx context.Context, sessionToken string, capability authz.Capability, scope authz.Scope,
+) (SessionRow, error) {
+	row, err := s.Lookup(ctx, sessionToken)
+	if err != nil {
+		return SessionRow{}, err
+	}
+
+	granted, err := s.grantsFor(ctx, row)
+	if err != nil {
+		return SessionRow{}, err
+	}
+
+	held, err := s.heldScopes(ctx, row, capability)
+	if err != nil {
+		return SessionRow{}, err
+	}
+
+	decision := authz.Context{
+		Subject:         authz.Subject{ID: row.UserID, Type: authz.SubjectUser},
+		ActiveTenant:    row.ActiveTenantID,
+		Capabilities:    granted,
+		Scopes:          held,
+		AuthenticatedAt: row.AuthenticatedAt,
+		IssuedAt:        row.IssuedAt,
+		ExpiresAt:       row.ExpiresAt,
+	}.Can(capability, authz.Request{Tenant: row.ActiveTenantID, Scope: &scope}, s.clock())
+	if !decision.Allowed {
+		return SessionRow{}, &ForbiddenError{Reason: decision.Reason}
+	}
+	return row, nil
+}
+
+// heldScopes resolves what this actor may reach, and only when it can matter.
+//
+// Nothing is resolved for a capability that declares no scope, so an unscoped
+// route costs no extra read. A capability that does declare one and has no
+// resolver behind it returns an empty set, which the policy turns into a
+// refusal naming the scope.
+func (s *Service) heldScopes(
+	ctx context.Context, row SessionRow, capability authz.Capability,
+) ([]authz.Scope, error) {
+	requirement, known := authz.RequirementOf(capability)
+	if !known || requirement.Scope == authz.ScopeNone {
+		return nil, nil
+	}
+	if s.scopes == nil || row.ActiveTenantID == "" {
+		return nil, nil
+	}
+	held, err := s.scopes.ScopesFor(ctx, row.UserID, row.ActiveTenantID)
+	if err != nil {
+		// Never an empty set. A read that failed is not a person with no
+		// assignments, and treating it as one allows nothing today and
+		// everything the day a capability stops being scoped.
+		return nil, fmt.Errorf("identity: resolving scopes: %w", err)
+	}
+	return held, nil
 }
 
 // User is what GET /me reports about a person.

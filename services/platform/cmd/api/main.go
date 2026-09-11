@@ -169,7 +169,12 @@ func main() {
 		// With none configured the endpoints still answer: the list is
 		// empty and the sign-in screen shows email and password alone,
 		// which is what a deployment without OAuth should look like.
-		WithOAuth(identity.NewRepository(pool), oauthProviders(cfg))
+		WithOAuth(identity.NewRepository(pool), oauthProviders(cfg)).
+		// Who may reach which campaign lives in recruiting, and who is acting
+		// lives in identity. This is the one place that may see both, so the
+		// policy gets its scopes without either context reading the other's
+		// tables (ADR-0005).
+		WithScopes(campaignScopes{campaigns: recruiting.NewStore(pool)})
 
 	invitations := newInvitationsAdapter(
 		recruiting.NewStore(pool), notification.NewQueue(pool),
@@ -235,8 +240,8 @@ func main() {
 			catalog.NewService(registrySource{registry: content.NewStore(pool)})),
 		Decisions: newDecisionAdapter(interview.NewStore(pool),
 			evaluation.NewStore(pool), recruiting.NewStore(pool)),
-		Appeals: newAppealAdapter(interview.NewStore(pool), recruiting.NewStore(pool)),
-		Interviews: newInterviewAdapter(cfg, pool, uploads, grants, candidateStore),
+		Appeals:     newAppealAdapter(interview.NewStore(pool), recruiting.NewStore(pool)),
+		Interviews:  newInterviewAdapter(cfg, pool, uploads, grants, candidateStore),
 		Environment: cfg.Environment,
 		AgentToken:  cfg.AgentToken,
 		// SEC-10: the endpoints an attacker gets unlimited attempts at,
@@ -332,7 +337,7 @@ func newInterviewAdapter(
 		// And ordered by what their own sessions have measured, which is the
 		// same store the goals screen reads.
 		history: progression.NewStore(pool),
-		rollout:    rolloutFrom(cfg.Controller),
+		rollout: rolloutFrom(cfg.Controller),
 	}
 }
 

@@ -366,6 +366,47 @@ func (q *Queries) CampaignByID(ctx context.Context, id string) (RecruitingCampai
 	return i, err
 }
 
+const campaignScopesForRecruiter = `-- name: CampaignScopesForRecruiter :many
+SELECT campaign_id::text AS campaign_id
+FROM recruiting.campaign_recruiter
+WHERE tenant_id = $1::uuid
+  AND user_id = $2::uuid
+ORDER BY campaign_id
+`
+
+type CampaignScopesForRecruiterParams struct {
+	TenantID string
+	UserID   string
+}
+
+// Which campaigns inside one tenant this person was assigned to.
+//
+// Identifiers only, because this answers an authorization question and not a
+// listing one: the policy needs to know whether a scope is held, and handing
+// it whole campaign rows would put the resource inside the decision about the
+// resource. Filtered by tenant as well as by user even though RLS also does,
+// because the decision this feeds must not depend on a session variable being
+// set correctly somewhere else.
+func (q *Queries) CampaignScopesForRecruiter(ctx context.Context, arg CampaignScopesForRecruiterParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, campaignScopesForRecruiter, arg.TenantID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var campaign_id string
+		if err := rows.Scan(&campaign_id); err != nil {
+			return nil, err
+		}
+		items = append(items, campaign_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const campaignsForRecruiter = `-- name: CampaignsForRecruiter :many
 SELECT c.id, c.tenant_id, c.name, c.status, c.role_reference, c.jurisdiction,
        c.determination_id, c.opened_at, c.closed_at, c.created_at, c.created_by

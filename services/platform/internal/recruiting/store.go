@@ -160,6 +160,35 @@ func (s *Store) CampaignForRecruiter(ctx context.Context, tenantID, campaignID, 
 	return Campaign{}, ErrNoAccess
 }
 
+// AssignedCampaigns answers which campaigns in one tenant this person was put
+// on.
+//
+// Identifiers only, and the authorization boundary's read rather than a
+// listing: a policy asks whether a scope is held, and handing it campaign rows
+// would put the resource inside the decision about the resource.
+//
+// An empty result is a person with no assignments and is not an error. The
+// caller distinguishes that from a failed read, because those two must never
+// produce the same decision.
+func (s *Store) AssignedCampaigns(ctx context.Context, tenantID, userID string) ([]string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("recruiting: beginning assignment read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scope(ctx, tx, tenantID); err != nil {
+		return nil, err
+	}
+
+	ids, err := db.New(tx).CampaignScopesForRecruiter(ctx, db.CampaignScopesForRecruiterParams{
+		TenantID: tenantID, UserID: userID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("recruiting: reading campaign assignments: %w", err)
+	}
+	return ids, nil
+}
+
 // GrantAccess puts a recruiter on a campaign.
 func (s *Store) GrantAccess(ctx context.Context, tenantID, campaignID, userID, grantedBy string) error {
 	tx, err := s.pool.Begin(ctx)

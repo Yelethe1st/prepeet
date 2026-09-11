@@ -142,6 +142,9 @@ export interface ApiRequest extends Omit<RequestInit, "body"> {
 export async function apiFetch<T = unknown>(
   path: ApiPath,
   request: ApiRequest = {},
+  // replaying marks the one retry a refreshed session is allowed, so a call
+  // that is itself the replay cannot start another rotation.
+  replaying = false,
 ): Promise<T> {
   const { body, headers, ...rest } = request;
 
@@ -185,6 +188,21 @@ export async function apiFetch<T = unknown>(
     });
   }
 
+  // An expired session is refreshed once and the call replayed. The server
+  // issues a session cookie good for half an hour beside a refresh cookie good
+  // for a month, and nothing here used the second: a 401 reached the screen as
+  // an error, so the effective life of a login was the shorter cookie and
+  // somebody halfway through an interview was signed out mid-answer.
+  //
+  // Only on a 401, and never for the refresh route itself. A 403 is an answer
+  // about authority rather than freshness, and rotating would spend a token to
+  // be told the same thing.
+  if (response.status === 401 && !replaying && refreshable(path)) {
+    if (await rotateSession()) {
+      return apiFetch<T>(path, request, true);
+    }
+  }
+
   // No special case for 204. readJson already returns undefined for an empty
   // body, so a branch here changes nothing, and a branch that changes nothing
   // is a line no test can hold to account. Removing it was prompted by exactly
@@ -196,6 +214,65 @@ export async function apiFetch<T = unknown>(
   }
 
   return payload as T;
+}
+
+/** The rotation route itself. */
+const refreshPath = "/auth/refresh";
+
+/**
+ * refreshable reports whether a 401 on this path is worth rotating for.
+ *
+ * Everything under /auth establishes or ends a session rather than acting
+ * under one, so a 401 there is an answer about the credentials just presented.
+ * Refreshing after a wrong password would spend a rotation to be told the same
+ * thing, and the person would see a delay before the message they were owed
+ * immediately.
+ */
+function refreshable(path: string): boolean {
+  return !path.startsWith("/auth/");
+}
+
+/**
+ * inFlight is the rotation every waiting request shares.
+ *
+ * Rotation is strict on the server: one refresh token issues exactly one
+ * successor, and presenting a rotated token again is treated as theft and
+ * revokes the whole family. So several requests failing at once must produce
+ * one refresh between them. Without this the tabs sign each other out, by the
+ * mechanism that exists to keep them signed in.
+ *
+ * Module scope rather than per call, because the requests that fail together
+ * are by definition different calls. It does not reach across tabs, which is a
+ * real limit and is written down rather than implied: two tabs that both go
+ * stale at the same moment can still collide, and closing that needs the
+ * session state itself to be shared between them.
+ */
+let inFlight: Promise<boolean> | null = null;
+
+/**
+ * rotateSession exchanges the refresh cookie for a new session, once.
+ *
+ * Answers whether the caller should replay. A refused rotation is not retried:
+ * the person is signed out, and a browser that kept trying would spin against
+ * the server for as long as the tab was open.
+ */
+async function rotateSession(): Promise<boolean> {
+  if (inFlight) return inFlight;
+
+  inFlight = (async () => {
+    try {
+      await apiFetch(refreshPath, { method: "POST" });
+      return true;
+    } catch {
+      return false;
+    }
+  })().finally(() => {
+    // Cleared however it ended, so the next expiry starts a fresh rotation
+    // rather than reusing the answer to an older one.
+    inFlight = null;
+  });
+
+  return inFlight;
 }
 
 /**

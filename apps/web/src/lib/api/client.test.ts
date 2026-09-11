@@ -284,3 +284,120 @@ describe("trace propagation on the wire", () => {
     );
   });
 });
+
+/**
+ * Refreshing, which the browser never did.
+ *
+ * The server issues a session cookie good for thirty minutes and a refresh
+ * cookie good for thirty days, and rotating one for the other is a route the
+ * contract declares. Nothing called it: a 401 became an error on the screen, so
+ * the effective life of a login was the short cookie and somebody in the middle
+ * of an interview was signed out mid-answer.
+ *
+ * The other half is that rotation is strict. One refresh token issues exactly
+ * one successor, so several requests failing at once must produce one refresh
+ * between them. Without that the tabs revoke each other's family and the
+ * person is signed out by the thing meant to keep them signed in.
+ */
+describe("refreshing a session that has expired", () => {
+  it("rotates once and replays the request", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
+      .mockResolvedValueOnce(jsonResponse(200, {}))
+      .mockResolvedValueOnce(jsonResponse(200, { user_id: "u" }));
+
+    await expect(apiFetch("/me")).resolves.toEqual({ user_id: "u" });
+
+    const calls = fetchMock.mock.calls.map(([url]) => url as string);
+    expect(calls[1]).toContain("/api/v1/auth/refresh");
+    expect(calls[2]).toContain("/api/v1/me");
+  });
+
+  it("refreshes once for several requests that fail together", async () => {
+    let rotated = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if ((url as string).includes("/auth/refresh")) {
+        rotated = true;
+        return jsonResponse(200, {});
+      }
+      return rotated
+        ? jsonResponse(200, { ok: true })
+        : jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+    });
+
+    await Promise.all([
+      apiFetch("/me"),
+      apiFetch("/me/profile"),
+      apiFetch("/me/goals"),
+    ]);
+
+    // One rotation between them. Three would issue three successors from one
+    // token, and the server treats the second as reuse and revokes the family,
+    // so the tabs would sign each other out.
+    const refreshes = fetchMock.mock.calls.filter(([url]) =>
+      (url as string).includes("/auth/refresh"),
+    );
+    expect(refreshes).toHaveLength(1);
+  });
+
+  it("gives up rather than looping when the refresh itself is refused", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+
+    await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError);
+
+    // Two calls and no third: a refresh that fails must not be retried, or a
+    // signed-out browser spins against the server forever.
+    expect(fetchMock.mock.calls).toHaveLength(2);
+  });
+
+  it("does not try to refresh the refresh call itself", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+
+    await expect(apiFetch("/auth/refresh", { method: "POST" })).rejects.toBeInstanceOf(ApiError);
+
+    expect(fetchMock.mock.calls).toHaveLength(1);
+  });
+
+  it("replays once and stops, even when the replay is refused too", async () => {
+    // A rotation that succeeds and a request that is still rejected. Without a
+    // guard the replay starts another rotation, and the browser spins against
+    // the server for as long as the tab is open.
+    fetchMock.mockImplementation(async (url: string) =>
+      (url as string).includes("/auth/refresh")
+        ? jsonResponse(200, {})
+        : jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+    );
+
+    await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError);
+
+    // The call, one rotation, the replay. Nothing after it.
+    expect(fetchMock.mock.calls).toHaveLength(3);
+  });
+
+  it("does not rotate after a wrong password", async () => {
+    // A 401 from a route that establishes a session is an answer about the
+    // credentials just presented. Rotating would spend a token to be told the
+    // same thing, and delay the message the person was owed at once.
+    fetchMock.mockResolvedValue(
+      jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+    );
+
+    await expect(
+      apiFetch("/auth/login", { method: "POST", body: { email: "a@b.c", password: "x" } }),
+    ).rejects.toBeInstanceOf(ApiError);
+
+    expect(fetchMock.mock.calls).toHaveLength(1);
+  });
+
+  it("leaves a forbidden response alone", async () => {
+    // 403 is an answer about authority and not about freshness. Refreshing
+    // would spend a rotation to be told the same thing.
+    fetchMock.mockResolvedValue(jsonResponse(403, { error: { code: "FORBIDDEN" } }));
+
+    await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError);
+
+    expect(fetchMock.mock.calls).toHaveLength(1);
+  });
+});

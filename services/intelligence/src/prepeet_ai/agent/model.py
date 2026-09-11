@@ -120,6 +120,30 @@ PROVIDERS = ("anthropic", "openai", "openai-compatible", "huggingface")
 """What PREPEET_LLM_PROVIDER may name. Three of the four share one adapter."""
 
 
+def output_cap(provider: str, tokens: int) -> dict[str, int]:
+    """The bound on the answer, named in the dialect this provider speaks.
+
+    OpenAI renamed the field. A current OpenAI model refuses `max_tokens`
+    outright with "Unsupported parameter", which arrives as a 400 and
+    classifies as invalid_input, so a correctly configured route could not
+    complete a single call and the failure named the request rather than the
+    parameter. The servers speaking the same API locally - Ollama, vLLM, LM
+    Studio, a Hugging Face router - did not follow the rename and take the old
+    name, and several reject an unknown field rather than ignoring it.
+
+    So the name belongs to the dialect and not to the caller. Keyed on the
+    provider rather than sniffed from the model id, because a local server
+    serving a model called gpt-something is still a local server.
+
+    It lives here rather than beside the gateway adapter that also needs it
+    because the dependency already runs this way: routes.py reads ModelConfig
+    out of this module, so an import back the other way is a cycle.
+    """
+    if provider == "openai":
+        return {"max_completion_tokens": tokens}
+    return {"max_tokens": tokens}
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     """The deployment's language model choice, all from the environment."""
@@ -894,8 +918,14 @@ def _openai_compatible_completer(config: ModelConfig) -> Complete:  # pragma: no
     async def complete(system: str, messages: list[dict[str, str]]) -> Completion:
         response = await client.chat.completions.create(
             model=config.model,
-            max_tokens=MAX_QUESTION_TOKENS,
             messages=[{"role": "system", "content": system}, *messages],  # type: ignore[list-item]
+            # Named in the dialect the provider speaks. OpenAI renamed this
+            # field and a current model refuses the old name outright, so an
+            # interviewer configured against one could not ask a question; the
+            # local servers speaking the same API kept the old name and
+            # several reject an unknown field rather than ignoring it. The
+            # gateway makes the same distinction for the evaluation stages.
+            **output_cap(config.provider, MAX_QUESTION_TOKENS),
         )
         choice = response.choices[0].message.content if response.choices else None
         usage = getattr(response, "usage", None)

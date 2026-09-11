@@ -340,8 +340,9 @@ class TestPlansWithNoRoleCoverage:
 
 
 class TestTheShippedSchemaCurrentPlans:
-    """The five schema 2.0 plans a session now resolves, evaluated as the
-    gate evaluated them before they were approved.
+    """The five schema 2.0 plans a session now resolves.
+
+    Evaluated exactly as the gate evaluated them before they were approved.
 
     The class used to read the proposed tree and was renamed when they
     published: a test named for where a file sits stops testing anything

@@ -97,6 +97,7 @@ class FakeAnthropic:
         """Answer, hang, or raise as scripted."""
         b = self.behaviour
         b.calls += 1
+        self.last_kwargs = dict(kwargs)
         if b.hang:
             await asyncio.sleep(60)
         if b.raise_ is not None:
@@ -131,6 +132,7 @@ class FakeOpenAI:
         """Answer, hang, or raise as scripted."""
         b = self.behaviour
         b.calls += 1
+        self.last_kwargs = dict(kwargs)
         if b.hang:
             await asyncio.sleep(60)
         if b.raise_ is not None:
@@ -563,3 +565,44 @@ class TestStructuredOutputReading:
         assert schema_problems({"type": "number", "minimum": 3}, 2)
         assert schema_problems({"type": "array", "minItems": 1}, [])
         assert schema_problems({"type": ["string", "null"]}, None) == []
+
+
+class TestTheOutputCapIsNamedInTheDialectTheRouteSpeaks:
+    """Which parameter bounds the answer, per provider.
+
+    OpenAI renamed this field: a current model refuses `max_tokens` outright
+    with "Unsupported parameter", so a route sending the old name fails on
+    every call and the failure classifies as invalid_input rather than as the
+    configuration mistake it is. The servers that speak the same API locally -
+    Ollama, vLLM, LM Studio, a Hugging Face router - did not follow the rename
+    and take `max_tokens`.
+
+    So the name belongs to the dialect rather than to the adapter, and sending
+    one name to both was the reason a configured OpenAI route could not
+    complete a single turn.
+    """
+
+    def test_openai_is_sent_the_current_name(self) -> None:
+        """A hosted OpenAI route gets max_completion_tokens and nothing else."""
+        route = RouteConfig(
+            name=DEPLOYMENT_DEFAULT_ROUTE,
+            provider="openai",
+            model="gpt-5.5",
+            api_key=SECRET,
+            capabilities=Capabilities(structured_output="native", model_revision="discoverable"),
+        )
+        client = FakeOpenAI(Behaviour())
+
+        run(OpenAICompatibleAdapter(route, client).generate(request()))
+
+        assert client.last_kwargs.get("max_completion_tokens") == request().max_output_tokens
+        assert "max_tokens" not in client.last_kwargs
+
+    def test_a_local_server_is_sent_the_name_it_accepts(self) -> None:
+        """A local server gets max_tokens, which is the name it still takes."""
+        client = FakeOpenAI(Behaviour())
+
+        run(OpenAICompatibleAdapter(local_route(), client).generate(request()))
+
+        assert client.last_kwargs.get("max_tokens") == request().max_output_tokens
+        assert "max_completion_tokens" not in client.last_kwargs

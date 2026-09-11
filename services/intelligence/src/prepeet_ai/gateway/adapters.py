@@ -21,6 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from prepeet_ai.agent.model import output_cap
 from prepeet_ai.gateway.contract import (
     FailureClass,
     GatewayError,
@@ -227,11 +228,11 @@ class OpenAICompatibleAdapter:
             response = await _bounded(
                 self._client.chat.completions.create(
                     model=self._route.model,
-                    max_tokens=request.max_output_tokens,
                     messages=[
                         {"role": "system", "content": request.system},
                         *({"role": m.role, "content": m.content} for m in request.messages),
                     ],
+                    **output_cap(self._route.provider, request.max_output_tokens),
                 ),
                 request.timeout_seconds,
             )

@@ -506,3 +506,62 @@ func TestEveryDecisionCarriesAReason(t *testing.T) {
 		}
 	}
 }
+
+/*
+Step-up, said rather than implied.
+
+The rule was right and the answer was not distinguishable. A capability needing
+recent proof denied with the same shape as one the subject simply does not
+hold, so the only thing an interface could do was show a generic refusal and
+leave somebody to work out on their own that signing out and back in was the
+recovery. A denial that cannot be acted on is a denial that wastes somebody's
+afternoon.
+*/
+
+func TestAStaleAuthenticationSaysItNeedsStepUpAndNotThatYouLackAuthority(t *testing.T) {
+	t.Parallel()
+
+	ctx := recruiter(authz.PlanPublish)
+	ctx.AuthenticatedAt = now.Add(-time.Hour)
+
+	decision := ctx.Can(authz.PlanPublish, authz.Request{Tenant: tenantA}, now)
+
+	if decision.Allowed {
+		t.Fatal("a capability needing recent proof was allowed an hour later")
+	}
+	if !decision.StepUpRequired {
+		t.Error("the refusal does not say proving who you are would resolve it, " +
+			"so an interface can only show a generic denial")
+	}
+}
+
+func TestNotHoldingACapabilityIsNotAStepUpProblem(t *testing.T) {
+	// The distinction that makes the flag worth having. Offering to
+	// reauthenticate somebody who will be refused either way sends them round a
+	// loop that cannot end.
+	t.Parallel()
+
+	ctx := recruiter(authz.CampaignRead)
+	ctx.AuthenticatedAt = now
+
+	decision := ctx.Can(authz.PlanPublish, authz.Request{Tenant: tenantA}, now)
+
+	if decision.Allowed {
+		t.Fatal("a capability nobody holds was allowed")
+	}
+	if decision.StepUpRequired {
+		t.Error("a subject who does not hold the capability was offered a " +
+			"reauthentication that would refuse them again")
+	}
+}
+
+func TestFreshAuthenticationSatisfiesStepUp(t *testing.T) {
+	t.Parallel()
+
+	ctx := recruiter(authz.PlanPublish)
+	ctx.AuthenticatedAt = now.Add(-time.Minute)
+
+	if decision := ctx.Can(authz.PlanPublish, authz.Request{Tenant: tenantA}, now); !decision.Allowed {
+		t.Errorf("recent proof was refused: %s", decision.Reason)
+	}
+}

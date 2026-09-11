@@ -580,6 +580,36 @@ func (r *PostgresRepository) FindSessionByRefresh(ctx context.Context, tokenHash
 	return SessionRow(row), nil
 }
 
+// PasswordHashFor answers the stored hash for one account.
+//
+// By identifier and never by address, because the only caller already knows
+// whose session it is holding: taking an address would let somebody prove a
+// different person's password and have the answer applied to their own session.
+func (r *PostgresRepository) PasswordHashFor(ctx context.Context, userID string) (string, error) {
+	hash, err := r.q.FindPasswordHashByUser(ctx, userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", fmt.Errorf("identity: reading credential: %w", err)
+	}
+	return hash, nil
+}
+
+// RevokeSession ends one session and leaves its family alone.
+//
+// The one case that needs it: a step-up issues a successor in the same family
+// and must end the row it replaced. Retiring would leave it resolving, which is
+// deliberate elsewhere, and revoking the family would take the successor.
+func (r *PostgresRepository) RevokeSession(ctx context.Context, sessionID, reason string, at time.Time) error {
+	if err := r.q.RevokeSession(ctx, db.RevokeSessionParams{
+		ID: sessionID, Reason: reason, RevokedAt: at,
+	}); err != nil {
+		return fmt.Errorf("identity: revoking session: %w", err)
+	}
+	return nil
+}
+
 // sessionError maps a session read failure onto the domain error.
 func sessionError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -118,6 +118,12 @@ type Identity interface {
 	// revoked, since none of those is a distinction the caller may act on.
 	Lookup(ctx context.Context, sessionToken string) (Principal, error)
 
+	// Reauthenticate proves who the holder of this session is again, and
+	// answers a rotated session with the proof moved forward and the workspace
+	// kept. ErrCredentialsRejected for a wrong password, which leaves the
+	// session held unaffected.
+	Reauthenticate(ctx context.Context, sessionToken, password string) (Session, error)
+
 	// Revoke ends a session and its family. It is idempotent, because logging
 	// out twice is not an error and a browser will do it.
 	Revoke(ctx context.Context, sessionToken, reason string) error
@@ -259,6 +265,12 @@ var (
 
 	// ErrForbidden means the session is fine and the act is not permitted.
 	ErrForbidden = errors.New("api: that is not permitted for this session")
+	// ErrStepUpRequired means the session is fine, the authority is held, and
+	// the proof is stale. Distinct from ErrForbidden because the two have
+	// different next actions: one is a dead end and one is a password prompt,
+	// and answering both the same way left somebody to work out on their own
+	// that signing out and in again was the recovery.
+	ErrStepUpRequired = errors.New("api: that needs proving who you are again")
 )
 
 // FieldError names a request field that failed validation.

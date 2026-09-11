@@ -111,6 +111,11 @@ type fakeIdentity struct {
 	// handed.
 	oauthTransactions []string
 
+	// steppedUp is every reauthentication the edge asked for, as session and
+	// password, and stepUpErr is what it answers.
+	steppedUp []string
+	stepUpErr error
+
 	// allowed, when set, makes Authorize answer the capability it was asked
 	// for rather than ignoring it. Nil means every capability is granted,
 	// which is what every test written before capabilities mattered expects.
@@ -982,6 +987,18 @@ func (f *fakeIdentity) BeginOAuth(_ context.Context, provider, redirectTo string
 	return f.oauthStart, nil
 }
 
+// Reauthenticate records the password it was given, so a test can prove the
+// edge passed the session's own and not something from the body.
+func (f *fakeIdentity) Reauthenticate(
+	_ context.Context, presented, password string,
+) (api.Session, error) {
+	f.steppedUp = append(f.steppedUp, presented+":"+password)
+	if f.stepUpErr != nil {
+		return api.Session{}, f.stepUpErr
+	}
+	return f.session, nil
+}
+
 func (f *fakeIdentity) CompleteOAuth(
 	_ context.Context, provider, state, code, transaction string,
 ) (api.Session, string, error) {
@@ -1318,5 +1335,71 @@ func TestStartingASignInGivesTheBrowserSomethingOnlyItHolds(t *testing.T) {
 	// And it must not also be in the body, where a script could read it.
 	if strings.Contains(response.Body.String(), "the-binding") {
 		t.Error("the binding was returned in the body, so it can travel to another browser")
+	}
+}
+
+/*
+Step-up at the edge.
+
+The policy knew the difference between "you do not hold this" and "your proof is
+stale" and the wire did not, so an interface could only show a generic refusal.
+These hold the two things that makes possible: a code an interface can branch
+on, and a route that resolves it without signing anybody out.
+*/
+
+func TestAStaleProofAnswersWithItsOwnCode(t *testing.T) {
+	identity := workingIdentity()
+	identity.lookupErr = api.ErrStepUpRequired
+	handler := serve(t, identity)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/me/profile", nil)
+	request.AddCookie(&http.Cookie{Name: api.SessionCookieName, Value: "ses_x"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("status %d, want 403: the session is valid and only the proof is stale",
+			response.Code)
+	}
+	if !strings.Contains(response.Body.String(), "STEP_UP_REQUIRED") {
+		t.Fatalf("body = %s, want a code an interface can offer a password prompt for",
+			response.Body)
+	}
+}
+
+func TestReauthenticatingIssuesTheSameCookiesLoginDoes(t *testing.T) {
+	identity := workingIdentity()
+	handler := serve(t, identity)
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/reauthenticate",
+		strings.NewReader(`{"password":"correct horse battery staple"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: api.SessionCookieName, Value: "ses_x"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 2 {
+		t.Fatalf("want the two cookies login sets, got %d", len(cookies))
+	}
+	// The session it was holding, and the password from the body. Never an
+	// address: proving one person's password must not step up another's session.
+	if len(identity.steppedUp) != 1 ||
+		identity.steppedUp[0] != "ses_x:correct horse battery staple" {
+		t.Fatalf("stepped up %v, want the held session and the given password",
+			identity.steppedUp)
+	}
+}
+
+func TestReauthenticatingWithoutASessionIsRefused(t *testing.T) {
+	handler := serve(t, workingIdentity())
+
+	response := post(t, handler, "/api/v1/auth/reauthenticate", `{"password":"x"}`)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401: there is no session to step up", response.Code)
 	}
 }

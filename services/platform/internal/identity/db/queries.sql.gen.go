@@ -408,6 +408,24 @@ func (q *Queries) FindOAuthIdentity(ctx context.Context, arg FindOAuthIdentityPa
 	return i, err
 }
 
+const findPasswordHashByUser = `-- name: FindPasswordHashByUser :one
+SELECT c.password_hash
+FROM identity.credentials c
+WHERE c.user_id = $1::uuid
+`
+
+// The stored hash for one account, by identifier rather than by address.
+//
+// Reauthentication already knows whose session it is holding, so it must not
+// take an address: accepting one would let somebody prove a different person's
+// password and have the answer applied to their own session.
+func (q *Queries) FindPasswordHashByUser(ctx context.Context, userID string) (string, error) {
+	row := q.db.QueryRow(ctx, findPasswordHashByUser, userID)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
 const findRole = `-- name: FindRole :one
 SELECT role FROM tenancy.memberships
 WHERE user_id = $1 AND tenant_id = $2 AND status = 'active'
@@ -1304,6 +1322,31 @@ func (q *Queries) RevokeMembership(ctx context.Context, arg RevokeMembershipPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeSession = `-- name: RevokeSession :exec
+UPDATE identity.sessions
+SET revoked_at = $1::timestamptz,
+    revoked_reason = $2::text
+WHERE id = $3::uuid AND revoked_at IS NULL
+`
+
+type RevokeSessionParams struct {
+	RevokedAt time.Time
+	Reason    string
+	ID        string
+}
+
+// One row, for the one case where the rest of the family must survive it.
+//
+// Stepping up issues a successor inside the same family and then ends its
+// predecessor. Retiring is not enough: a retired row still resolves, which is
+// deliberate so that presenting its refresh token reads as reuse, and it would
+// leave two live sessions from one act. Revoking the family instead would take
+// the successor with it.
+func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) error {
+	_, err := q.db.Exec(ctx, revokeSession, arg.RevokedAt, arg.Reason, arg.ID)
+	return err
 }
 
 const setSessionActiveTenant = `-- name: SetSessionActiveTenant :exec

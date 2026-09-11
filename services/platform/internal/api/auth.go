@@ -83,6 +83,34 @@ func (a *authentication) Login(ctx context.Context, request prepeetapi.LoginRequ
 	return issued, nil
 }
 
+// Reauthenticate proves who the session holder is again.
+//
+// Rate limited by network for the reason the OTP endpoint is: it accepts a
+// password and would otherwise be a place to guess one without ever meeting a
+// limit. Counted before the work, so a refused attempt does not cost the hash.
+func (a *authentication) Reauthenticate(ctx context.Context, request prepeetapi.ReauthenticateRequestObject) (prepeetapi.ReauthenticateResponseObject, error) {
+	if err := a.limits.check(ctx, "reauthenticate", "", networkFromContext(ctx)); err != nil {
+		return a.failed(ctx, err), nil
+	}
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		return a.rejectedSession(ctx), nil
+	}
+	if request.Body == nil {
+		return a.failed(ctx, ErrCredentialsRejected), nil
+	}
+
+	session, err := a.identity.Reauthenticate(ctx, presented, request.Body.Password)
+	if err != nil {
+		return a.failed(ctx, err), nil
+	}
+	issued, err := a.issued(session)
+	if err != nil {
+		return a.failed(ctx, err), nil
+	}
+	return issued, nil
+}
+
 // Refresh rotates the session.
 func (a *authentication) Refresh(ctx context.Context, request prepeetapi.RefreshRequestObject) (prepeetapi.RefreshResponseObject, error) {
 	presented := refreshTokenFromContext(ctx)
@@ -496,6 +524,15 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 		base.status = http.StatusUnauthorized
 		base.code = string(prepeetapi.UNAUTHENTICATED)
 		base.message = "Those details did not sign you in."
+
+	case errors.Is(err, ErrStepUpRequired):
+		// 403 with its own code. Not 401: the session is valid and answering
+		// otherwise would sign somebody out of the thing they were part way
+		// through. The code is what lets an interface offer a password prompt
+		// instead of a dead end.
+		base.status = http.StatusForbidden
+		base.code = "STEP_UP_REQUIRED"
+		base.message = "Confirm your password to continue."
 
 	case errors.Is(err, ErrForbidden):
 		// Not 404. The workspace may well exist, and answering "no such thing"

@@ -99,6 +99,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/reauthenticate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prove who you are again without signing out
+         * @description The recovery for a STEP_UP_REQUIRED refusal. Some capabilities need
+         *     authentication within the last few minutes, and until this existed the
+         *     only route back was to sign out and in again, losing whatever was on
+         *     screen.
+         *
+         *     It takes the session it is stepping up and a password, never an address:
+         *     accepting one would let somebody prove a different person's password and
+         *     have the answer applied to their own session.
+         *
+         *     The session is rotated rather than stamped, because an identifier that
+         *     survives a change in authority is a fixation risk. The workspace is
+         *     carried, because proving who you are is not leaving it. A failed attempt
+         *     changes nothing, so a mistyped password is not a way to sign yourself
+         *     out.
+         */
+        post: operations["reauthenticate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/oauth/providers": {
         parameters: {
             query?: never;
@@ -4537,6 +4570,15 @@ export interface components {
              */
             status: "verification_sent";
         };
+        /**
+         * @description A password, for the session already being held. No address: the server
+         *     knows whose session it is and taking one would let somebody prove a
+         *     different person's password.
+         */
+        ReauthenticateRequest: {
+            /** Format: password */
+            password: string;
+        };
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -4890,6 +4932,48 @@ export interface operations {
             /**
              * @description The credentials did not authenticate. Identical for an unknown
              *     address and a wrong password.
+             */
+            401: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    reauthenticate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthenticateRequest"];
+            };
+        };
+        responses: {
+            /** @description Proved. A new session, in the same workspace. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    /** @description Session and refresh cookies, HTTP-only and SameSite. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            /**
+             * @description The password did not match, or the session is no longer valid. The
+             *     session that was held is unaffected by a wrong password.
              */
             401: {
                 headers: {

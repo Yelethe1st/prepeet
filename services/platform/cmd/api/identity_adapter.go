@@ -97,11 +97,7 @@ func (a identityAdapter) Holds(ctx context.Context, sessionToken, capability str
 func (a identityAdapter) Authorize(ctx context.Context, sessionToken, capability string) (api.Principal, error) {
 	row, err := a.service.Authorize(ctx, sessionToken, authz.Capability(capability))
 	if err != nil {
-		var forbidden *identity.ForbiddenError
-		if errors.As(err, &forbidden) {
-			return api.Principal{}, api.ErrForbidden
-		}
-		return api.Principal{}, a.translate(err)
+		return api.Principal{}, a.refusal(err)
 	}
 	return api.Principal{
 		UserID:          row.UserID,
@@ -122,11 +118,7 @@ func (a identityAdapter) AuthorizeIn(
 	row, err := a.service.AuthorizeIn(ctx, sessionToken, authz.Capability(capability),
 		authz.Scope{Kind: authz.ScopeCampaign, Value: campaignID})
 	if err != nil {
-		var forbidden *identity.ForbiddenError
-		if errors.As(err, &forbidden) {
-			return api.Principal{}, api.ErrForbidden
-		}
-		return api.Principal{}, a.translate(err)
+		return api.Principal{}, a.refusal(err)
 	}
 	return api.Principal{
 		UserID:          row.UserID,
@@ -134,6 +126,17 @@ func (a identityAdapter) AuthorizeIn(
 		AuthenticatedAt: row.AuthenticatedAt,
 		ActiveTenantID:  row.ActiveTenantID,
 	}, nil
+}
+
+// Reauthenticate proves who the session holder is again.
+func (a identityAdapter) Reauthenticate(
+	ctx context.Context, sessionToken, password string,
+) (api.Session, error) {
+	session, err := a.service.Reauthenticate(ctx, sessionToken, password)
+	if err != nil {
+		return api.Session{}, a.translate(err)
+	}
+	return sessionFrom(session), nil
 }
 
 func (a identityAdapter) SelectTenant(ctx context.Context, sessionToken, tenantID string) (api.Principal, error) {
@@ -377,6 +380,23 @@ func (a identityAdapter) CompleteOAuth(
 		return api.Session{}, "", a.translateOAuth(err)
 	}
 	return sessionFrom(session), redirectTo, nil
+}
+
+// refusal maps a decision's failure onto the API's vocabulary.
+//
+// Its own function because the two kinds of denial have different next actions,
+// and a caller that collapsed them would be invisible: both answer 403 and only
+// one of them tells an interface to offer a password. Extracting it is what let
+// a test hold the distinction, which nothing did while it was inline.
+func (a identityAdapter) refusal(err error) error {
+	var forbidden *identity.ForbiddenError
+	if errors.As(err, &forbidden) {
+		if forbidden.StepUp {
+			return api.ErrStepUpRequired
+		}
+		return api.ErrForbidden
+	}
+	return a.translate(err)
 }
 
 // translateOAuth maps identity's refusals onto the API's.

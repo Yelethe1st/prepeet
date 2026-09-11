@@ -17,6 +17,16 @@ FROM identity.users u
 JOIN identity.credentials c ON c.user_id = u.id
 WHERE u.email = $1 AND u.status = 'active';
 
+-- name: FindPasswordHashByUser :one
+-- The stored hash for one account, by identifier rather than by address.
+--
+-- Reauthentication already knows whose session it is holding, so it must not
+-- take an address: accepting one would let somebody prove a different person's
+-- password and have the answer applied to their own session.
+SELECT c.password_hash
+FROM identity.credentials c
+WHERE c.user_id = sqlc.arg(user_id)::uuid;
+
 -- name: FindUserByID :one
 -- The fields GET /me reports, and only those. A SELECT * here would put status
 -- and version into a struct one refactor away from being serialised to a
@@ -157,6 +167,19 @@ RETURNING id::text AS id, user_id::text AS user_id, family_id::text AS family_id
 -- Retired is not revoked. A retired row stays valid to look up precisely so
 -- that presenting its refresh token can be recognised as reuse.
 UPDATE identity.sessions SET retired_at = $2 WHERE id = $1 AND retired_at IS NULL;
+
+-- name: RevokeSession :exec
+-- One row, for the one case where the rest of the family must survive it.
+--
+-- Stepping up issues a successor inside the same family and then ends its
+-- predecessor. Retiring is not enough: a retired row still resolves, which is
+-- deliberate so that presenting its refresh token reads as reuse, and it would
+-- leave two live sessions from one act. Revoking the family instead would take
+-- the successor with it.
+UPDATE identity.sessions
+SET revoked_at = sqlc.arg(revoked_at)::timestamptz,
+    revoked_reason = sqlc.arg(reason)::text
+WHERE id = sqlc.arg(id)::uuid AND revoked_at IS NULL;
 
 -- name: RevokeFamily :exec
 -- Whole family rather than one row, because a reused refresh token means the

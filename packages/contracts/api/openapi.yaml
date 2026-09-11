@@ -208,6 +208,60 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /auth/reauthenticate:
+    post:
+      tags: [authentication]
+      operationId: reauthenticate
+      x-prepeet-capability: authenticated
+      summary: Prove who you are again without signing out
+      description: |
+        The recovery for a STEP_UP_REQUIRED refusal. Some capabilities need
+        authentication within the last few minutes, and until this existed the
+        only route back was to sign out and in again, losing whatever was on
+        screen.
+
+        It takes the session it is stepping up and a password, never an address:
+        accepting one would let somebody prove a different person's password and
+        have the answer applied to their own session.
+
+        The session is rotated rather than stamped, because an identifier that
+        survives a change in authority is a fixation risk. The workspace is
+        carried, because proving who you are is not leaving it. A failed attempt
+        changes nothing, so a mistyped password is not a way to sign yourself
+        out.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReauthenticateRequest"
+      responses:
+        "200":
+          description: Proved. A new session, in the same workspace.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            Set-Cookie:
+              description: Session and refresh cookies, HTTP-only and SameSite.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401":
+          description: |
+            The password did not match, or the session is no longer valid. The
+            session that was held is unaffected by a wrong password.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /auth/oauth/providers:
     get:
       tags: [authentication]
@@ -6959,6 +7013,19 @@ components:
           description: |
             Returned whether or not the address was already registered. The
             response is deliberately uninformative about which.
+
+    ReauthenticateRequest:
+      type: object
+      description: |
+        A password, for the session already being held. No address: the server
+        knows whose session it is and taking one would let somebody prove a
+        different person's password.
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+          maxLength: 1024
 
     LoginRequest:
       type: object

@@ -65,6 +65,12 @@ func (r sessionIssued) VisitRefreshResponse(w http.ResponseWriter) error { retur
 func (r sessionIssued) VisitConsumeMagicLinkResponse(w http.ResponseWriter) error { return r.write(w) }
 func (r sessionIssued) VisitConsumeOTPResponse(w http.ResponseWriter) error       { return r.write(w) }
 
+// And so does proving who you are again. A stepped-up session is a session, and
+// nothing downstream should be able to tell it from any other.
+func (r sessionIssued) VisitReauthenticateResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
 // oauthSessionIssued is the callback's answer: the same session, plus where
 // the sign-in was started from.
 //
@@ -188,6 +194,7 @@ func (f failure) VisitRegisterResponse(w http.ResponseWriter) error          { r
 func (f failure) VisitLoginResponse(w http.ResponseWriter) error             { return f.write(w) }
 func (f failure) VisitLogoutResponse(w http.ResponseWriter) error            { return f.write(w) }
 func (f failure) VisitRefreshResponse(w http.ResponseWriter) error           { return f.write(w) }
+func (f failure) VisitReauthenticateResponse(w http.ResponseWriter) error    { return f.write(w) }
 func (f failure) VisitGetCurrentUserResponse(w http.ResponseWriter) error    { return f.write(w) }
 func (f failure) VisitListMembershipsResponse(w http.ResponseWriter) error   { return f.write(w) }
 func (f failure) VisitSetActiveTenantResponse(w http.ResponseWriter) error   { return f.write(w) }

@@ -85,6 +85,16 @@ type Request struct {
 type Decision struct {
 	Allowed bool
 	Reason  string
+	// StepUpRequired says this refusal would be resolved by proving who you
+	// are again, and nothing else would.
+	//
+	// A separate field rather than something read out of Reason, because the
+	// reason is for the audit record and an interface that parsed it would
+	// break the first time somebody reworded a sentence. It is set only for
+	// the stale-authentication branch: a subject who does not hold the
+	// capability at all must not be offered a reauthentication that will refuse
+	// them again, because that is a loop with no end.
+	StepUpRequired bool
 }
 
 func allow(capability Capability) Decision {
@@ -118,7 +128,10 @@ func (c Context) Can(capability Capability, request Request, at time.Time) Decis
 	}
 
 	if requirement.StepUp && at.Sub(c.AuthenticatedAt) > stepUpWindow {
-		return deny("denied: %s needs authentication within the last %s", capability, stepUpWindow)
+		refusal := deny("denied: %s needs authentication within the last %s",
+			capability, stepUpWindow)
+		refusal.StepUpRequired = true
+		return refusal
 	}
 
 	if requirement.Platform {

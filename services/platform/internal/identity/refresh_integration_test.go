@@ -135,3 +135,80 @@ func TestRotationDoesNotCountAsProvingWhoYouAre(t *testing.T) {
 func uniqueAddress() string {
 	return "refresh-" + strings.ToLower(id.New().String()) + "@example.com"
 }
+
+func TestReauthenticatingKeepsTheWorkspaceAndMovesTheProofForward(t *testing.T) {
+	// The recovery a step-up refusal had none of. Somebody fifteen minutes into
+	// a session is refused a capability that needs recent proof, and the only
+	// route back was to sign out and in again, losing whatever was on screen.
+	ctx := context.Background()
+	service, members, ownerToken, tenantID := workspace(t, 64)
+	owner, err := service.Lookup(ctx, ownerToken)
+	if err != nil {
+		t.Fatalf("owner lookup: %v", err)
+	}
+	email, session := joiner(t, service, 65)
+	if _, err := members.Invite(ctx, tenantID, owner.UserID, email, "recruiter"); err != nil {
+		t.Fatalf("invite: %v", err)
+	}
+	if err := service.SelectTenant(ctx, session.SessionToken, tenantID); err != nil {
+		t.Fatalf("accepting: %v", err)
+	}
+
+	stepped, err := service.Reauthenticate(ctx, session.SessionToken, goodPassword)
+	if err != nil {
+		t.Fatalf("reauthenticate: %v", err)
+	}
+
+	if !stepped.AuthenticatedAt.After(session.AuthenticatedAt) {
+		t.Errorf("the proof did not move forward: %v then %v",
+			session.AuthenticatedAt, stepped.AuthenticatedAt)
+	}
+	if stepped.ActiveTenantID != tenantID {
+		t.Errorf("active tenant = %q, want %q: proving who you are is not "+
+			"leaving the workspace", stepped.ActiveTenantID, tenantID)
+	}
+	if stepped.SessionToken == session.SessionToken {
+		t.Error("the session token survived a change in authority, which is a " +
+			"fixation risk the rest of the system rotates to avoid")
+	}
+	// And the old one is gone, so one act left one live session.
+	if _, err := service.Lookup(ctx, session.SessionToken); err == nil {
+		t.Error("the session that was stepped up is still live beside its successor")
+	}
+}
+
+func TestReauthenticatingWithTheWrongPasswordChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	service := newService(t)
+	session := register(t, service, uniqueAddress())
+
+	if _, err := service.Reauthenticate(ctx, session.SessionToken, "not the password"); err == nil {
+		t.Fatal("a wrong password proved who somebody was")
+	}
+	// The session they had still works: a failed attempt must not sign somebody
+	// out, or a mistyped password becomes a denial of service against yourself.
+	if _, err := service.Lookup(ctx, session.SessionToken); err != nil {
+		t.Errorf("a failed reauthentication took the session with it: %v", err)
+	}
+}
+
+func TestReauthenticatingNeedsTheSessionAndNotAnAddress(t *testing.T) {
+	// The signature is the control. It takes the session it is stepping up, so
+	// nobody can prove one person's password and have the answer applied to
+	// another person's session.
+	ctx := context.Background()
+	service := newService(t)
+	session := register(t, service, uniqueAddress())
+	other := register(t, service, uniqueAddress())
+
+	stepped, err := service.Reauthenticate(ctx, session.SessionToken, goodPassword)
+	if err != nil {
+		t.Fatalf("reauthenticate: %v", err)
+	}
+	if stepped.UserID != session.UserID {
+		t.Fatalf("stepped up %s while holding %s's session", stepped.UserID, session.UserID)
+	}
+	if stepped.UserID == other.UserID {
+		t.Fatal("the wrong account was stepped up")
+	}
+}

@@ -145,10 +145,14 @@ type Repository interface {
 	CreateSession(ctx context.Context, row SessionRow) error
 	FindSessionByToken(ctx context.Context, tokenHash string) (SessionRow, error)
 	FindSessionByRefresh(ctx context.Context, tokenHash string) (SessionRow, error)
+	// PasswordHashFor answers the stored hash for one account, by identifier.
+	PasswordHashFor(ctx context.Context, userID string) (string, error)
 	// ClaimRefresh retires a live refresh token and answers its row in one
 	// statement. ErrNotFound when the token is not live, for any reason.
 	ClaimRefresh(ctx context.Context, tokenHash string, at time.Time) (SessionRow, error)
 	RetireSession(ctx context.Context, sessionID string, at time.Time) error
+	// RevokeSession ends one session and leaves its family alone.
+	RevokeSession(ctx context.Context, sessionID, reason string, at time.Time) error
 	RevokeFamily(ctx context.Context, familyID, reason string, at time.Time) error
 
 	// The elevation half, for IAM-07. Grants and revocations carry their
@@ -491,6 +495,65 @@ func (s *Service) refreshRefusal(ctx context.Context, refreshToken string, now t
 	return ErrSessionInvalid
 }
 
+// Reauthenticate proves who somebody is again, without signing them out.
+//
+// The recovery for a step-up refusal, which had none: a capability needing
+// recent proof denied like any other, and the only route back was to sign out
+// and in again, losing whatever was on the screen.
+//
+// It rotates the session rather than stamping the existing row. A session
+// identifier that survives a change in authority is a fixation risk, and the
+// rest of the system already treats rotation as how a session moves forward.
+// The tenant is carried because reauthenticating is not leaving the workspace,
+// and authenticated_at becomes now because that is the whole point.
+func (s *Service) Reauthenticate(ctx context.Context, sessionToken, plaintext string) (Session, error) {
+	row, err := s.Lookup(ctx, sessionToken)
+	if err != nil {
+		return Session{}, err
+	}
+
+	hash, err := s.repo.PasswordHashFor(ctx, row.UserID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			// No credential at all: an account created by signing in with a
+			// provider. Refused exactly as a wrong password is, so nothing
+			// distinguishes the two from outside.
+			_ = password.DummyVerify(plaintext)
+			return Session{}, ErrCredentialsInvalid
+		}
+		return Session{}, fmt.Errorf("identity: reading credential: %w", err)
+	}
+	if hash == "" {
+		_ = password.DummyVerify(plaintext)
+		return Session{}, ErrCredentialsInvalid
+	}
+
+	result, err := password.Verify(hash, plaintext)
+	if err != nil {
+		return Session{}, fmt.Errorf(
+			"identity: stored credential is unusable for user %s: %w", row.UserID, err)
+	}
+	if !result.Match {
+		return Session{}, ErrCredentialsInvalid
+	}
+	if result.NeedsUpgrade {
+		if upgraded, hashErr := password.Hash(plaintext); hashErr == nil {
+			_ = s.repo.UpdatePasswordHash(ctx, row.UserID, upgraded)
+		}
+	}
+
+	now := s.clock()
+	// The predecessor is revoked rather than retired. Retiring leaves a row
+	// that still resolves, which is deliberate for a rotation so that
+	// presenting its refresh token reads as reuse, and here it would leave two
+	// live sessions from one act. The family survives, because the successor is
+	// in it.
+	if err := s.repo.RevokeSession(ctx, row.ID, "stepped up", now); err != nil {
+		return Session{}, fmt.Errorf("identity: ending the session being stepped up: %w", err)
+	}
+	return s.issue(ctx, row.UserID, row.FamilyID, now, now, row.ActiveTenantID)
+}
+
 // Lookup resolves a session token to the session it authorises.
 func (s *Service) Lookup(ctx context.Context, sessionToken string) (SessionRow, error) {
 	row, err := s.repo.FindSessionByToken(ctx, token.HashOf(sessionToken))
@@ -629,6 +692,11 @@ func (s *Service) grantsFor(ctx context.Context, row SessionRow) ([]authz.Capabi
 // the audit record needs. The reason is not for the client.
 type ForbiddenError struct {
 	Reason string
+	// StepUp says proving who you are again would resolve this refusal, and
+	// nothing else would. Carried out of the decision rather than parsed back
+	// out of Reason, which is the audit record's sentence and not an interface
+	// contract.
+	StepUp bool
 }
 
 func (e *ForbiddenError) Error() string { return "identity: forbidden: " + e.Reason }
@@ -662,7 +730,9 @@ func (s *Service) Authorize(ctx context.Context, sessionToken string, capability
 		ExpiresAt:       row.ExpiresAt,
 	}.Can(capability, authz.Request{Tenant: row.ActiveTenantID}, s.clock())
 	if !decision.Allowed {
-		return SessionRow{}, &ForbiddenError{Reason: decision.Reason}
+		return SessionRow{}, &ForbiddenError{
+			Reason: decision.Reason, StepUp: decision.StepUpRequired,
+		}
 	}
 	return row, nil
 }
@@ -702,7 +772,9 @@ func (s *Service) AuthorizeIn(
 		ExpiresAt:       row.ExpiresAt,
 	}.Can(capability, authz.Request{Tenant: row.ActiveTenantID, Scope: &scope}, s.clock())
 	if !decision.Allowed {
-		return SessionRow{}, &ForbiddenError{Reason: decision.Reason}
+		return SessionRow{}, &ForbiddenError{
+			Reason: decision.Reason, StepUp: decision.StepUpRequired,
+		}
 	}
 	return row, nil
 }

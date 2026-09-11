@@ -78,6 +78,14 @@ type ServerConfig struct {
 	// Appeals serves REV-06's re-review workflow.
 	Appeals     Appeals
 	Environment config.Environment
+	// WebOrigin is the scheme and host this deployment's application is served
+	// from, such as https://app.prepeet.com.
+	//
+	// Unsafe requests naming a different origin are refused. Empty disables the
+	// check, which is a stated gap rather than a default: a deployment that has
+	// not said what it serves cannot decide this, and guessing would refuse its
+	// own traffic.
+	WebOrigin string
 	// AgentToken authenticates the voice agent's internal writes. Empty
 	// disables the internal operations: they answer 401 to everything.
 	AgentToken string
@@ -301,6 +309,13 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 
 	return httpserver.New(httpserver.Config{
 		Health: cfg.Health,
+		// Inside the correlation identifier, so a refused cross-origin write
+		// answers with a request id somebody can quote. It ran outside it
+		// first, and answered with an empty one.
+		//
+		// It sees the health endpoints too, which is harmless: probes are GETs
+		// and the rule only looks at methods that change something.
+		Middleware: []func(http.Handler) http.Handler{refuseCrossOrigin(cfg.WebOrigin)},
 		Routes: func(mux *http.ServeMux) {
 			prepeetapi.HandlerWithOptions(strict, prepeetapi.StdHTTPServerOptions{
 				BaseRouter: mux,
@@ -409,3 +424,46 @@ func (s *server) GetReadiness(ctx context.Context, _ prepeetapi.GetReadinessRequ
 }
 
 var _ prepeetapi.StrictServerInterface = (*server)(nil)
+
+// refuseCrossOrigin turns away state-changing requests from another origin.
+//
+// The second control beside SameSite, which was the only one. SameSite is
+// worth having and it lives entirely in the browser: it depends on that
+// browser implementing it, and Lax deliberately lets a top-level navigation
+// carry the cookie, which is the shape a form posting from another site takes.
+// A campaign decision or a candidate invitation is worth more than one defence
+// somebody else ships.
+//
+// Unsafe methods only. A read changes nothing, so refusing one buys no safety
+// and costs every link somebody follows.
+func refuseCrossOrigin(allowed string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if allowed == "" || !unsafeMethod(r.Method) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			// A missing header is allowed, and the reason is a compatibility
+			// policy rather than an oversight. Every non-browser caller omits
+			// it, and so do some browsers on same-origin requests; refusing
+			// would break those to close a hole that needs a browser to
+			// exploit, and the browser cases that matter do send it.
+			if origin := r.Header.Get("Origin"); origin != "" && origin != allowed {
+				httpserver.WriteError(w, r, http.StatusForbidden,
+					"CROSS_ORIGIN_REFUSED",
+					"That request came from another site and was not carried out.", false)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// unsafeMethod reports whether a method may change something.
+func unsafeMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
+}

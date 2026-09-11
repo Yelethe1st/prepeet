@@ -37,6 +37,14 @@ type Config struct {
 	// handlers here rather than this package knowing they exist, which is what
 	// keeps this package free of product rules.
 	Routes func(mux *http.ServeMux)
+
+	// Middleware wraps the routed handler, outermost first.
+	//
+	// Applied inside the correlation identifier and outside tracing, so a
+	// refusal written here carries a request id somebody can quote and still
+	// appears in the route's own span. A middleware that ran outside both would
+	// answer without one, which is exactly the support call nobody can resolve.
+	Middleware []func(http.Handler) http.Handler
 }
 
 // RequestIDFrom returns the correlation identifier for ctx, or an empty string
@@ -91,8 +99,13 @@ func New(cfg Config) http.Handler {
 
 	// Order matters. The correlation identifier is established first so the span
 	// can carry it, and tracing wraps the routes so a panic anywhere inside them
-	// still ends its span.
-	return withRequestID(withTracing(mux, root))
+	// still ends its span. Configured middleware sits between the two, so it
+	// has an identifier to write and a span to be seen in.
+	var routed http.Handler = withTracing(mux, root)
+	for i := len(cfg.Middleware) - 1; i >= 0; i-- {
+		routed = cfg.Middleware[i](routed)
+	}
+	return withRequestID(routed)
 }
 
 // notFound converts ServeMux's built in 404 and 405 responses into the API

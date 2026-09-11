@@ -12,8 +12,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -243,7 +245,12 @@ func main() {
 		Appeals:     newAppealAdapter(interview.NewStore(pool), recruiting.NewStore(pool)),
 		Interviews:  newInterviewAdapter(cfg, pool, uploads, grants, candidateStore),
 		Environment: cfg.Environment,
-		AgentToken:  cfg.AgentToken,
+		// Where this deployment's application is served from. Unsafe requests
+		// naming another origin are refused, as the second control beside
+		// SameSite. Derived from the same value emailed links are built with,
+		// so there is one answer to "where does this deployment live".
+		WebOrigin:  originOf(cfg.WebBaseURL),
+		AgentToken: cfg.AgentToken,
 		// SEC-10: the endpoints an attacker gets unlimited attempts at,
 		// counted in PostgreSQL so the limit does not multiply by the
 		// task count.
@@ -423,4 +430,19 @@ func planSource(pool *pgxpool.Pool) func(context.Context, interview.Session) (in
 		catalogue: catalog.NewService(registrySource{registry: registry}),
 	}
 	return adapter.boundPlan
+}
+
+// originOf reduces a base URL to the scheme and host a browser sends.
+//
+// An Origin header is scheme, host and port, never a path, so the configured
+// base URL is trimmed to match rather than compared whole. A value that does
+// not parse yields empty, which disables the check: refusing every write
+// because a URL was mistyped would take the deployment down for a
+// misconfiguration that ought to be visible in a log line.
+func originOf(baseURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+	return parsed.Scheme + "://" + parsed.Host
 }

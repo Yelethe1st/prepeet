@@ -253,7 +253,7 @@ func (s *Service) CompleteOAuth(
 	}
 
 	now := s.clock()
-	session, err := s.issue(ctx, userID, id.New().String(), now, now)
+	session, err := s.issue(ctx, userID, id.New().String(), now, now, "")
 	if err != nil {
 		return Session{}, "", err
 	}

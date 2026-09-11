@@ -1,0 +1,137 @@
+//go:build integration
+
+package identity_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Yelethe1st/prepeet/services/platform/internal/identity"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/authz"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
+)
+
+/*
+Rotation, when two requests arrive together.
+
+The rotation was four separate operations: read the row, check it was not
+retired, retire it, insert the successor. Nothing held between the check and
+the write, and the retiring statement discarded how many rows it had changed,
+so two refreshes could both read the token as live, both believe they had
+retired it, and both issue a valid descendant. A family with two live branches
+is a family where reuse detection cannot say which branch is the thief.
+
+The other half is what a rotation carries. A session knows which workspace it
+is acting under, and losing that on refresh signs somebody out of the workspace
+without signing them out.
+*/
+
+func TestOnlyOneOfTwoSimultaneousRefreshesIssuesASuccessor(t *testing.T) {
+	ctx := context.Background()
+	service := newService(t)
+	session := register(t, service, uniqueAddress())
+
+	var wait sync.WaitGroup
+	issued := make(chan identity.Session, 2)
+	refused := make(chan error, 2)
+	wait.Add(2)
+	for range 2 {
+		go func() {
+			defer wait.Done()
+			rotated, err := service.Refresh(ctx, session.RefreshToken)
+			if err != nil {
+				refused <- err
+				return
+			}
+			issued <- rotated
+		}()
+	}
+	wait.Wait()
+	close(issued)
+	close(refused)
+
+	if len(issued) != 1 {
+		t.Fatalf("%d successors were issued from one refresh token, want exactly one: "+
+			"a family with two live branches cannot say which branch is the thief",
+			len(issued))
+	}
+	if len(refused) != 1 {
+		t.Fatalf("%d refusals, want exactly one", len(refused))
+	}
+	for err := range refused {
+		if !errors.Is(err, identity.ErrSessionInvalid) {
+			t.Errorf("the loser was told %v, want the session is invalid", err)
+		}
+	}
+}
+
+func TestRotationKeepsTheWorkspaceTheSessionWasActingUnder(t *testing.T) {
+	// A session carries its active tenant, and every capability decision reads
+	// it. Dropping it on rotation signs somebody out of their workspace
+	// without signing them out, and the first thing they notice is a screen
+	// they had open refusing them.
+	ctx := context.Background()
+	service, members, ownerToken, tenantID := workspace(t, 61)
+	owner, err := service.Lookup(ctx, ownerToken)
+	if err != nil {
+		t.Fatalf("owner lookup: %v", err)
+	}
+
+	email, session := joiner(t, service, 63)
+	if _, err := members.Invite(ctx, tenantID, owner.UserID, email, "recruiter"); err != nil {
+		t.Fatalf("invite: %v", err)
+	}
+	if err := service.SelectTenant(ctx, session.SessionToken, tenantID); err != nil {
+		t.Fatalf("accepting: %v", err)
+	}
+	if _, err := service.Authorize(ctx, session.SessionToken, authz.CampaignRead); err != nil {
+		t.Fatalf("before rotating: %v", err)
+	}
+
+	rotated, err := service.Refresh(ctx, session.RefreshToken)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+
+	after, err := service.Lookup(ctx, rotated.SessionToken)
+	if err != nil {
+		t.Fatalf("lookup after rotating: %v", err)
+	}
+	if after.ActiveTenantID != tenantID {
+		t.Errorf("active tenant after rotating = %q, want %q", after.ActiveTenantID, tenantID)
+	}
+	if _, err := service.Authorize(ctx, rotated.SessionToken, authz.CampaignRead); err != nil {
+		t.Errorf("a rotated session lost the workspace it was acting under: %v", err)
+	}
+}
+
+func TestRotationDoesNotCountAsProvingWhoYouAre(t *testing.T) {
+	// The property the existing code already had, held here because the change
+	// beside it moves the same call. Refreshing is not authenticating, so a
+	// capability that needs recent proof must not be satisfied by rotating.
+	ctx := context.Background()
+	service := newService(t)
+	session := register(t, service, uniqueAddress())
+
+	rotated, err := service.Refresh(ctx, session.RefreshToken)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if !rotated.AuthenticatedAt.Equal(session.AuthenticatedAt) {
+		t.Errorf("authenticated at moved from %v to %v on a rotation",
+			session.AuthenticatedAt, rotated.AuthenticatedAt)
+	}
+}
+
+// uniqueAddress is an address no earlier run has used.
+//
+// The package's usual helper derives from the test's own name, which is stable
+// across runs and therefore collides the second time the same database sees
+// it. A race test that can only be run once is a weak race test, and this one
+// wants -count.
+func uniqueAddress() string {
+	return "refresh-" + strings.ToLower(id.New().String()) + "@example.com"
+}

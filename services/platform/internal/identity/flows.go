@@ -207,7 +207,7 @@ func (s *Service) ConsumeMagicLink(ctx context.Context, plaintext string) (Sessi
 	// two costs the person a second email rather than ever leaving a live
 	// token that already produced a session.
 	now := s.clock()
-	return s.issue(ctx, state.UserID, id.New().String(), now, now)
+	return s.issue(ctx, state.UserID, id.New().String(), now, now, "")
 }
 
 // ProvisionCandidateSession resolves the invitation's candidate and signs them
@@ -236,7 +236,7 @@ func (s *Service) ProvisionCandidateSession(ctx context.Context, rawEmail string
 	}
 
 	now := s.clock()
-	session, err := s.issue(ctx, userID, id.New().String(), now, now)
+	session, err := s.issue(ctx, userID, id.New().String(), now, now, "")
 	if err != nil {
 		return "", Session{}, err
 	}
@@ -306,7 +306,7 @@ func (s *Service) ConfirmOTP(ctx context.Context, rawEmail, code string) (Sessio
 	}
 
 	now := s.clock()
-	return s.issue(ctx, userID, id.New().String(), now, now)
+	return s.issue(ctx, userID, id.New().String(), now, now, "")
 }
 
 // sendToken is the request half every link flow shares.

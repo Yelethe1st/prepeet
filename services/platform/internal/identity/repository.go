@@ -543,6 +543,7 @@ func (r *PostgresRepository) CreateSession(ctx context.Context, row SessionRow) 
 		ExpiresAt:        row.ExpiresAt,
 		RefreshExpiresAt: row.RefreshExpiresAt,
 		AuthenticatedAt:  row.AuthenticatedAt,
+		ActiveTenantID:   row.ActiveTenantID,
 	}); err != nil {
 		return fmt.Errorf("identity: inserting session: %w", err)
 	}
@@ -585,6 +586,25 @@ func sessionError(err error) error {
 		return ErrNotFound
 	}
 	return fmt.Errorf("identity: querying session: %w", err)
+}
+
+// ClaimRefresh retires a live refresh token and answers the row, atomically.
+//
+// One statement, because the check and the write cannot be separated and still
+// mean anything: the guard lives in the UPDATE's own WHERE clause, so exactly
+// one of two simultaneous refreshes changes a row and the other changes none.
+//
+// ErrNotFound means this token is not live, and deliberately does not say why.
+// The caller reads the row to distinguish a rotated-away token, which is reuse,
+// from one that never existed, which is not.
+func (r *PostgresRepository) ClaimRefresh(ctx context.Context, tokenHash string, at time.Time) (SessionRow, error) {
+	row, err := r.q.ClaimRefresh(ctx, db.ClaimRefreshParams{
+		RefreshTokenHash: tokenHash, RetiredAt: at,
+	})
+	if err != nil {
+		return SessionRow{}, sessionError(err)
+	}
+	return SessionRow(row), nil
 }
 
 // RetireSession marks a session superseded by a rotation.

@@ -62,10 +62,14 @@ type Session struct {
 	AuthenticatedAt time.Time
 	// ActiveTenantID is the one tenant this session acts under, or empty.
 	//
-	// Always empty on a new session, including for somebody who has just
-	// registered a workspace. Signing in and choosing a workspace are separate
-	// acts, and a session that selected one on the user's behalf would mean the
-	// first request after login was scoped by something nobody chose.
+	// Empty on a new session, including for somebody who has just registered a
+	// workspace. Signing in and choosing a workspace are separate acts, and a
+	// session that selected one on the user's behalf would mean the first
+	// request after login was scoped by something nobody chose.
+	//
+	// A rotation is not a new session and carries it forward. Dropping it
+	// there signed somebody out of their workspace without signing them out,
+	// and the first thing they noticed was an open screen refusing them.
 	ActiveTenantID string
 }
 
@@ -141,6 +145,9 @@ type Repository interface {
 	CreateSession(ctx context.Context, row SessionRow) error
 	FindSessionByToken(ctx context.Context, tokenHash string) (SessionRow, error)
 	FindSessionByRefresh(ctx context.Context, tokenHash string) (SessionRow, error)
+	// ClaimRefresh retires a live refresh token and answers its row in one
+	// statement. ErrNotFound when the token is not live, for any reason.
+	ClaimRefresh(ctx context.Context, tokenHash string, at time.Time) (SessionRow, error)
 	RetireSession(ctx context.Context, sessionID string, at time.Time) error
 	RevokeFamily(ctx context.Context, familyID, reason string, at time.Time) error
 
@@ -428,7 +435,7 @@ func (s *Service) Authenticate(ctx context.Context, rawEmail, plaintext string) 
 	}
 
 	now := s.clock()
-	return s.issue(ctx, userID, id.New().String(), now, now)
+	return s.issue(ctx, userID, id.New().String(), now, now, "")
 }
 
 // Refresh rotates a session, and treats a reused token as theft.
@@ -440,34 +447,48 @@ func (s *Service) Authenticate(ctx context.Context, rawEmail, plaintext string) 
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (Session, error) {
 	now := s.clock()
 
+	// Claim it, rather than read it and then retire it. The guard is inside
+	// the UPDATE, so exactly one of two simultaneous refreshes changes a row.
+	// The loser changes none and falls through to the diagnosis below, where
+	// it finds the token retired and is treated as reuse, because a client
+	// presenting a rotated token twice and a thief presenting it twice are
+	// indistinguishable from here.
+	row, err := s.repo.ClaimRefresh(ctx, token.HashOf(refreshToken), now)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Session{}, fmt.Errorf("identity: claiming refresh token: %w", err)
+	}
+	if err != nil {
+		return Session{}, s.refreshRefusal(ctx, refreshToken, now)
+	}
+
+	// The rotation carries the original authentication time forward, because
+	// refreshing is not proving who you are and must not satisfy a step-up
+	// check. It carries the active tenant forward for the opposite reason:
+	// every capability decision reads it, and dropping it signs somebody out
+	// of their workspace without signing them out.
+	return s.issue(ctx, row.UserID, row.FamilyID, now, row.AuthenticatedAt, row.ActiveTenantID)
+}
+
+// refreshRefusal says why a claim found nothing live, and acts on it.
+//
+// Only one of the reasons is theft. A token that was rotated away and is being
+// presented again is either a stolen copy or a client that kept the old one,
+// and we cannot tell, so the whole family goes: being logged out is cheap and
+// an attacker keeping a foothold is not. A token that never existed, or was
+// revoked, or has expired, is simply invalid and takes nothing with it.
+func (s *Service) refreshRefusal(ctx context.Context, refreshToken string, now time.Time) error {
 	row, err := s.repo.FindSessionByRefresh(ctx, token.HashOf(refreshToken))
 	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return Session{}, ErrSessionInvalid
-		}
-		return Session{}, fmt.Errorf("identity: looking up refresh token: %w", err)
+		// Including ErrNotFound: a token nobody ever issued is invalid and
+		// says nothing about any family.
+		return ErrSessionInvalid
 	}
-
 	if row.RetiredAt != nil {
-		// Reuse. Everything descended from this login goes, including the
-		// session the legitimate client is currently holding, which is the
-		// point: we do not know which of the two is the attacker.
 		if err := s.repo.RevokeFamily(ctx, row.FamilyID, "refresh token reused", now); err != nil {
-			return Session{}, fmt.Errorf("identity: revoking family after reuse: %w", err)
+			return fmt.Errorf("identity: revoking family after reuse: %w", err)
 		}
-		return Session{}, ErrSessionInvalid
 	}
-	if row.RevokedAt != nil || !now.Before(row.RefreshExpiresAt) {
-		return Session{}, ErrSessionInvalid
-	}
-
-	if err := s.repo.RetireSession(ctx, row.ID, now); err != nil {
-		return Session{}, fmt.Errorf("identity: retiring session: %w", err)
-	}
-
-	// The rotation carries the original authentication time forward. Refreshing
-	// is not proving who you are, so it must not satisfy a step-up check.
-	return s.issue(ctx, row.UserID, row.FamilyID, now, row.AuthenticatedAt)
+	return ErrSessionInvalid
 }
 
 // Lookup resolves a session token to the session it authorises.
@@ -756,7 +777,10 @@ func (s *Service) Describe(ctx context.Context, userID string) (User, error) {
 	return user, nil
 }
 
-func (s *Service) issue(ctx context.Context, userID, familyID string, now, authenticatedAt time.Time) (Session, error) {
+func (s *Service) issue(
+	ctx context.Context, userID, familyID string, now, authenticatedAt time.Time,
+	activeTenantID string,
+) (Session, error) {
 	sessionToken, err := token.New(token.PurposeSession)
 	if err != nil {
 		return Session{}, fmt.Errorf("identity: issuing session token: %w", err)
@@ -776,6 +800,7 @@ func (s *Service) issue(ctx context.Context, userID, familyID string, now, authe
 		ExpiresAt:        now.Add(sessionLifetime),
 		RefreshExpiresAt: now.Add(refreshLifetime),
 		AuthenticatedAt:  authenticatedAt,
+		ActiveTenantID:   activeTenantID,
 	}
 	if err := s.repo.CreateSession(ctx, row); err != nil {
 		return Session{}, fmt.Errorf("identity: recording session: %w", err)
@@ -790,5 +815,6 @@ func (s *Service) issue(ctx context.Context, userID, familyID string, now, authe
 		ExpiresAt:       row.ExpiresAt,
 		RefreshExpires:  row.RefreshExpiresAt,
 		AuthenticatedAt: row.AuthenticatedAt,
+		ActiveTenantID:  row.ActiveTenantID,
 	}, nil
 }

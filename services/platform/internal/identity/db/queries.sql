@@ -100,10 +100,17 @@ VALUES ($1, $2, $3, 'active', 'owner');
 UPDATE identity.credentials SET password_hash = $2, updated_at = now() WHERE user_id = $1;
 
 -- name: InsertSession :exec
+-- The active tenant is written here rather than only by SelectTenant, because
+-- a rotation issues a row that must keep the workspace its predecessor was
+-- acting under. Empty means no workspace, which is what a fresh sign-in has.
 INSERT INTO identity.sessions
     (id, user_id, family_id, session_token_hash, refresh_token_hash,
-     issued_at, expires_at, refresh_expires_at, authenticated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+     issued_at, expires_at, refresh_expires_at, authenticated_at, active_tenant_id)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(family_id)::uuid,
+        sqlc.arg(session_token_hash)::text, sqlc.arg(refresh_token_hash)::text,
+        sqlc.arg(issued_at)::timestamptz, sqlc.arg(expires_at)::timestamptz,
+        sqlc.arg(refresh_expires_at)::timestamptz, sqlc.arg(authenticated_at)::timestamptz,
+        nullif(sqlc.arg(active_tenant_id)::text, '')::uuid);
 
 -- name: FindSessionByToken :one
 SELECT id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
@@ -122,6 +129,29 @@ SELECT id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
        retired_at, revoked_at, coalesce(active_tenant_id::text, '')::text AS active_tenant_id
 FROM identity.sessions
 WHERE refresh_token_hash = $1;
+
+-- name: ClaimRefresh :one
+-- Retire a live refresh token and answer the row, in one statement.
+--
+-- The guard is in the UPDATE rather than in a read before it, which is the
+-- whole point: two refreshes arriving together both used to read the row as
+-- live, both believe they had retired it, and both issue a descendant. A
+-- family with two live branches cannot say which branch is the thief.
+--
+-- Zero rows means this token is not live: no such token, already rotated away,
+-- revoked, or past its expiry. The caller reads the row separately to say
+-- which, because only one of those is reuse.
+UPDATE identity.sessions
+SET retired_at = sqlc.arg(retired_at)::timestamptz
+WHERE refresh_token_hash = sqlc.arg(refresh_token_hash)::text
+  AND retired_at IS NULL
+  AND revoked_at IS NULL
+  AND refresh_expires_at > sqlc.arg(retired_at)::timestamptz
+RETURNING id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
+          session_token_hash, refresh_token_hash,
+          issued_at, expires_at, refresh_expires_at, authenticated_at,
+          retired_at, revoked_at,
+          coalesce(active_tenant_id::text, '')::text AS active_tenant_id;
 
 -- name: RetireSession :exec
 -- Retired is not revoked. A retired row stays valid to look up precisely so

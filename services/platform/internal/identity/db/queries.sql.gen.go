@@ -88,6 +88,70 @@ func (q *Queries) ChangeMembershipRole(ctx context.Context, arg ChangeMembership
 	return result.RowsAffected(), nil
 }
 
+const claimRefresh = `-- name: ClaimRefresh :one
+UPDATE identity.sessions
+SET retired_at = $1::timestamptz
+WHERE refresh_token_hash = $2::text
+  AND retired_at IS NULL
+  AND revoked_at IS NULL
+  AND refresh_expires_at > $1::timestamptz
+RETURNING id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
+          session_token_hash, refresh_token_hash,
+          issued_at, expires_at, refresh_expires_at, authenticated_at,
+          retired_at, revoked_at,
+          coalesce(active_tenant_id::text, '')::text AS active_tenant_id
+`
+
+type ClaimRefreshParams struct {
+	RetiredAt        time.Time
+	RefreshTokenHash string
+}
+
+type ClaimRefreshRow struct {
+	ID               string
+	UserID           string
+	FamilyID         string
+	SessionTokenHash string
+	RefreshTokenHash string
+	IssuedAt         time.Time
+	ExpiresAt        time.Time
+	RefreshExpiresAt time.Time
+	AuthenticatedAt  time.Time
+	RetiredAt        *time.Time
+	RevokedAt        *time.Time
+	ActiveTenantID   string
+}
+
+// Retire a live refresh token and answer the row, in one statement.
+//
+// The guard is in the UPDATE rather than in a read before it, which is the
+// whole point: two refreshes arriving together both used to read the row as
+// live, both believe they had retired it, and both issue a descendant. A
+// family with two live branches cannot say which branch is the thief.
+//
+// Zero rows means this token is not live: no such token, already rotated away,
+// revoked, or past its expiry. The caller reads the row separately to say
+// which, because only one of those is reuse.
+func (q *Queries) ClaimRefresh(ctx context.Context, arg ClaimRefreshParams) (ClaimRefreshRow, error) {
+	row := q.db.QueryRow(ctx, claimRefresh, arg.RetiredAt, arg.RefreshTokenHash)
+	var i ClaimRefreshRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.FamilyID,
+		&i.SessionTokenHash,
+		&i.RefreshTokenHash,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.RefreshExpiresAt,
+		&i.AuthenticatedAt,
+		&i.RetiredAt,
+		&i.RevokedAt,
+		&i.ActiveTenantID,
+	)
+	return i, err
+}
+
 const consumeOAuthState = `-- name: ConsumeOAuthState :one
 UPDATE identity.oauth_states
 SET used_at = now()
@@ -760,8 +824,12 @@ func (q *Queries) InsertSensitiveReadEvent(ctx context.Context, arg InsertSensit
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO identity.sessions
     (id, user_id, family_id, session_token_hash, refresh_token_hash,
-     issued_at, expires_at, refresh_expires_at, authenticated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     issued_at, expires_at, refresh_expires_at, authenticated_at, active_tenant_id)
+VALUES ($1::uuid, $2::uuid, $3::uuid,
+        $4::text, $5::text,
+        $6::timestamptz, $7::timestamptz,
+        $8::timestamptz, $9::timestamptz,
+        nullif($10::text, '')::uuid)
 `
 
 type InsertSessionParams struct {
@@ -774,8 +842,12 @@ type InsertSessionParams struct {
 	ExpiresAt        time.Time
 	RefreshExpiresAt time.Time
 	AuthenticatedAt  time.Time
+	ActiveTenantID   string
 }
 
+// The active tenant is written here rather than only by SelectTenant, because
+// a rotation issues a row that must keep the workspace its predecessor was
+// acting under. Empty means no workspace, which is what a fresh sign-in has.
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
 	_, err := q.db.Exec(ctx, insertSession,
 		arg.ID,
@@ -787,6 +859,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.ExpiresAt,
 		arg.RefreshExpiresAt,
 		arg.AuthenticatedAt,
+		arg.ActiveTenantID,
 	)
 	return err
 }

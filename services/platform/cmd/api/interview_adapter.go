@@ -16,6 +16,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/objectstore"
@@ -45,6 +46,10 @@ type interviewAdapter struct {
 	// where grounding is not wired, and a nil reader leaves a session
 	// ungrounded rather than failing it.
 	candidates *candidate.Documents
+	// history is the candidate's own prior observations, which decide which
+	// competency a practice session reaches first (PRC-06). Read rather than
+	// held, so a session composed today sees what yesterday's measured.
+	history *progression.Store
 	// rollout is how far the controller is switched on for this deployment.
 	//
 	// The zero value decides off for every session, which is the only safe
@@ -1538,6 +1543,7 @@ func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Sessi
 	var plan interview.Plan
 	var found bool
 	var catalogueDigest string
+	var rubricDigest string
 	for _, pin := range pinned.PinnedInputs {
 		switch pin.ArtifactType {
 		case "plan":
@@ -1551,6 +1557,8 @@ func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Sessi
 			found = true
 		case "catalogue":
 			catalogueDigest = pin.Digest
+		case "rubric":
+			rubricDigest = pin.Digest
 		}
 	}
 	if !found {
@@ -1564,7 +1572,110 @@ func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Sessi
 	if err != nil {
 		return interview.Plan{}, err
 	}
-	return plan.BindRole(competencies)
+	// The candidate's own history decides which of them this session reaches
+	// first (PRC-06). Order only: BindRole takes the slice in the order it is
+	// given and every competency is still bound, so a wrong reading costs a
+	// sequence rather than a topic.
+	targeting := a.targetingFor(ctx, session, competencies, rubricDigest)
+	return plan.BindRole(targeting.Order)
+}
+
+// targetingFor orders a practice session's competencies by what the
+// candidate's own sessions have measured.
+//
+// Never fatal. A history that cannot be read leaves the plan's own order,
+// exactly as an unreadable document leaves a session ungrounded: the interview
+// the plan describes is always a correct interview, and refusing to compose
+// one because a read model was slow would cost somebody their practice.
+func (a interviewAdapter) targetingFor(
+	ctx context.Context, session interview.Session, competencies []string, rubricDigest string,
+) interview.Targeting {
+	untargeted := interview.Targeting{Version: interview.TargetingVersion, Order: competencies}
+	if a.history == nil {
+		return untargeted
+	}
+	bands := a.pinnedBands(ctx, session, rubricDigest)
+	if len(bands) == 0 {
+		return untargeted
+	}
+	observations, err := a.history.History(ctx, progression.Owner{
+		Mode: session.Mode, CandidateID: session.CandidateID, TenantID: session.TenantID,
+	})
+	if err != nil {
+		return untargeted
+	}
+	return interview.TargetOrder(session.Mode, competencies, bands, standingsOf(observations))
+}
+
+// pinnedBands reads the band scale out of the rubric this session pinned.
+//
+// The session's own rubric rather than today's, for the reason every other
+// stage resolves by digest: a scale that moved after composition describes a
+// different measurement, and ranking this session's readings against it would
+// compare two things that were never comparable.
+func (a interviewAdapter) pinnedBands(
+	ctx context.Context, session interview.Session, digest string,
+) []string {
+	if digest == "" {
+		return nil
+	}
+	artifact, err := a.registry.GetByDigest(ctx, digest, session.TenantID)
+	if err != nil {
+		return nil
+	}
+	rubric, err := evaluation.ParseRubric(artifact.Body)
+	if err != nil {
+		return nil
+	}
+	bands := make([]string, 0, len(rubric.Bands))
+	for _, band := range rubric.Bands {
+		bands = append(bands, band.ID)
+	}
+	return bands
+}
+
+// standingsOf folds a candidate's observation history into one standing per
+// competency.
+//
+// Append-only history, so the rows are the record and this is a read over
+// them. A superseded row still counts as a reading that happened; what it does
+// not do is supply the band, because a correction exists precisely because the
+// earlier reading was wrong about that.
+func standingsOf(observations []progression.Observation) []interview.CompetencyStanding {
+	superseded := make(map[string]bool, len(observations))
+	for _, observation := range observations {
+		if observation.Supersedes != "" {
+			superseded[observation.Supersedes] = true
+		}
+	}
+	byCompetency := map[string]*interview.CompetencyStanding{}
+	for _, observation := range observations {
+		standing, known := byCompetency[observation.CompetencyID]
+		if !known {
+			standing = &interview.CompetencyStanding{CompetencyID: observation.CompetencyID}
+			byCompetency[observation.CompetencyID] = standing
+		}
+		if observation.Status == "assessed" && observation.Band != "" {
+			standing.Assessed++
+		} else {
+			standing.Unassessed++
+		}
+		if observation.ObservedAt.After(standing.ObservedAt) {
+			standing.ObservedAt = observation.ObservedAt
+		}
+		// The most recent reading that placed a band and was not corrected.
+		if superseded[observation.ID] || observation.Band == "" {
+			continue
+		}
+		if standing.Band == "" || observation.ObservedAt.After(standing.ObservedAt) {
+			standing.Band = observation.Band
+		}
+	}
+	standings := make([]interview.CompetencyStanding, 0, len(byCompetency))
+	for _, standing := range byCompetency {
+		standings = append(standings, *standing)
+	}
+	return standings
 }
 
 // CampaignEquivalence answers whether a campaign gave its candidates the same

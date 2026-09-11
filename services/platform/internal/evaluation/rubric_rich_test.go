@@ -283,8 +283,8 @@ func TestExplanationsAreHeldToTheProhibitedVocabulary(t *testing.T) {
 	}
 }
 
-func TestTheProposedRichRubricParsesAndCoversEveryCatalogueCompetency(t *testing.T) {
-	raw, err := os.ReadFile("../../../intelligence/artifacts-proposed/rubric/practice-default@2.0.0.json")
+func TestThePublishedRichRubricParsesAndCoversEveryCatalogueCompetency(t *testing.T) {
+	raw, err := os.ReadFile("../../../intelligence/artifacts/rubric/practice-default@2.0.0.json")
 	if err != nil {
 		t.Fatalf("reading: %v", err)
 	}

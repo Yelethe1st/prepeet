@@ -87,8 +87,8 @@ func TestAnIncoherentRoutedPolicyIsRefusedAtParse(t *testing.T) {
 	}
 }
 
-func TestTheProposedRoutedPolicyParses(t *testing.T) {
-	body, err := os.ReadFile("../../../intelligence/artifacts-proposed/policy/practice-default@2.0.0.json")
+func TestThePublishedRoutedPolicyParses(t *testing.T) {
+	body, err := os.ReadFile("../../../intelligence/artifacts/policy/practice-default@2.0.0.json")
 	if err != nil {
 		t.Fatalf("reading the artifact: %v", err)
 	}

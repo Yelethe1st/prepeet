@@ -451,11 +451,9 @@ func TestAPlanThatIsNotAnObjectIsRefusedRatherThanRead(t *testing.T) {
 }
 
 func TestEveryMigratedPlanArtifactPublishes(t *testing.T) {
-	// The plans under services/intelligence/artifacts-proposed are ICT-05's
-	// migration of the five shipped shapes, waiting on the publication
-	// approval QUA-04's gate requires of a material change. A plan its own
-	// validator rejects would break the deployment that approves it rather
-	// than a test, so the suite reads the real files.
+	// ICT-05's migration of the five shipped shapes. A plan its own validator
+	// rejects would break a deployment rather than a test, so the suite reads
+	// the real files, from whichever tree they currently sit in.
 	for _, path := range shippedPlans(t) {
 		t.Run(path, func(t *testing.T) {
 			var envelope struct {
@@ -520,17 +518,46 @@ const (
 // shippedPlans lists the migrated plan artifact files.
 func shippedPlans(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(proposedDir, "plan"))
-	if err != nil {
-		t.Fatalf("reading the migrated plans: %v", err)
-	}
-	paths := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".json") {
-			paths = append(paths, filepath.Join(proposedDir, "plan", entry.Name()))
+	// Both trees, because a plan crosses from one to the other when it is
+	// approved and this suite is asking the same question either side: does
+	// the file its own validator will meet actually parse. Reading only the
+	// proposed tree made every one of these tests pass vacuously the moment
+	// the migration landed, which is exactly when they stop being free.
+	paths := make([]string, 0, 8)
+	for _, root := range []string{artifactsDir, proposedDir} {
+		entries, err := os.ReadDir(filepath.Join(root, "plan"))
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			path := filepath.Join(root, "plan", entry.Name())
+			if schemaVersionOf(t, path) != PlanSchemaVersionUnderTest {
+				// A superseded plan stays in the tree so a rollback plan
+				// resolves; it is not what this suite is about.
+				continue
+			}
+			paths = append(paths, path)
 		}
 	}
 	return paths
+}
+
+// PlanSchemaVersionUnderTest is the schema these tests speak for.
+const PlanSchemaVersionUnderTest = "2.0"
+
+// schemaVersionOf reads an artifact envelope's declared schema version.
+func schemaVersionOf(t *testing.T, path string) string {
+	t.Helper()
+	var envelope struct {
+		SchemaVersion string `json:"schema_version"`
+	}
+	if err := json.Unmarshal(readFile(t, path), &envelope); err != nil {
+		t.Fatalf("%s: the envelope does not decode: %v", path, err)
+	}
+	return envelope.SchemaVersion
 }
 
 // shippedShapes lists the shape ids the published catalogue offers.

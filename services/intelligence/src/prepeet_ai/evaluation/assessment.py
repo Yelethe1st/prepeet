@@ -386,10 +386,17 @@ async def assess_with_model(
         usage_missing = usage_missing or not response.usage_reported
         return response
 
-    def floor(failure_class: str) -> AssessmentOutcome:
+    def floor(failure_class: str, detail: str = "") -> AssessmentOutcome:
+        # The class alone was not enough to diagnose a real outage: every
+        # unexpected exception classifies as provider_unavailable, so the log
+        # said the provider was down when the request was malformed. The
+        # adapter has already stripped the key from this message.
         logger.info(
-            "the assessment fell back to the deterministic floor",
-            extra={"route": route.primary, "failure_class": failure_class},
+            "the assessment fell back to the deterministic floor: %s on route %s%s",
+            failure_class,
+            route.primary,
+            f" ({detail})" if detail else "",
+            extra={"route": route.primary, "failure_class": failure_class, "detail": detail},
         )
         return AssessmentOutcome(
             assessment=None,
@@ -433,11 +440,11 @@ async def assess_with_model(
                     )
                 )
             except GatewayError as again:
-                return floor(again.failure_class.value)
+                return floor(again.failure_class.value, str(again))
             if schema_problems(schema, response.structured_output):
                 return floor(FailureClass.INVALID_STRUCTURED_OUTPUT.value)
         else:
-            return floor(failure.failure_class.value)
+            return floor(failure.failure_class.value, str(failure))
 
     document = response.structured_output
     problems = _obvious_problems(document, rubric, competencies, evidence)

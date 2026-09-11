@@ -329,6 +329,9 @@ func newInterviewAdapter(
 		// The same reader the profile uses, so a fact they corrected is
 		// the fact the interviewer asks about.
 		candidates: candidate.NewDocuments(candidateStore, uploads, outbox.New(pool)),
+		// And ordered by what their own sessions have measured, which is the
+		// same store the goals screen reads.
+		history: progression.NewStore(pool),
 		rollout:    rolloutFrom(cfg.Controller),
 	}
 }

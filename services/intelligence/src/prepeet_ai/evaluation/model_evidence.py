@@ -392,10 +392,18 @@ async def extract_with_model(
             )
         )
 
-    def floor(failure_class: str, warnings: tuple[str, ...] = ()) -> ExtractionOutcome:
+    def floor(
+        failure_class: str, warnings: tuple[str, ...] = (), detail: str = ""
+    ) -> ExtractionOutcome:
+        # Same reason as the assessment stage: an unexpected exception lands in
+        # provider_unavailable, and a log that names only the bucket sends
+        # somebody looking at the provider's status page.
         logger.info(
-            "evidence extraction fell back to the floor",
-            extra={"route": route.primary, "failure_class": failure_class},
+            "evidence extraction fell back to the floor: %s on route %s%s",
+            failure_class,
+            route.primary,
+            f" ({detail})" if detail else "",
+            extra={"route": route.primary, "failure_class": failure_class, "detail": detail},
         )
         return ExtractionOutcome(
             spans=extract_evidence(turns, competencies),

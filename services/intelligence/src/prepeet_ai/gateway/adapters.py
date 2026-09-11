@@ -112,9 +112,13 @@ def classify(error: BaseException, secrets: tuple[str, ...] = ()) -> GatewayErro
             FailureClass.LOCAL_CAPACITY, f"the local route has no capacity: {message}"
         )
     if name == "APIConnectionError" or (status is not None and status >= 500):
+        # The message is kept. Dropping it made every transport failure read
+        # as "the provider is unavailable (no status)", which sends somebody
+        # to a status page when the cause was a closed connection, a proxy or
+        # a local DNS failure. It has already been through sanitize.
         return GatewayError(
             FailureClass.PROVIDER_UNAVAILABLE,
-            f"the provider is unavailable ({status or 'no status'})",
+            f"the provider is unavailable ({status or 'no status'}): {message}",
         )
     if status is not None and 400 <= status < 500:
         return GatewayError(

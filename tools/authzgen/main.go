@@ -47,6 +47,7 @@ type capabilityEntry struct {
 	Platform   bool   `yaml:"platform"`
 	Privileged bool   `yaml:"privileged"`
 	StepUp     bool   `yaml:"step_up"`
+	Verified   bool   `yaml:"verified"`
 	Reason     string `yaml:"reason"`
 }
 
@@ -265,6 +266,9 @@ const (
 		}
 		if entry.Privileged {
 			parts = append(parts, "Privileged: true")
+		}
+		if entry.Verified {
+			parts = append(parts, "Verified: true")
 		}
 		if entry.StepUp {
 			parts = append(parts, "StepUp: true")

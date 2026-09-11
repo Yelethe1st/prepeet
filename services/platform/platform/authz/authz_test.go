@@ -22,8 +22,12 @@ func recruiter(capabilities ...authz.Capability) authz.Context {
 		ActiveTenant: tenantA,
 		MembershipID: "mem_1",
 		Capabilities: capabilities,
-		IssuedAt:     now.Add(-time.Minute),
-		ExpiresAt:    now.Add(time.Hour),
+		// Verified, because that is the ordinary state of somebody working in
+		// a workspace. The unverified case is set explicitly by the tests that
+		// are about it, so no test is quietly about two things.
+		EmailVerified: true,
+		IssuedAt:      now.Add(-time.Minute),
+		ExpiresAt:     now.Add(time.Hour),
 	}
 }
 
@@ -563,5 +567,90 @@ func TestFreshAuthenticationSatisfiesStepUp(t *testing.T) {
 
 	if decision := ctx.Can(authz.PlanPublish, authz.Request{Tenant: tenantA}, now); !decision.Allowed {
 		t.Errorf("recent proof was refused: %s", decision.Reason)
+	}
+}
+
+/*
+A verified address, where it matters and only there.
+
+Verification was recorded and reported and never consulted, so an account that
+had not proved it could be reached could invite candidates, administer members
+and change how a workspace evaluates people. Whether that was intended was not
+written down anywhere, which is the actual defect: an unenforced control and a
+deliberate decision look identical from the code.
+
+The declared policy is that verification gates what reaches somebody else. An
+unverified address may sign in and practise, because practice is the person's
+own rehearsal and withholding it punishes them for an email that has not
+arrived. It may not invite a candidate, change a colleague's role, or publish
+the rubric other people are judged against, because each of those spends
+somebody else's time or standing on an address nobody has confirmed.
+*/
+
+func TestAnUnverifiedAddressCannotActOnSomebodyElse(t *testing.T) {
+	t.Parallel()
+
+	ctx := recruiter(authz.InvitationManage)
+	ctx.Scopes = []authz.Scope{{Kind: authz.ScopeCampaign, Value: "cmp_1"}}
+	ctx.EmailVerified = false
+
+	decision := ctx.Can(authz.InvitationManage, authz.Request{
+		Tenant: tenantA, Scope: &authz.Scope{Kind: authz.ScopeCampaign, Value: "cmp_1"},
+	}, now)
+
+	if decision.Allowed {
+		t.Error("an address nobody has confirmed invited a candidate")
+	}
+}
+
+func TestAVerifiedAddressActsNormally(t *testing.T) {
+	t.Parallel()
+
+	ctx := recruiter(authz.InvitationManage)
+	ctx.Scopes = []authz.Scope{{Kind: authz.ScopeCampaign, Value: "cmp_1"}}
+	ctx.EmailVerified = true
+
+	decision := ctx.Can(authz.InvitationManage, authz.Request{
+		Tenant: tenantA, Scope: &authz.Scope{Kind: authz.ScopeCampaign, Value: "cmp_1"},
+	}, now)
+
+	if !decision.Allowed {
+		t.Errorf("a verified recruiter was refused: %s", decision.Reason)
+	}
+}
+
+func TestAnUnverifiedAddressStillPractises(t *testing.T) {
+	// The half of the policy that protects the person rather than everybody
+	// else. Practice is their own rehearsal, and withholding it would punish
+	// them for an email that has not arrived yet.
+	t.Parallel()
+
+	ctx := authz.Context{
+		Subject:         authz.Subject{ID: "usr_1", Type: authz.SubjectUser},
+		Capabilities:    authz.CapabilitiesOf(authz.RoleCandidate),
+		EmailVerified:   false,
+		AuthenticatedAt: now,
+		IssuedAt:        now.Add(-time.Minute),
+		ExpiresAt:       now.Add(time.Hour),
+	}
+
+	decision := ctx.Can(authz.SessionCreatePractice, authz.Request{Owner: "usr_1"}, now)
+
+	if !decision.Allowed {
+		t.Errorf("an unverified candidate could not practise: %s", decision.Reason)
+	}
+}
+
+func TestAnUnverifiedAddressStillReads(t *testing.T) {
+	// Reading is not acting on anybody. Refusing it would leave somebody
+	// staring at a workspace they are a member of and cannot see, which is a
+	// confusing way to ask them to check their email.
+	t.Parallel()
+
+	ctx := recruiter(authz.CampaignRead)
+	ctx.EmailVerified = false
+
+	if decision := ctx.Can(authz.CampaignRead, authz.Request{Tenant: tenantA}, now); !decision.Allowed {
+		t.Errorf("an unverified member could not read: %s", decision.Reason)
 	}
 }

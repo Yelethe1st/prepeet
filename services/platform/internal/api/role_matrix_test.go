@@ -151,3 +151,37 @@ func TestTheRolesThatMayStartACampaignAreTheOnesThatMayRunOne(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryCapabilityThatReachesSomebodyElseNeedsAConfirmedAddress(t *testing.T) {
+	// The declared policy, held against the catalogue rather than against a
+	// list kept here. Verification gates what spends somebody else's time or
+	// standing, so a tenant capability that changes something must declare it,
+	// and one that only reads must not: refusing a read would leave a member
+	// staring at a workspace they belong to and cannot see.
+	//
+	// Reading is identified by name, which is the one place in these tests a
+	// name is load-bearing. The alternative is a list of capabilities, and a
+	// list is the thing somebody forgets when they add the next one.
+	t.Parallel()
+
+	for _, capability := range authz.All() {
+		requirement, known := authz.Describe(capability)
+		if !known || !requirement.Tenant {
+			continue
+		}
+		reads := strings.HasSuffix(string(capability), ".read") ||
+			strings.Contains(string(capability), "_read") ||
+			capability == authz.EvaluationReadScreen ||
+			capability == authz.EvaluationCompare ||
+			capability == authz.AppealRaise
+		switch {
+		case reads && requirement.Verified:
+			t.Errorf("%s only reads and needs a confirmed address, so a member "+
+				"waiting for an email cannot see the workspace they joined", capability)
+		case !reads && !requirement.Verified:
+			t.Errorf("%s changes something inside a workspace and needs no "+
+				"confirmed address, so an address nobody can reach may spend "+
+				"somebody else's time", capability)
+		}
+	}
+}

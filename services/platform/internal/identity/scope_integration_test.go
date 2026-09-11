@@ -57,7 +57,25 @@ func recruiterIn(t *testing.T, service *identity.Service, members *identity.Memb
 	if err := service.SelectTenant(ctx, session.SessionToken, tenantID); err != nil {
 		t.Fatalf("accepting: %v", err)
 	}
+	// Confirmed, because that is the ordinary state of somebody working in a
+	// workspace: changing a campaign reaches other people, so the policy needs
+	// an address that has been proved reachable. The unverified case is its own
+	// test rather than a condition every other test quietly carries.
+	confirmAddress(t, session.UserID)
 	return session.SessionToken
+}
+
+// confirmAddress marks an account's address as verified.
+//
+// Through the admin pool rather than the verification flow, because what these
+// tests are about is the authorization decision and not the email round trip,
+// which has its own tests.
+func confirmAddress(t *testing.T, userID string) {
+	t.Helper()
+	if _, err := adminPool.Exec(context.Background(),
+		`UPDATE identity.users SET email_verified = true WHERE id = $1`, userID); err != nil {
+		t.Fatalf("confirming the address: %v", err)
+	}
 }
 
 func TestAScopedCapabilityNeedsAnAssignmentToThatCampaign(t *testing.T) {
@@ -164,5 +182,46 @@ func TestAnUnscopedCapabilityDoesNotNeedAnAssignment(t *testing.T) {
 
 	if _, err := service.AuthorizeIn(ctx, token, authz.CampaignRead, campaignScope("campaign-b")); err != nil {
 		t.Fatalf("an unscoped capability was refused for want of an assignment: %v", err)
+	}
+}
+
+func TestAnUnconfirmedAddressCannotActOnSomebodyElseButCanStillWork(t *testing.T) {
+	// The declared policy, end to end. Verification was recorded and reported
+	// and never consulted, so an account that had not proved it could be
+	// reached could invite candidates and administer members. Whether that was
+	// intended was written down nowhere, which is the real defect: an
+	// unenforced control and a deliberate decision look the same from code.
+	ctx := context.Background()
+	service, members, ownerToken, tenantID := workspace(t, 50)
+	owner, err := service.Lookup(ctx, ownerToken)
+	if err != nil {
+		t.Fatalf("owner lookup: %v", err)
+	}
+	email, session := joiner(t, service, 51)
+	if _, err := members.Invite(ctx, tenantID, owner.UserID, email, "recruiter"); err != nil {
+		t.Fatalf("invite: %v", err)
+	}
+	if err := service.SelectTenant(ctx, session.SessionToken, tenantID); err != nil {
+		t.Fatalf("accepting: %v", err)
+	}
+	service.WithScopes(&assignments{held: []authz.Scope{campaignScope("campaign-a")}})
+
+	// Unconfirmed. Reading is fine: refusing it would leave somebody staring at
+	// a workspace they belong to and cannot see, which is a confusing way to
+	// ask them to check their email.
+	if _, err := service.Authorize(ctx, session.SessionToken, authz.CampaignRead); err != nil {
+		t.Errorf("an unconfirmed member could not read: %v", err)
+	}
+	// Acting on somebody else is not.
+	if _, err := service.AuthorizeIn(ctx, session.SessionToken,
+		authz.InvitationManage, campaignScope("campaign-a")); err == nil {
+		t.Error("an address nobody has confirmed invited a candidate")
+	}
+
+	// And confirming it is the whole difference.
+	confirmAddress(t, session.UserID)
+	if _, err := service.AuthorizeIn(ctx, session.SessionToken,
+		authz.InvitationManage, campaignScope("campaign-a")); err != nil {
+		t.Errorf("a confirmed recruiter was still refused: %v", err)
 	}
 }

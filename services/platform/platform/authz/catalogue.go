@@ -59,6 +59,14 @@ type Requirement struct {
 	// evaluated, so it needs recent authentication rather than a session opened
 	// this morning.
 	StepUp bool
+	// Verified means the subject's address must have been confirmed.
+	//
+	// Declared per capability rather than derived from the others, because the
+	// line is about who bears the cost and no other flag expresses that. An
+	// unverified address may sign in, practise and read; it may not spend
+	// somebody else's time or standing, which is what inviting a candidate,
+	// changing a colleague's role or publishing a rubric all do.
+	Verified bool
 }
 
 // ScopeKind names a dimension a capability can be scoped along.

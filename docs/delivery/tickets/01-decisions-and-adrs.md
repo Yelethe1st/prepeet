@@ -612,3 +612,45 @@ cannot be held to is a fact an operator should see rather than a number that loo
 - [ ] The units-to-money rate per route is decided with BIL before a paid deployment.
 
 **Spec** [model-backed-evaluation.md](../../architecture/model-backed-evaluation.md) · [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md)
+
+---
+
+### DEC-25 · Decide what a confirmed email address is required for
+
+**Depends on** IAM-04 · **Blocks** nothing · **Settled** 2026-09-11
+
+A security review found that `email_verified` was recorded at registration, reported to the client
+and consulted by nothing. Password registration created an unverified account, authentication granted
+the full bundle, and an organisation registration granted owner authority, so an address nobody had
+proved reachable could invite candidates, change a colleague's role and publish the rubric other
+people are judged against.
+
+The defect was not the absence of a control. It was the absence of a decision: an unenforced control
+and a deliberate choice to allow this look identical from the code, and neither the authorization
+model nor the product requirements said which it was.
+
+**The policy is that verification gates what reaches somebody else.**
+
+An unverified address may sign in, practise, read, and manage its own data. Practice is the person's
+own rehearsal and withholding it would punish them for an email that has not arrived yet; refusing
+reads would leave a new member staring at a workspace they belong to and cannot see, which is a
+confusing way to ask somebody to check their inbox.
+
+An unverified address may not take an action whose cost falls on somebody else. Creating or changing
+a campaign, issuing or revoking an invitation, recording a review, resolving an appeal, drafting or
+publishing a rubric or plan, changing members, settings, integrations or retention. Thirteen
+capabilities, each declaring `verified: true` in the catalogue rather than the rule being inferred
+from a name at decision time.
+
+Two properties are held by test rather than by review. Every tenant capability that changes
+something declares it, and every one that only reads does not, checked against the whole catalogue so
+the next capability added cannot quietly land on the wrong side. And the decision reads the flag from
+the session's own row, joined onto a read that already happens, so the policy costs no extra query.
+
+**Done when**
+- [x] The policy is declared per capability and enforced in the one decision path.
+- [x] Reading and practising are unaffected, and both are held by test.
+- [ ] The interface offers a visible way to resend the verification email from a refusal, rather
+      than leaving somebody to find it in settings.
+
+**Spec** [authorization-model.md](../../architecture/authorization-model.md)

@@ -123,22 +123,34 @@ VALUES (sqlc.arg(id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(family_id)::uuid,
         nullif(sqlc.arg(active_tenant_id)::text, '')::uuid);
 
 -- name: FindSessionByToken :one
-SELECT id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
-       session_token_hash, refresh_token_hash,
-       issued_at, expires_at, refresh_expires_at, authenticated_at,
-       retired_at, revoked_at, coalesce(active_tenant_id::text, '')::text AS active_tenant_id
-FROM identity.sessions
-WHERE session_token_hash = $1;
+-- The session, and whether the account behind it has confirmed its address.
+--
+-- Joined here rather than read separately because every authorization decision
+-- needs both and this read already happens: a second query per decision is a
+-- cost paid on every request to answer something the first one was one column
+-- away from.
+SELECT s.id::text AS id, s.user_id::text AS user_id, s.family_id::text AS family_id,
+       s.session_token_hash, s.refresh_token_hash,
+       s.issued_at, s.expires_at, s.refresh_expires_at, s.authenticated_at,
+       s.retired_at, s.revoked_at,
+       coalesce(s.active_tenant_id::text, '')::text AS active_tenant_id,
+       u.email_verified
+FROM identity.sessions s
+JOIN identity.users u ON u.id = s.user_id
+WHERE s.session_token_hash = $1;
 
 -- name: FindSessionByRefresh :one
 -- Finds retired rows too, deliberately. Finding one is exactly how token reuse
 -- is detected, so excluding them would remove the signal.
-SELECT id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
-       session_token_hash, refresh_token_hash,
-       issued_at, expires_at, refresh_expires_at, authenticated_at,
-       retired_at, revoked_at, coalesce(active_tenant_id::text, '')::text AS active_tenant_id
-FROM identity.sessions
-WHERE refresh_token_hash = $1;
+SELECT s.id::text AS id, s.user_id::text AS user_id, s.family_id::text AS family_id,
+       s.session_token_hash, s.refresh_token_hash,
+       s.issued_at, s.expires_at, s.refresh_expires_at, s.authenticated_at,
+       s.retired_at, s.revoked_at,
+       coalesce(s.active_tenant_id::text, '')::text AS active_tenant_id,
+       u.email_verified
+FROM identity.sessions s
+JOIN identity.users u ON u.id = s.user_id
+WHERE s.refresh_token_hash = $1;
 
 -- name: ClaimRefresh :one
 -- Retire a live refresh token and answer the row, in one statement.
@@ -151,17 +163,27 @@ WHERE refresh_token_hash = $1;
 -- Zero rows means this token is not live: no such token, already rotated away,
 -- revoked, or past its expiry. The caller reads the row separately to say
 -- which, because only one of those is reuse.
-UPDATE identity.sessions
-SET retired_at = sqlc.arg(retired_at)::timestamptz
-WHERE refresh_token_hash = sqlc.arg(refresh_token_hash)::text
-  AND retired_at IS NULL
-  AND revoked_at IS NULL
-  AND refresh_expires_at > sqlc.arg(retired_at)::timestamptz
-RETURNING id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
-          session_token_hash, refresh_token_hash,
-          issued_at, expires_at, refresh_expires_at, authenticated_at,
-          retired_at, revoked_at,
-          coalesce(active_tenant_id::text, '')::text AS active_tenant_id;
+-- The join is in a CTE because an UPDATE cannot join in its RETURNING clause.
+-- It is here so this row is the same shape as the other two session reads: the
+-- service converts the generated struct directly, which Go allows only while
+-- they agree exactly, and that is what stops a column being silently dropped.
+WITH claimed AS (
+    UPDATE identity.sessions
+    SET retired_at = sqlc.arg(retired_at)::timestamptz
+    WHERE refresh_token_hash = sqlc.arg(refresh_token_hash)::text
+      AND retired_at IS NULL
+      AND revoked_at IS NULL
+      AND refresh_expires_at > sqlc.arg(retired_at)::timestamptz
+    RETURNING *
+)
+SELECT c.id::text AS id, c.user_id::text AS user_id, c.family_id::text AS family_id,
+       c.session_token_hash, c.refresh_token_hash,
+       c.issued_at, c.expires_at, c.refresh_expires_at, c.authenticated_at,
+       c.retired_at, c.revoked_at,
+       coalesce(c.active_tenant_id::text, '')::text AS active_tenant_id,
+       u.email_verified
+FROM claimed c
+JOIN identity.users u ON u.id = c.user_id;
 
 -- name: RetireSession :exec
 -- Retired is not revoked. A retired row stays valid to look up precisely so

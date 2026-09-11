@@ -224,6 +224,11 @@ type SessionRow struct {
 	// every request, which is what makes the selection explicit without the
 	// client being asked to supply it.
 	ActiveTenantID string
+	// EmailVerified says the account behind this session has confirmed its
+	// address. Read on the same query, because every decision needs it and a
+	// second query per request would be a cost paid to answer something the
+	// first one was one column away from.
+	EmailVerified bool
 }
 
 // Service is the identity use cases.
@@ -724,6 +729,7 @@ func (s *Service) Authorize(ctx context.Context, sessionToken string, capability
 	decision := authz.Context{
 		Subject:         authz.Subject{ID: row.UserID, Type: authz.SubjectUser},
 		ActiveTenant:    row.ActiveTenantID,
+		EmailVerified:   row.EmailVerified,
 		Capabilities:    granted,
 		AuthenticatedAt: row.AuthenticatedAt,
 		IssuedAt:        row.IssuedAt,
@@ -765,6 +771,7 @@ func (s *Service) AuthorizeIn(
 	decision := authz.Context{
 		Subject:         authz.Subject{ID: row.UserID, Type: authz.SubjectUser},
 		ActiveTenant:    row.ActiveTenantID,
+		EmailVerified:   row.EmailVerified,
 		Capabilities:    granted,
 		Scopes:          held,
 		AuthenticatedAt: row.AuthenticatedAt,

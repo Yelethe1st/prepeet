@@ -121,12 +121,14 @@ capabilities:
   - name: campaign.manage
     tenant: true
     scope: campaign
+    verified: true
     reason: >-
       Changing a campaign needs an explicit assignment to it. Tenant
       membership is not authority over every campaign in the tenant.
 
   - name: campaign.create
     tenant: true
+    verified: true
     reason: >-
       Starting a campaign draft. Unscoped of necessity: the campaign does not
       exist yet, so there is nothing to be assigned to. That makes it the one
@@ -142,6 +144,7 @@ capabilities:
   - name: invitation.manage
     tenant: true
     scope: campaign
+    verified: true
     reason: >-
       Issuing or revoking an invitation affects a candidate's access, so it
       is scoped to the campaign rather than to the tenant. The scope was
@@ -171,6 +174,7 @@ capabilities:
   - name: evaluation.review
     tenant: true
     scope: campaign
+    verified: true
     reason: >-
       Recording a human review of an evaluation. Step-up, because it changes
       how a candidate is assessed.
@@ -187,6 +191,7 @@ capabilities:
   - name: appeal.manage
     tenant: true
     scope: campaign
+    verified: true
     reason: >-
       Handling a candidate's appeal against an evaluation, resolving a
       re-review included. Wider than raising one, because changing an
@@ -197,12 +202,14 @@ capabilities:
 
   - name: rubric.draft
     tenant: true
+    verified: true
     reason: >-
       Drafting a rubric. Unpublished drafts change nothing.
 
   - name: rubric.publish
     tenant: true
     step_up: true
+    verified: true
     reason: >-
       Publishing a rubric changes how every future candidate is evaluated,
       so it needs recent authentication.
@@ -214,6 +221,7 @@ capabilities:
 
   - name: plan.draft
     tenant: true
+    verified: true
     reason: >-
       Drafting an interview plan. Unpublished drafts change nothing, and the
       library refuses a draft that would treat two roles unequally before it
@@ -222,6 +230,7 @@ capabilities:
   - name: plan.publish
     tenant: true
     step_up: true
+    verified: true
     reason: >-
       Publishing a plan changes what every future candidate on it is asked,
       which is a larger change than the rubric they are judged by: a rubric
@@ -244,6 +253,7 @@ capabilities:
   - name: tenant.integration_manage
     tenant: true
     step_up: true
+    verified: true
     reason: >-
       Integrations move candidate data to systems outside Prepeet, so this
       needs recent authentication.
@@ -258,6 +268,7 @@ capabilities:
   - name: tenant.member_manage
     tenant: true
     step_up: true
+    verified: true
     reason: >-
       Adding or removing members changes who can see candidate evidence, so
       it needs recent authentication.
@@ -265,6 +276,7 @@ capabilities:
   - name: tenant.retention_manage
     tenant: true
     step_up: true
+    verified: true
     reason: >-
       Retention determines when candidate data is destroyed, which is
       irreversible.
@@ -281,6 +293,7 @@ capabilities:
 
   - name: tenant.settings_manage
     tenant: true
+    verified: true
     reason: >-
       Tenant configuration.
 

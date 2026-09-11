@@ -89,17 +89,23 @@ func (q *Queries) ChangeMembershipRole(ctx context.Context, arg ChangeMembership
 }
 
 const claimRefresh = `-- name: ClaimRefresh :one
-UPDATE identity.sessions
-SET retired_at = $1::timestamptz
-WHERE refresh_token_hash = $2::text
-  AND retired_at IS NULL
-  AND revoked_at IS NULL
-  AND refresh_expires_at > $1::timestamptz
-RETURNING id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
-          session_token_hash, refresh_token_hash,
-          issued_at, expires_at, refresh_expires_at, authenticated_at,
-          retired_at, revoked_at,
-          coalesce(active_tenant_id::text, '')::text AS active_tenant_id
+WITH claimed AS (
+    UPDATE identity.sessions
+    SET retired_at = $1::timestamptz
+    WHERE refresh_token_hash = $2::text
+      AND retired_at IS NULL
+      AND revoked_at IS NULL
+      AND refresh_expires_at > $1::timestamptz
+    RETURNING id, user_id, family_id, session_token_hash, refresh_token_hash, issued_at, expires_at, refresh_expires_at, authenticated_at, retired_at, revoked_at, revoked_reason, active_tenant_id
+)
+SELECT c.id::text AS id, c.user_id::text AS user_id, c.family_id::text AS family_id,
+       c.session_token_hash, c.refresh_token_hash,
+       c.issued_at, c.expires_at, c.refresh_expires_at, c.authenticated_at,
+       c.retired_at, c.revoked_at,
+       coalesce(c.active_tenant_id::text, '')::text AS active_tenant_id,
+       u.email_verified
+FROM claimed c
+JOIN identity.users u ON u.id = c.user_id
 `
 
 type ClaimRefreshParams struct {
@@ -120,6 +126,7 @@ type ClaimRefreshRow struct {
 	RetiredAt        *time.Time
 	RevokedAt        *time.Time
 	ActiveTenantID   string
+	EmailVerified    bool
 }
 
 // Retire a live refresh token and answer the row, in one statement.
@@ -132,6 +139,10 @@ type ClaimRefreshRow struct {
 // Zero rows means this token is not live: no such token, already rotated away,
 // revoked, or past its expiry. The caller reads the row separately to say
 // which, because only one of those is reuse.
+// The join is in a CTE because an UPDATE cannot join in its RETURNING clause.
+// It is here so this row is the same shape as the other two session reads: the
+// service converts the generated struct directly, which Go allows only while
+// they agree exactly, and that is what stops a column being silently dropped.
 func (q *Queries) ClaimRefresh(ctx context.Context, arg ClaimRefreshParams) (ClaimRefreshRow, error) {
 	row := q.db.QueryRow(ctx, claimRefresh, arg.RetiredAt, arg.RefreshTokenHash)
 	var i ClaimRefreshRow
@@ -148,6 +159,7 @@ func (q *Queries) ClaimRefresh(ctx context.Context, arg ClaimRefreshParams) (Cla
 		&i.RetiredAt,
 		&i.RevokedAt,
 		&i.ActiveTenantID,
+		&i.EmailVerified,
 	)
 	return i, err
 }
@@ -446,12 +458,15 @@ func (q *Queries) FindRole(ctx context.Context, arg FindRoleParams) (string, err
 }
 
 const findSessionByRefresh = `-- name: FindSessionByRefresh :one
-SELECT id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
-       session_token_hash, refresh_token_hash,
-       issued_at, expires_at, refresh_expires_at, authenticated_at,
-       retired_at, revoked_at, coalesce(active_tenant_id::text, '')::text AS active_tenant_id
-FROM identity.sessions
-WHERE refresh_token_hash = $1
+SELECT s.id::text AS id, s.user_id::text AS user_id, s.family_id::text AS family_id,
+       s.session_token_hash, s.refresh_token_hash,
+       s.issued_at, s.expires_at, s.refresh_expires_at, s.authenticated_at,
+       s.retired_at, s.revoked_at,
+       coalesce(s.active_tenant_id::text, '')::text AS active_tenant_id,
+       u.email_verified
+FROM identity.sessions s
+JOIN identity.users u ON u.id = s.user_id
+WHERE s.refresh_token_hash = $1
 `
 
 type FindSessionByRefreshRow struct {
@@ -467,6 +482,7 @@ type FindSessionByRefreshRow struct {
 	RetiredAt        *time.Time
 	RevokedAt        *time.Time
 	ActiveTenantID   string
+	EmailVerified    bool
 }
 
 // Finds retired rows too, deliberately. Finding one is exactly how token reuse
@@ -487,17 +503,21 @@ func (q *Queries) FindSessionByRefresh(ctx context.Context, refreshTokenHash str
 		&i.RetiredAt,
 		&i.RevokedAt,
 		&i.ActiveTenantID,
+		&i.EmailVerified,
 	)
 	return i, err
 }
 
 const findSessionByToken = `-- name: FindSessionByToken :one
-SELECT id::text AS id, user_id::text AS user_id, family_id::text AS family_id,
-       session_token_hash, refresh_token_hash,
-       issued_at, expires_at, refresh_expires_at, authenticated_at,
-       retired_at, revoked_at, coalesce(active_tenant_id::text, '')::text AS active_tenant_id
-FROM identity.sessions
-WHERE session_token_hash = $1
+SELECT s.id::text AS id, s.user_id::text AS user_id, s.family_id::text AS family_id,
+       s.session_token_hash, s.refresh_token_hash,
+       s.issued_at, s.expires_at, s.refresh_expires_at, s.authenticated_at,
+       s.retired_at, s.revoked_at,
+       coalesce(s.active_tenant_id::text, '')::text AS active_tenant_id,
+       u.email_verified
+FROM identity.sessions s
+JOIN identity.users u ON u.id = s.user_id
+WHERE s.session_token_hash = $1
 `
 
 type FindSessionByTokenRow struct {
@@ -513,8 +533,15 @@ type FindSessionByTokenRow struct {
 	RetiredAt        *time.Time
 	RevokedAt        *time.Time
 	ActiveTenantID   string
+	EmailVerified    bool
 }
 
+// The session, and whether the account behind it has confirmed its address.
+//
+// Joined here rather than read separately because every authorization decision
+// needs both and this read already happens: a second query per decision is a
+// cost paid on every request to answer something the first one was one column
+// away from.
 func (q *Queries) FindSessionByToken(ctx context.Context, sessionTokenHash string) (FindSessionByTokenRow, error) {
 	row := q.db.QueryRow(ctx, findSessionByToken, sessionTokenHash)
 	var i FindSessionByTokenRow
@@ -531,6 +558,7 @@ func (q *Queries) FindSessionByToken(ctx context.Context, sessionTokenHash strin
 		&i.RetiredAt,
 		&i.RevokedAt,
 		&i.ActiveTenantID,
+		&i.EmailVerified,
 	)
 	return i, err
 }

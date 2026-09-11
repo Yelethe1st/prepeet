@@ -49,12 +49,15 @@ func (e *Elevation) valid(at time.Time) bool {
 // It is built once per request from the session and membership, and is then
 // read-only. Nothing downstream may add a capability to it.
 type Context struct {
-	Subject      Subject
-	ActiveTenant string
-	MembershipID string
-	Capabilities []Capability
-	Scopes       []Scope
-	Elevation    *Elevation
+	Subject Subject
+	// EmailVerified says the subject has confirmed the address their account
+	// was created with. Read only by capabilities that declare they need it.
+	EmailVerified bool
+	ActiveTenant  string
+	MembershipID  string
+	Capabilities  []Capability
+	Scopes        []Scope
+	Elevation     *Elevation
 
 	// AuthenticatedAt is when the subject last proved who they are, which is
 	// not the same as when the session was issued.
@@ -125,6 +128,10 @@ func (c Context) Can(capability Capability, request Request, at time.Time) Decis
 
 	if !c.holds(capability) {
 		return deny("denied: %s is not held by this subject", capability)
+	}
+
+	if requirement.Verified && !c.EmailVerified {
+		return deny("denied: %s needs a confirmed email address", capability)
 	}
 
 	if requirement.StepUp && at.Sub(c.AuthenticatedAt) > stepUpWindow {

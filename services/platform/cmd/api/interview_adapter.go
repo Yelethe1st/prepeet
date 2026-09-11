@@ -1677,6 +1677,7 @@ func standingsOf(observations []progression.Observation) []interview.CompetencyS
 		}
 		if standing.Band == "" || observation.ObservedAt.After(bandAt[observation.CompetencyID]) {
 			standing.Band = observation.Band
+			standing.BandAt = observation.ObservedAt
 			bandAt[observation.CompetencyID] = observation.ObservedAt
 		}
 	}

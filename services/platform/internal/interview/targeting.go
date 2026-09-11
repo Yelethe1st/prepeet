@@ -57,6 +57,13 @@ type CompetencyStanding struct {
 	Band string
 	// ObservedAt is the most recent reading of any kind.
 	ObservedAt time.Time
+	// BandAt is when Band was read. Separate from ObservedAt because a
+	// session that reached a competency and could not place it is a reading
+	// that happened and not a standing that moved, and among competencies at
+	// the same band the useful one to reach is the one whose reading is
+	// oldest. Freshness is how the rest of the product already talks about
+	// evidence, so it is how this separates a tie.
+	BandAt time.Time
 }
 
 // Targeting is the order a practice session reaches its competencies in, and
@@ -159,9 +166,14 @@ func TargetOrder(mode string, items []string, bands []string, standings []Compet
 		if within[first] != within[second] {
 			return within[first] < within[second]
 		}
-		// The same band twice is separated by which one nobody has looked at
-		// for longer, because evidence goes stale and the candidate is
-		// already told that it does.
+		// The same band twice is separated by which reading is oldest,
+		// because evidence goes stale and the candidate is already told that
+		// it does. For a placed band that is when the band was read; for
+		// everything else there is no band, so it is the last reading of any
+		// kind.
+		if need[first] == needPlaced {
+			return standing[first].BandAt.Before(standing[second].BandAt)
+		}
 		return standing[first].ObservedAt.Before(standing[second].ObservedAt)
 	})
 

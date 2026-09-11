@@ -49,6 +49,7 @@ func seen(id, band string, ago time.Duration) interview.CompetencyStanding {
 	}
 	standing.Assessed = 1
 	standing.Band = band
+	standing.BandAt = standing.ObservedAt
 	return standing
 }
 
@@ -110,7 +111,12 @@ func TestAReadingNobodyCouldPlaceOutranksAPlacedOne(t *testing.T) {
 
 func TestTheOlderReadingIsReachedFirstWhenTheBandIsTheSame(t *testing.T) {
 	// Evidence goes stale, and the candidate is told that it does. Two equal
-	// bands are separated by which one nobody has looked at for longer.
+	// bands are separated by which band was read longest ago.
+	//
+	// The band's own date, not the competency's. A session that reached a
+	// competency and could not place it is a reading that happened and not a
+	// standing that moved, and counting it would keep resetting the clock on
+	// a standing nobody has actually confirmed since.
 	targeting := interview.TargetOrder("practice", plan(), scale, []interview.CompetencyStanding{
 		seen(systems, "solid", 2*time.Hour),
 		seen(debugging, "solid", 90*24*time.Hour),
@@ -232,4 +238,25 @@ func index(order []string) map[string]int {
 		at[id] = position
 	}
 	return at
+}
+
+func TestAThinSessionDoesNotRefreshAStandingItCouldNotPlace(t *testing.T) {
+	// Both were last placed at solid, one of them months ago. A thin session
+	// touched the stale one yesterday and placed nothing. The stale standing
+	// is still the stale one, and it is the one this interview should reach.
+	stale := seen(debugging, "solid", 120*24*time.Hour)
+	stale.Unassessed = 1
+	stale.ObservedAt = time.Now().Add(-time.Hour)
+
+	targeting := interview.TargetOrder("practice", plan(), scale, []interview.CompetencyStanding{
+		seen(systems, "solid", 2*time.Hour),
+		stale,
+		seen(collaboration, "solid", time.Hour),
+		seen(communication, "solid", time.Hour),
+	})
+
+	if got := targeting.Order[0]; got != debugging {
+		t.Errorf("first = %q, want %q: a session that placed nothing refreshed a "+
+			"standing it could not confirm", got, debugging)
+	}
 }

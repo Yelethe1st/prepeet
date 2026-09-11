@@ -110,6 +110,18 @@ func serveCampaigns(t *testing.T, stub *stubRecruiting) http.Handler {
 // Separate from serveCampaigns rather than widening it: every other test here
 // asserts what a reader can do, and granting them more would quietly stop
 // those tests proving it.
+// serveCampaignWrites builds the surface for somebody who may change a
+// campaign as well as read one.
+//
+// Separate from serveCampaigns because the difference is the point: reading
+// used to authorise every one of these writes, and the tests below could not
+// see it because they only ever asked whether the handler worked.
+func serveCampaignWrites(t *testing.T, stub *stubRecruiting) http.Handler {
+	t.Helper()
+	return serveCampaignsHolding(t, stub,
+		authz.CampaignRead, authz.CampaignCreate, authz.CampaignManage)
+}
+
 func serveCampaignsHolding(
 	t *testing.T, stub *stubRecruiting, capabilities ...authz.Capability,
 ) http.Handler {
@@ -156,7 +168,7 @@ func TestCreatingADraftNamesTheSessionAsCreator(t *testing.T) {
 	// creator would let anybody put a campaign in a colleague's name, and the
 	// creator is who joins the campaign in the creating transaction.
 	stub := &stubRecruiting{}
-	handler := serveCampaigns(t, stub)
+	handler := serveCampaignWrites(t, stub)
 
 	status, body := campaignRequest(t, handler, http.MethodPost, "/api/v1/campaigns",
 		`{"name":"Backend hiring, Q4","role_reference":"role/backend","jurisdiction":"GB"}`)
@@ -235,7 +247,7 @@ func TestOpeningRefusesWhereThereIsNoDetermination(t *testing.T) {
 	// recruiter's next step is different from every other failure here:
 	// nothing they can do in the product will fix it.
 	stub := &stubRecruiting{detail: draftCampaign(), openErr: api.ErrCampaignNoDetermination}
-	handler := serveCampaigns(t, stub)
+	handler := serveCampaignWrites(t, stub)
 
 	status, body := campaignRequest(t, handler, http.MethodPost,
 		"/api/v1/campaigns/00000000-0000-7000-8000-00000000c123/open",
@@ -253,7 +265,7 @@ func TestOpeningRefusesWhereThereIsNoDetermination(t *testing.T) {
 
 func TestOpeningNamesTheUnpublishedArtifact(t *testing.T) {
 	stub := &stubRecruiting{detail: draftCampaign(), openErr: api.ErrCampaignArtifactUnpublished}
-	handler := serveCampaigns(t, stub)
+	handler := serveCampaignWrites(t, stub)
 
 	status, body := campaignRequest(t, handler, http.MethodPost,
 		"/api/v1/campaigns/00000000-0000-7000-8000-00000000c123/open",
@@ -269,7 +281,7 @@ func TestOpeningNamesTheUnpublishedArtifact(t *testing.T) {
 
 func TestOpeningTwiceIsAConflict(t *testing.T) {
 	stub := &stubRecruiting{detail: draftCampaign(), openErr: api.ErrCampaignNotDraft}
-	handler := serveCampaigns(t, stub)
+	handler := serveCampaignWrites(t, stub)
 
 	status, _ := campaignRequest(t, handler, http.MethodPost,
 		"/api/v1/campaigns/00000000-0000-7000-8000-00000000c123/open",
@@ -284,7 +296,7 @@ func TestOpeningACampaignTheCallerIsNotOnIsNotFound(t *testing.T) {
 	// The join guards the write exactly as it guards the read. Without this, a
 	// member could open a colleague's draft by knowing its identifier.
 	stub := &stubRecruiting{detailErr: api.ErrCampaignNoAccess}
-	handler := serveCampaigns(t, stub)
+	handler := serveCampaignWrites(t, stub)
 
 	status, _ := campaignRequest(t, handler, http.MethodPost,
 		"/api/v1/campaigns/00000000-0000-7000-8000-00000000c123/open",
@@ -300,7 +312,7 @@ func TestOpeningACampaignTheCallerIsNotOnIsNotFound(t *testing.T) {
 
 func TestGrantingGoesThroughTheJoinAndNamesTheGranter(t *testing.T) {
 	stub := &stubRecruiting{detail: draftCampaign()}
-	handler := serveCampaigns(t, stub)
+	handler := serveCampaignWrites(t, stub)
 
 	status, _ := campaignRequest(t, handler, http.MethodPost,
 		"/api/v1/campaigns/00000000-0000-7000-8000-00000000c123/recruiters",
@@ -317,7 +329,7 @@ func TestGrantingGoesThroughTheJoinAndNamesTheGranter(t *testing.T) {
 
 func TestGrantingOnACampaignTheCallerIsNotOnIsNotFound(t *testing.T) {
 	stub := &stubRecruiting{detailErr: api.ErrCampaignNoAccess}
-	handler := serveCampaigns(t, stub)
+	handler := serveCampaignWrites(t, stub)
 
 	status, _ := campaignRequest(t, handler, http.MethodPost,
 		"/api/v1/campaigns/00000000-0000-7000-8000-00000000c123/recruiters",

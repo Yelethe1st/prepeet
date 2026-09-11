@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,12 @@ type fakeIdentity struct {
 
 	principal api.Principal
 	lookupErr error
+	// scopedTo is every campaign a scoped decision was asked about, and
+	// assigned is the set the actor holds. An empty assigned set means the
+	// fake does not model assignments at all, so tests that care about
+	// something else are unaffected.
+	scopedTo []string
+	assigned []string
 
 	// allowed, when set, makes Authorize answer the capability it was asked
 	// for rather than ignoring it. Nil means every capability is granted,
@@ -155,6 +162,18 @@ func (f *fakeIdentity) Authorize(_ context.Context, presented, capability string
 		}
 	}
 	return api.Principal{}, api.ErrForbidden
+}
+
+// scopedTo records the campaign a scoped decision was asked about, so a test
+// can prove the route carried one rather than deciding against the tenant.
+func (f *fakeIdentity) AuthorizeIn(
+	ctx context.Context, presented, capability, campaignID string,
+) (api.Principal, error) {
+	f.scopedTo = append(f.scopedTo, campaignID)
+	if len(f.assigned) > 0 && !slices.Contains(f.assigned, campaignID) {
+		return api.Principal{}, api.ErrForbidden
+	}
+	return f.Authorize(ctx, presented, capability)
 }
 
 // The token flows, recorded and scripted like everything else on the fake.

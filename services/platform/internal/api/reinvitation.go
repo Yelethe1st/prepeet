@@ -21,7 +21,7 @@ type ReInvitations interface {
 // AuthorizeReInvitation records a recruiter's decision to let a candidate try
 // again, on the invitation handlers because it shares their campaign join.
 func (h *invitationHandlers) AuthorizeReInvitation(ctx context.Context, request prepeetapi.AuthorizeReInvitationRequestObject) (prepeetapi.AuthorizeReInvitationResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}

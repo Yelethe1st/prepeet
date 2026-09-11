@@ -1131,7 +1131,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: createCampaign
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: campaign.create
       summary: Start a draft campaign
       description: |
         A draft accepts configuration and issues nothing. The creator is put on
@@ -1238,7 +1238,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: openCampaign
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: campaign.manage
       summary: Freeze the configuration and begin issuing
       description: |
         Opening is the moment every pin is checked and frozen. The chosen
@@ -1308,7 +1308,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: grantCampaignAccess
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: campaign.manage
       summary: Put a member on the campaign
       description: |
         Only a recruiter already on the campaign may add another, enforced by
@@ -1342,7 +1342,7 @@ paths:
     put:
       tags: [recruiting]
       operationId: submitJobContext
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: campaign.manage
       summary: Set the job description and extract its requirements
       description: |
         Stores the job description a screening campaign draws on and replaces its
@@ -1423,7 +1423,7 @@ paths:
     patch:
       tags: [recruiting]
       operationId: correctRequirement
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: campaign.manage
       summary: Correct or reject an extracted requirement
       description: |
         A recruiter fixes an extracted requirement's wording or rejects one that
@@ -1970,7 +1970,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: issueInvitation
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: invitation.manage
       summary: Invite a candidate to the campaign
       description: |
         Mints a single-use, expiring link and emails it. Only the hash is
@@ -2024,7 +2024,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: revokeInvitation
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: invitation.manage
       summary: Stop a live invitation
       description: |
         Stops the link from being accepted. It does not delete the invitation,
@@ -2069,7 +2069,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: resendInvitation
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: invitation.manage
       summary: Send a fresh link to the same recipient
       description: |
         The recovery path when an email did not arrive: mints a new link to the
@@ -2350,7 +2350,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: authorizeReInvitation
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: invitation.manage
       summary: Let a candidate take the interview again
       description: |
         A recruiter's decision to let one candidate take one further screening
@@ -2394,7 +2394,7 @@ paths:
     post:
       tags: [recruiting]
       operationId: decideAccommodation
-      x-prepeet-capability: campaign.read
+      x-prepeet-capability: campaign.manage
       summary: Grant or decline an accommodation request
       description: |
         A recruiter on the campaign answers a request. The answer names the

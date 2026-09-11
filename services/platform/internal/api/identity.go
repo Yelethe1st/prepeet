@@ -99,6 +99,11 @@ type Identity interface {
 	// allowed; a denial is ErrForbidden however it was reached, because the
 	// decision's reason belongs to the audit record, not to the client.
 	Authorize(ctx context.Context, sessionToken, capability string) (Principal, error)
+	// AuthorizeIn decides the same capability about one campaign. A capability
+	// the catalogue scopes is refused unless the actor was assigned to that
+	// campaign; one it does not scope decides exactly as Authorize does, so a
+	// route may use this without knowing which kind it declares today.
+	AuthorizeIn(ctx context.Context, sessionToken, capability, campaignID string) (Principal, error)
 	// Lookup resolves a session token to who is acting. It returns
 	// ErrSessionRejected for a token that is missing, expired, retired or
 	// revoked, since none of those is a distinction the caller may act on.

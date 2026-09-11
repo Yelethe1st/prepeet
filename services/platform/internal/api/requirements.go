@@ -47,7 +47,7 @@ type Requirements interface {
 
 // SubmitJobContext stores the job description and extracts its requirements.
 func (h *invitationHandlers) SubmitJobContext(ctx context.Context, request prepeetapi.SubmitJobContextRequestObject) (prepeetapi.SubmitJobContextResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}
@@ -89,7 +89,7 @@ func (h *invitationHandlers) ListRequirements(ctx context.Context, request prepe
 
 // CorrectRequirement fixes or rejects one requirement.
 func (h *invitationHandlers) CorrectRequirement(ctx context.Context, request prepeetapi.CorrectRequirementRequestObject) (prepeetapi.CorrectRequirementResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}

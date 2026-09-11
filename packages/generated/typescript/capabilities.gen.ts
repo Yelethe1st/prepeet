@@ -24,6 +24,13 @@ export const CAPABILITIES = [
   // what happens to it.
   "appeal.raise",
 
+  // Starting a campaign draft. Unscoped of necessity: the campaign does
+  // not exist yet, so there is nothing to be assigned to. That makes it
+  // the one campaign write a tenant capability alone can authorise,
+  // which is why it is its own capability rather than part of
+  // campaign.manage.
+  "campaign.create",
+
   // Changing a campaign needs an explicit assignment to it. Tenant
   // membership is not authority over every campaign in the tenant.
   "campaign.manage",
@@ -86,7 +93,9 @@ export const CAPABILITIES = [
   "evaluation.review",
 
   // Issuing or revoking an invitation affects a candidate's access, so
-  // it is scoped to the campaign rather than to the tenant.
+  // it is scoped to the campaign rather than to the tenant. The scope
+  // was stated here in words before it was declared in the field, and
+  // only the words were right.
   "invitation.manage",
 
   // Reading invitations for a campaign the recruiter is assigned to.
@@ -224,6 +233,7 @@ export type Role = (typeof ROLES)[number];
  */
 export const BUNDLES = {
   admin: [
+    "campaign.create",
     "campaign.read",
     "campaign.manage",
     "invitation.read",
@@ -273,6 +283,7 @@ export const BUNDLES = {
     "plan.read",
   ],
   owner: [
+    "campaign.create",
     "campaign.read",
     "campaign.manage",
     "invitation.read",
@@ -297,6 +308,7 @@ export const BUNDLES = {
   ],
   recruiter: [
     "tenant.settings_read",
+    "campaign.create",
     "campaign.read",
     "campaign.manage",
     "invitation.read",
@@ -340,6 +352,7 @@ export const ROLE_REASONS = {
 export const CAPABILITY_REASONS = {
   "appeal.manage": "Handling a candidate's appeal against an evaluation, resolving a re-review included. Wider than raising one, because changing an evaluation's standing answers for the workspace.",
   "appeal.raise": "Raising a re-review of an evaluation. Asking the question is separate from answering it: anyone doing the recruiting work can flag an evaluation they can already read, and appeal.manage decides what happens to it.",
+  "campaign.create": "Starting a campaign draft. Unscoped of necessity: the campaign does not exist yet, so there is nothing to be assigned to. That makes it the one campaign write a tenant capability alone can authorise, which is why it is its own capability rather than part of campaign.manage.",
   "campaign.manage": "Changing a campaign needs an explicit assignment to it. Tenant membership is not authority over every campaign in the tenant.",
   "campaign.read": "Reading campaigns inside one tenant. Unscoped, because a recruiter may see which campaigns exist before being assigned to one.",
   "candidate.practice.delete_own": "Deleting practice history is irreversible, so it needs recent authentication rather than a session opened this morning.",
@@ -353,7 +366,7 @@ export const CAPABILITY_REASONS = {
   "evaluation.compare": "Comparing candidates. Scoped and step-up: comparison is off by default under responsible-hiring.md and is the most consequential thing a recruiter can do.",
   "evaluation.read_screen": "Reading a screening evaluation. Scoped, because an evaluation belongs to a campaign and not to everyone in the tenant.",
   "evaluation.review": "Recording a human review of an evaluation. Step-up, because it changes how a candidate is assessed.",
-  "invitation.manage": "Issuing or revoking an invitation affects a candidate's access, so it is scoped to the campaign rather than to the tenant.",
+  "invitation.manage": "Issuing or revoking an invitation affects a candidate's access, so it is scoped to the campaign rather than to the tenant. The scope was stated here in words before it was declared in the field, and only the words were right.",
   "invitation.read": "Reading invitations for a campaign the recruiter is assigned to.",
   "plan.draft": "Drafting an interview plan. Unpublished drafts change nothing, and the library refuses a draft that would treat two roles unequally before it is written at all.",
   "plan.publish": "Publishing a plan changes what every future candidate on it is asked, which is a larger change than the rubric they are judged by: a rubric reads answers, a plan decides whether an answer is ever given. Recent authentication, for the same reason rubric publication needs it.",
@@ -394,4 +407,5 @@ export const SCOPED_CAPABILITIES = [
   "evaluation.compare",
   "evaluation.read_screen",
   "evaluation.review",
+  "invitation.manage",
 ] as const;

@@ -20,7 +20,7 @@ func serveRequirements(t *testing.T, rec *stubRecruiting, req *stubRequirements)
 	t.Helper()
 	identity := &fakeIdentity{
 		principal: api.Principal{UserID: progressionUser, ActiveTenantID: campaignTenant},
-		allowed:   []authz.Capability{authz.CampaignRead},
+		allowed:   []authz.Capability{authz.CampaignRead, authz.CampaignManage},
 	}
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},

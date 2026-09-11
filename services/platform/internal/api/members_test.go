@@ -67,6 +67,23 @@ func (f *authorizingIdentity) Authorize(_ context.Context, _ string, capability 
 	return f.principal, nil
 }
 
+// AuthorizeIn records the same, plus the campaign the decision was about.
+//
+// Overridden rather than inherited: embedding would send a scoped route's
+// decision to the embedded Authorize and record nothing, so the contract test
+// would report every scoped operation as asking for no capability at all. It
+// did exactly that when the first route moved onto the scoped path.
+func (f *authorizingIdentity) AuthorizeIn(
+	_ context.Context, _ string, capability, campaignID string,
+) (api.Principal, error) {
+	f.asked = append(f.asked, capability)
+	f.scopedTo = append(f.scopedTo, campaignID)
+	if f.refuse != nil {
+		return api.Principal{}, f.refuse
+	}
+	return f.principal, nil
+}
+
 func serveMembers(t *testing.T, identity *authorizingIdentity, members *fakeMembers) http.Handler {
 	t.Helper()
 	handler, err := api.NewServer(api.ServerConfig{

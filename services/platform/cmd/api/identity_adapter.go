@@ -111,6 +111,31 @@ func (a identityAdapter) Authorize(ctx context.Context, sessionToken, capability
 	}, nil
 }
 
+// AuthorizeIn decides one capability about one campaign.
+//
+// The campaign identifier is carried as a scope rather than looked up, because
+// authorization is decided from the request and never by reading the resource:
+// a campaign nobody may reach must be refused without being fetched.
+func (a identityAdapter) AuthorizeIn(
+	ctx context.Context, sessionToken, capability, campaignID string,
+) (api.Principal, error) {
+	row, err := a.service.AuthorizeIn(ctx, sessionToken, authz.Capability(capability),
+		authz.Scope{Kind: authz.ScopeCampaign, Value: campaignID})
+	if err != nil {
+		var forbidden *identity.ForbiddenError
+		if errors.As(err, &forbidden) {
+			return api.Principal{}, api.ErrForbidden
+		}
+		return api.Principal{}, a.translate(err)
+	}
+	return api.Principal{
+		UserID:          row.UserID,
+		SessionID:       row.ID,
+		AuthenticatedAt: row.AuthenticatedAt,
+		ActiveTenantID:  row.ActiveTenantID,
+	}, nil
+}
+
 func (a identityAdapter) SelectTenant(ctx context.Context, sessionToken, tenantID string) (api.Principal, error) {
 	if err := a.service.SelectTenant(ctx, sessionToken, tenantID); err != nil {
 		return api.Principal{}, a.translate(err)

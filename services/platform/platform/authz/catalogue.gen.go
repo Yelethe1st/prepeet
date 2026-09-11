@@ -22,6 +22,13 @@ const (
 	// what happens to it.
 	AppealRaise Capability = "appeal.raise"
 
+	// Starting a campaign draft. Unscoped of necessity: the campaign does
+	// not exist yet, so there is nothing to be assigned to. That makes it
+	// the one campaign write a tenant capability alone can authorise,
+	// which is why it is its own capability rather than part of
+	// campaign.manage.
+	CampaignCreate Capability = "campaign.create"
+
 	// Changing a campaign needs an explicit assignment to it. Tenant
 	// membership is not authority over every campaign in the tenant.
 	CampaignManage Capability = "campaign.manage"
@@ -84,7 +91,9 @@ const (
 	EvaluationReview Capability = "evaluation.review"
 
 	// Issuing or revoking an invitation affects a candidate's access, so
-	// it is scoped to the campaign rather than to the tenant.
+	// it is scoped to the campaign rather than to the tenant. The scope
+	// was stated here in words before it was declared in the field, and
+	// only the words were right.
 	InvitationManage Capability = "invitation.manage"
 
 	// Reading invitations for a campaign the recruiter is assigned to.
@@ -196,6 +205,7 @@ const (
 var catalogue = map[Capability]Requirement{
 	AppealManage:                  {Tenant: true, Scope: ScopeCampaign},
 	AppealRaise:                   {Tenant: true, Scope: ScopeCampaign},
+	CampaignCreate:                {Tenant: true},
 	CampaignManage:                {Tenant: true, Scope: ScopeCampaign},
 	CampaignRead:                  {Tenant: true},
 	CandidatePracticeDeleteOwn:    {Owner: true, StepUp: true},
@@ -209,7 +219,7 @@ var catalogue = map[Capability]Requirement{
 	EvaluationCompare:             {Tenant: true, Scope: ScopeCampaign},
 	EvaluationReadScreen:          {Tenant: true, Scope: ScopeCampaign},
 	EvaluationReview:              {Tenant: true, Scope: ScopeCampaign},
-	InvitationManage:              {Tenant: true},
+	InvitationManage:              {Tenant: true, Scope: ScopeCampaign},
 	InvitationRead:                {Tenant: true},
 	PlanDraft:                     {Tenant: true},
 	PlanPublish:                   {Tenant: true, StepUp: true},
@@ -284,6 +294,7 @@ var bundles = map[Role][]Capability{
 	RoleAdmin: {
 		AppealManage,
 		AppealRaise,
+		CampaignCreate,
 		CampaignManage,
 		CampaignRead,
 		EvaluationReadScreen,
@@ -333,6 +344,7 @@ var bundles = map[Role][]Capability{
 	RoleOwner: {
 		AppealManage,
 		AppealRaise,
+		CampaignCreate,
 		CampaignManage,
 		CampaignRead,
 		EvaluationReadScreen,
@@ -355,6 +367,7 @@ var bundles = map[Role][]Capability{
 	},
 	RoleRecruiter: {
 		AppealRaise,
+		CampaignCreate,
 		CampaignManage,
 		CampaignRead,
 		EvaluationReadScreen,

@@ -112,6 +112,28 @@ func (h *campaignHandlers) caller(ctx context.Context) (Principal, *failure) {
 	return principal, nil
 }
 
+// callerIn authorizes a request that is about one campaign.
+//
+// The capability the contract declares is decided against that campaign rather
+// than against the tenant, so a member of the workspace who was never put on
+// this campaign is refused before any repository is asked. The join that
+// follows is still there and still load-bearing; this is the line of defence
+// it was previously standing in for on its own.
+func (h *campaignHandlers) callerIn(ctx context.Context, campaignID string) (Principal, *failure) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		refusal := h.authentication.rejectedSession(ctx)
+		return Principal{}, &refusal
+	}
+	principal, err := h.authentication.identity.AuthorizeIn(
+		ctx, presented, requiredCapabilityFrom(ctx), campaignID)
+	if err != nil {
+		refusal := h.authentication.failed(ctx, err)
+		return Principal{}, &refusal
+	}
+	return principal, nil
+}
+
 // CreateCampaign starts a draft.
 func (h *campaignHandlers) CreateCampaign(ctx context.Context, request prepeetapi.CreateCampaignRequestObject) (prepeetapi.CreateCampaignResponseObject, error) {
 	principal, refused := h.caller(ctx)
@@ -181,7 +203,7 @@ func (h *campaignHandlers) GetCampaign(ctx context.Context, request prepeetapi.G
 
 // OpenCampaign freezes a draft's configuration.
 func (h *campaignHandlers) OpenCampaign(ctx context.Context, request prepeetapi.OpenCampaignRequestObject) (prepeetapi.OpenCampaignResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}
@@ -211,7 +233,7 @@ func (h *campaignHandlers) OpenCampaign(ctx context.Context, request prepeetapi.
 
 // GrantCampaignAccess puts a member on the campaign.
 func (h *campaignHandlers) GrantCampaignAccess(ctx context.Context, request prepeetapi.GrantCampaignAccessRequestObject) (prepeetapi.GrantCampaignAccessResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}

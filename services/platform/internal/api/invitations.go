@@ -96,6 +96,28 @@ func (h *invitationHandlers) caller(ctx context.Context) (Principal, *failure) {
 	return principal, nil
 }
 
+// callerIn authorizes a request that is about one campaign.
+//
+// The capability the contract declares is decided against that campaign rather
+// than against the tenant, so a member of the workspace who was never put on
+// this campaign is refused before any repository is asked. The join that
+// follows is still there and still load-bearing; this is the line of defence
+// it was previously standing in for on its own.
+func (h *invitationHandlers) callerIn(ctx context.Context, campaignID string) (Principal, *failure) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		refusal := h.authentication.rejectedSession(ctx)
+		return Principal{}, &refusal
+	}
+	principal, err := h.authentication.identity.AuthorizeIn(
+		ctx, presented, requiredCapabilityFrom(ctx), campaignID)
+	if err != nil {
+		refusal := h.authentication.failed(ctx, err)
+		return Principal{}, &refusal
+	}
+	return principal, nil
+}
+
 // admit resolves the campaign for the caller through the join, or the refusal.
 func (h *invitationHandlers) admit(ctx context.Context, principal Principal, campaignID string) (Campaign, *failure) {
 	campaign, err := h.campaigns.CampaignForRecruiter(ctx, principal.ActiveTenantID, campaignID, principal.UserID)
@@ -133,7 +155,7 @@ func (h *invitationHandlers) ListInvitations(ctx context.Context, request prepee
 
 // IssueInvitation mints a link and emails it, to a recipient on an open campaign.
 func (h *invitationHandlers) IssueInvitation(ctx context.Context, request prepeetapi.IssueInvitationRequestObject) (prepeetapi.IssueInvitationResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}
@@ -156,7 +178,7 @@ func (h *invitationHandlers) IssueInvitation(ctx context.Context, request prepee
 
 // RevokeInvitation stops a live link without deleting the record it leaves.
 func (h *invitationHandlers) RevokeInvitation(ctx context.Context, request prepeetapi.RevokeInvitationRequestObject) (prepeetapi.RevokeInvitationResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}
@@ -177,7 +199,7 @@ func (h *invitationHandlers) RevokeInvitation(ctx context.Context, request prepe
 
 // ResendInvitation sends a fresh link to the same recipient, superseding the old.
 func (h *invitationHandlers) ResendInvitation(ctx context.Context, request prepeetapi.ResendInvitationRequestObject) (prepeetapi.ResendInvitationResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}

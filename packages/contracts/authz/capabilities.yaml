@@ -125,6 +125,14 @@ capabilities:
       Changing a campaign needs an explicit assignment to it. Tenant
       membership is not authority over every campaign in the tenant.
 
+  - name: campaign.create
+    tenant: true
+    reason: >-
+      Starting a campaign draft. Unscoped of necessity: the campaign does not
+      exist yet, so there is nothing to be assigned to. That makes it the one
+      campaign write a tenant capability alone can authorise, which is why it
+      is its own capability rather than part of campaign.manage.
+
   - name: campaign.read
     tenant: true
     reason: >-
@@ -133,9 +141,12 @@ capabilities:
 
   - name: invitation.manage
     tenant: true
+    scope: campaign
     reason: >-
       Issuing or revoking an invitation affects a candidate's access, so it
-      is scoped to the campaign rather than to the tenant.
+      is scoped to the campaign rather than to the tenant. The scope was
+      stated here in words before it was declared in the field, and only the
+      words were right.
 
   - name: invitation.read
     tenant: true
@@ -399,6 +410,7 @@ roles:
       itself is configured.
     capabilities:
       - tenant.settings_read
+      - campaign.create
       - campaign.read
       - campaign.manage
       - invitation.read
@@ -454,6 +466,7 @@ roles:
       to owner: what distinguishes an owner is being anchored to the
       workspace's creation, not holding more.
     capabilities:
+      - campaign.create
       - campaign.read
       - campaign.manage
       - invitation.read
@@ -483,6 +496,7 @@ roles:
       capabilities as admin; the anchor exists so a workspace always has an
       administrator nobody inside it can remove.
     capabilities:
+      - campaign.create
       - campaign.read
       - campaign.manage
       - invitation.read

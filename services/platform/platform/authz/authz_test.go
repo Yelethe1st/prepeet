@@ -61,9 +61,14 @@ func TestCapabilityNotHeldIsDenied(t *testing.T) {
 func TestHeldCapabilityIsAllowed(t *testing.T) {
 	t.Parallel()
 
+	// invitation.manage is campaign scoped, so holding it is half the answer
+	// and being on the campaign is the other half. The test names both, which
+	// is what a route now does.
 	ctx := recruiter(authz.InvitationManage)
+	ctx.Scopes = []authz.Scope{{Kind: authz.ScopeCampaign, Value: "cmp_1"}}
 
-	decision := ctx.Can(authz.InvitationManage, authz.Request{Tenant: tenantA}, now)
+	decision := ctx.Can(authz.InvitationManage,
+		authz.Request{Tenant: tenantA, Scope: &authz.Scope{Kind: authz.ScopeCampaign, Value: "cmp_1"}}, now)
 
 	if !decision.Allowed {
 		t.Errorf("a held capability was denied: %s", decision.Reason)

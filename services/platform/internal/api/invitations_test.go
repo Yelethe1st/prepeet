@@ -105,7 +105,13 @@ func serveInvitations(t *testing.T, recruiting *stubRecruiting, invitations *stu
 	t.Helper()
 	identity := &fakeIdentity{
 		principal: api.Principal{UserID: progressionUser, ActiveTenantID: campaignTenant},
-		allowed:   []authz.Capability{authz.CampaignRead},
+		// Reading and the two writes these routes declare. Holding only the
+		// read used to be enough to issue and revoke, which is the escalation
+		// the role matrix test now refuses; what a reader may do is proven
+		// there rather than by starving this harness.
+		allowed: []authz.Capability{
+			authz.CampaignRead, authz.InvitationManage, authz.CampaignManage,
+		},
 	}
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},

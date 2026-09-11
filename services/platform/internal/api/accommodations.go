@@ -107,7 +107,7 @@ func (h *screeningHandlers) ListAccommodations(ctx context.Context, request prep
 // DecideAccommodation is the recruiter answering, on the invitation handlers
 // because it shares their campaign join.
 func (h *invitationHandlers) DecideAccommodation(ctx context.Context, request prepeetapi.DecideAccommodationRequestObject) (prepeetapi.DecideAccommodationResponseObject, error) {
-	principal, refused := h.caller(ctx)
+	principal, refused := h.callerIn(ctx, request.CampaignID.String())
 	if refused != nil {
 		return *refused, nil
 	}

@@ -112,3 +112,38 @@ describe("TokenTrouble", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe("TokenTrouble, the way back", () => {
+  it("does not repeat the primary action as a second link", () => {
+    // The shape the verification screen was in: nowhere to send somebody for a
+    // fresh link, so the primary pointed at sign-in, and the standing link
+    // below it said the same words to the same place.
+    render(
+      <TokenTrouble
+        code="TOKEN_EXPIRED"
+        kind="verify_email"
+        requestHref="/login"
+        requestLabel="Back to sign in"
+      />,
+    );
+
+    expect(
+      screen.getAllByRole("link", { name: /back to sign in/i }),
+    ).toHaveLength(1);
+  });
+
+  it("still offers the way back when the action goes elsewhere", () => {
+    render(
+      <TokenTrouble
+        code="TOKEN_EXPIRED"
+        kind="verify_email"
+        requestHref="/resend-verification"
+        requestLabel="Email me a new link"
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: /back to sign in/i }),
+    ).toBeInTheDocument();
+  });
+});

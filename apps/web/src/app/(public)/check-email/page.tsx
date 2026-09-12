@@ -22,7 +22,10 @@ const changeAddress: Record<SentEmail["kind"], string> = {
   password_reset: "/forgot-password",
   magic_link: "/magic-link",
   otp: "/otp",
-  verify_email: "/register",
+  // Not /register. Somebody who mistyped their address during registration
+  // needs a link sent to the right one, and sending them back to the form that
+  // creates accounts invites a second account instead.
+  verify_email: "/resend-verification",
 };
 
 export default function CheckEmailPage() {

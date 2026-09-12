@@ -27,8 +27,8 @@ function VerifyEmail() {
       kind="verify_email"
       consume={confirmEmailVerification}
       checking="Checking the link you opened. This takes a couple of seconds."
-      requestHref="/login"
-      requestLabel="Back to sign in"
+      requestHref="/resend-verification"
+      requestLabel="Email me a new link"
       done={
         <div>
           <Banner tone="success">Your email address is confirmed.</Banner>

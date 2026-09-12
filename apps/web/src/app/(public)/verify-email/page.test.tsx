@@ -59,4 +59,38 @@ describe("VerifyEmailPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/nothing further is needed/i)).toBeInTheDocument();
   });
+
+  /**
+   * The way out of a dead link.
+   *
+   * This screen used to offer "Back to sign in" twice: once as its primary
+   * action, because there was no resend route to point at, and once as the
+   * standing link every trouble state carries. Two identical controls side by
+   * side, and neither of them the thing somebody arriving here actually needs.
+   */
+  it("offers a fresh link as the way forward, not a second way back", async () => {
+    confirmEmailVerification.mockRejectedValue(
+      new ApiError({ status: 422, code: "TOKEN_EXPIRED", message: "x" }),
+    );
+    render(<VerifyEmailPage />);
+
+    expect(
+      await screen.findByRole("link", { name: /new link/i }),
+    ).toHaveAttribute("href", "/resend-verification");
+  });
+
+  it("does not offer the same destination twice", async () => {
+    confirmEmailVerification.mockRejectedValue(
+      new ApiError({ status: 422, code: "TOKEN_EXPIRED", message: "x" }),
+    );
+    render(<VerifyEmailPage />);
+
+    await screen.findByRole("heading", { name: /expired/i });
+    // By label rather than by destination. Two links to "/" are fine when one
+    // is the wordmark and one says "About Prepeet"; two saying the same words
+    // are a person being asked to choose between identical options.
+    const labels = screen.getAllByRole("link").map((link) => link.textContent);
+
+    expect(new Set(labels).size, labels.join(", ")).toBe(labels.length);
+  });
 });

@@ -94,7 +94,16 @@ export function TokenTrouble({
             {requestLabel}
           </ButtonLink>
         ) : null}
-        <TextLink href="/login">Back to sign in</TextLink>
+        {/*
+          Suppressed when the primary action already goes here. Verification
+          had no resend route for a while, so its primary pointed at sign-in
+          and this rendered the same words and the same destination beside it.
+          A component that cannot draw its own action twice is a better answer
+          than remembering not to ask it to.
+        */}
+        {requestHref === "/login" ? null : (
+          <TextLink href="/login">Back to sign in</TextLink>
+        )}
       </div>
 
       <section className="mt-10 border-t border-border pt-5">

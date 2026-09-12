@@ -29,6 +29,7 @@ const routes = [
   "/check-email",
   "/reset-password",
   "/verify-email",
+  "/resend-verification",
   "/magic-link",
   "/otp",
   // WEB-05's destinations. The 404 sweep goes through a route that does not
@@ -49,6 +50,7 @@ const routesWithAnEmailInput = new Set([
   "/login",
   "/register",
   "/forgot-password",
+  "/resend-verification",
   "/magic-link",
   "/otp",
 ]);

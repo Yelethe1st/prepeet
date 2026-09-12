@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 
 import { AuthCard } from "@/features/auth/AuthCard";
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { RequestEmailForm } from "@/features/auth/RequestEmailForm";
 import { rememberSentEmail } from "@/features/auth/sentEmail";
 import { requestTokenEmail } from "@/lib/auth/api";
@@ -20,8 +20,8 @@ export default function ForgotPasswordPage() {
   const router = useRouter();
 
   return (
-    <AuthShell>
-      <AuthCard title="Reset your password">
+    <AuthColumn>
+      <AuthCard wide title="Reset your password">
         <RequestEmailForm
           kind="password_reset"
           request={requestTokenEmail}
@@ -31,6 +31,6 @@ export default function ForgotPasswordPage() {
           }}
         />
       </AuthCard>
-    </AuthShell>
+    </AuthColumn>
   );
 }

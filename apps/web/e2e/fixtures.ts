@@ -31,8 +31,33 @@ const stillness = `
   }
 `;
 
+/**
+ * The sign-in providers, answered by the fixture rather than by whatever API
+ * happens to be running.
+ *
+ * Same argument as stillness, for the same reason. A browser test has to
+ * measure the product, and this one measured the machine: the sign-in screen
+ * draws a button per configured provider, so it was 78 pixels taller against a
+ * local API with Google configured than against CI, which configures none. Six
+ * baselines failed on a developer's machine and passed in CI, and the cause was
+ * diagnosed as a stale baseline twice before anybody looked at the request.
+ *
+ * None is the default because none is what CI has and what the baselines show.
+ * A test that wants the buttons overrides this route itself, which makes the
+ * harder case something a test asks for rather than something it inherits.
+ */
+const noProviders = { providers: [] };
+
 export const test = base.extend({
   page: async ({ page }, use) => {
+    await page.route("**/api/v1/auth/oauth/providers", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(noProviders),
+      });
+    });
+
     await page.addInitScript((css) => {
       const apply = () => {
         const style = document.createElement("style");

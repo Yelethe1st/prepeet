@@ -204,6 +204,21 @@ test.describe("layout", () => {
    * clips rather than grows.
    */
   test("survives text being doubled", async ({ page }) => {
+    // With a provider button, which is the widest label this screen can draw
+    // and therefore the one that breaks first. The fixture answers no
+    // providers by default; asking for one here makes the hard case something
+    // this test chose rather than something it inherited from whichever API
+    // was running.
+    await page.route("**/api/v1/auth/oauth/providers", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          providers: [{ id: "google", label: "Google" }],
+        }),
+      });
+    });
+
     await page.goto("/login");
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
 

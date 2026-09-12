@@ -44,10 +44,15 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       // silently lose the invalid and focus treatments, which live in the
       // base string.
       className={[
-        "w-full rounded-md border border-border bg-surface px-3 py-2 text-base text-fg " +
-          "transition-colors placeholder:text-fg-muted hover:border-fg-muted " +
-          "focus:border-primary disabled:cursor-not-allowed disabled:bg-surface-3 " +
-          "disabled:text-fg-3 aria-invalid:border-danger",
+        // The prototype's `.input` rule, value for value: 40px minimum height,
+        // 8px by 12px of padding, the small type step, and the stronger of the
+        // two border tokens. The port had drifted to the base type step and
+        // the weaker border, which made every field in the product two pixels
+        // larger and one step fainter than the design it came from.
+        "min-h-10 w-full rounded-md border border-border-strong bg-surface px-3 py-2 " +
+          "text-sm text-fg transition-colors placeholder:text-fg-muted " +
+          "hover:border-fg-muted focus:border-primary disabled:cursor-not-allowed " +
+          "disabled:bg-surface-3 disabled:text-fg-3 aria-invalid:border-danger",
         icon === undefined ? "" : "pl-9",
         trailing === undefined ? "" : "pr-11",
         className,

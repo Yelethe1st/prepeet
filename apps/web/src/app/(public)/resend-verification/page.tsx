@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 
 import { AuthCard } from "@/features/auth/AuthCard";
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { RequestEmailForm } from "@/features/auth/RequestEmailForm";
 import { rememberSentEmail } from "@/features/auth/sentEmail";
 import { requestTokenEmail } from "@/lib/auth/api";
@@ -29,8 +29,8 @@ export default function ResendVerificationPage() {
   const router = useRouter();
 
   return (
-    <AuthShell>
-      <AuthCard title="Confirm your email address">
+    <AuthColumn>
+      <AuthCard wide title="Confirm your email address">
         <RequestEmailForm
           kind="verify_email"
           request={requestTokenEmail}
@@ -40,6 +40,6 @@ export default function ResendVerificationPage() {
           }}
         />
       </AuthCard>
-    </AuthShell>
+    </AuthColumn>
   );
 }

@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
 import { AuthCard } from "@/features/auth/AuthCard";
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { TokenConsumer } from "@/features/auth/TokenConsumer";
 import { Banner, TextLink } from "@/shared/components";
 import { confirmEmailVerification } from "@/lib/auth/api";
@@ -56,12 +56,12 @@ function VerifyEmail() {
 
 export default function VerifyEmailPage() {
   return (
-    <AuthShell>
-      <AuthCard title="Confirming your email address">
+    <AuthColumn>
+      <AuthCard wide title="Confirming your email address">
         <Suspense fallback={null}>
           <VerifyEmail />
         </Suspense>
       </AuthCard>
-    </AuthShell>
+    </AuthColumn>
   );
 }

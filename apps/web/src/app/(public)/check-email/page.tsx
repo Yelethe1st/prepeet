@@ -1,7 +1,7 @@
 "use client";
 
 import { AuthCard } from "@/features/auth/AuthCard";
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { CheckEmailPanel } from "@/features/auth/CheckEmailPanel";
 import { useSentEmail } from "@/features/auth/sentEmail";
 import type { SentEmail } from "@/features/auth/sentEmail";
@@ -33,8 +33,8 @@ export default function CheckEmailPage() {
   const kind = sent?.kind ?? "password_reset";
 
   return (
-    <AuthShell>
-      <AuthCard title="Check your email">
+    <AuthColumn>
+      <AuthCard wide title="Check your email">
         <CheckEmailPanel
           kind={kind}
           email={sent?.email ?? ""}
@@ -42,6 +42,6 @@ export default function CheckEmailPage() {
           changeAddressHref={changeAddress[kind]}
         />
       </AuthCard>
-    </AuthShell>
+    </AuthColumn>
   );
 }

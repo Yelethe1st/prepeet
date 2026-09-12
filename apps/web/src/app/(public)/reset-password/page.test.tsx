@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,10 +56,14 @@ describe("ResetPasswordPage", () => {
     );
     // Success routes to sign-in rather than issuing a session: the reset just
     // revoked every session, including any this browser held.
-    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute(
-      "href",
-      "/login",
-    );
+    //
+    // Scoped to the card. The single-column layout's footer also links to
+    // sign-in, as the prototype's does, so an unscoped query finds two.
+    expect(
+      within(screen.getByRole("main")).getByRole("link", {
+        name: /sign in/i,
+      }),
+    ).toHaveAttribute("href", "/login");
   });
 
   it("shows the trouble screen when the link is dead", async () => {

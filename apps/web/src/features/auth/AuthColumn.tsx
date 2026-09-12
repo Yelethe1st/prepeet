@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { Wordmark } from "@/shared/components";
+import { ThemeToggle, Wordmark } from "@/shared/components";
 
 /**
  * The single-column authentication layout, ported from `.auth-full`.
@@ -30,10 +30,9 @@ export function AuthColumn({ children }: { children: ReactNode }) {
       </a>
 
       {/*
-        No theme toggle, though the prototype's `.auth-top` carries one. The
-        two-panel layout has never had one either, and a toggle that appears on
-        this screen and not on sign-in reads as a bug rather than as a feature.
-        It belongs on both or neither, which is a decision about the shell.
+        The toggle the prototype puts in `.auth-top`. On both authentication
+        layouts, because a toggle that appears on one screen and not the next
+        reads as a bug rather than as a feature.
       */}
       <div className="flex items-center justify-between gap-3">
         <Link
@@ -44,6 +43,7 @@ export function AuthColumn({ children }: { children: ReactNode }) {
           <Wordmark />
           Prepeet
         </Link>
+        <ThemeToggle />
       </div>
 
       <main className="flex flex-1 flex-col justify-center" id="main-content">

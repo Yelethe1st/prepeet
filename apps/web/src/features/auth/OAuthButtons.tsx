@@ -119,6 +119,10 @@ export function OAuthButtons({ redirectTo }: { redirectTo?: string }) {
             key={provider.id}
             variant="secondary"
             block
+            // `.oauth-btn` left-aligns its content and widens the gap to 12px,
+            // so the marks line up down the column and the three labels start
+            // at the same x rather than each floating at its own offset.
+            align="start"
             busy={begin.isPending && begin.variables === provider.id}
             busyLabel={`Opening ${provider.label}…`}
             onClick={() => begin.mutate(provider.id)}
@@ -131,7 +135,15 @@ export function OAuthButtons({ redirectTo }: { redirectTo?: string }) {
             >
               {markFor(provider).letter}
             </span>
-            <span>Continue with {provider.label}</span>
+            {/*
+              Wrapping allowed, against `.btn`'s nowrap. At 200% text in a
+              320px viewport "Continue with Microsoft" on one line is wider
+              than the screen, and the document then scrolls sideways, which
+              WCAG 1.4.4 counts as a loss of content. The button grows instead.
+            */}
+            <span className="text-left whitespace-normal">
+              Continue with {provider.label}
+            </span>
           </Button>
         ))}
       </div>
@@ -145,7 +157,8 @@ export function OAuthButtons({ redirectTo }: { redirectTo?: string }) {
         </p>
       )}
 
-      <p className="mt-6 flex items-center gap-3 text-2xs tracking-[0.08em] text-fg-3 uppercase">
+      {/* `.or`: 11px, 700, 0.1em of tracking, with a rule either side. */}
+      <p className="mt-6 flex items-center gap-3 text-2xs font-bold tracking-[0.1em] text-fg-3 uppercase">
         <span className="h-px flex-1 bg-border" />
         or sign in with email
         <span className="h-px flex-1 bg-border" />

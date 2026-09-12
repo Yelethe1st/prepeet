@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
 import { AuthCard } from "@/features/auth/AuthCard";
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { RequestEmailForm } from "@/features/auth/RequestEmailForm";
 import { rememberSentEmail } from "@/features/auth/sentEmail";
 import { TokenConsumer } from "@/features/auth/TokenConsumer";
@@ -70,12 +70,12 @@ function MagicLink() {
 
 export default function MagicLinkPage() {
   return (
-    <AuthShell>
-      <AuthCard title="Sign in by email">
+    <AuthColumn>
+      <AuthCard wide title="Sign in by email">
         <Suspense fallback={null}>
           <MagicLink />
         </Suspense>
       </AuthCard>
-    </AuthShell>
+    </AuthColumn>
   );
 }

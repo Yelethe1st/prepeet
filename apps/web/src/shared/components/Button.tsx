@@ -24,6 +24,15 @@ export interface ButtonProps extends Omit<
   /** Fills the width of its container, as the sign-in button does. */
   block?: boolean;
   /**
+   * Where the label sits. Centred by default, as `.btn` sets it.
+   *
+   * `start` is the prototype's `.oauth-btn`, which left-aligns its content and
+   * widens the gap to 12px so the provider marks line up down the column and
+   * the three labels start at the same x. Centred, each label floats at a
+   * different offset and the row reads as three unrelated buttons.
+   */
+  align?: "center" | "start";
+  /**
    * Shows the button as working and prevents a second submission.
    *
    * Separate from `disabled` because they mean different things to a person: a
@@ -42,7 +51,7 @@ export interface ButtonProps extends Omit<
  * tokens.css arrives here without this file being touched.
  */
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-md font-semibold leading-none " +
+  "inline-flex items-center gap-2 font-semibold leading-none " +
   "whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60";
 
 const variants: Record<ButtonVariant, string> = {
@@ -53,10 +62,17 @@ const variants: Record<ButtonVariant, string> = {
   danger: "bg-danger text-primary-fg hover:bg-danger-hover",
 };
 
+/**
+ * Height, padding, type size and radius per size, as `.btn`, `.btn-sm` and
+ * `.btn-lg` set them. The radius is part of the size and had been fixed at
+ * `--r-md` for all three: the prototype's large button is `--r-lg`, which is
+ * what makes a 48px call to action read as one rather than as a tall version
+ * of the default.
+ */
 const sizes: Record<ButtonSize, string> = {
-  sm: "min-h-8 px-3 text-xs",
-  md: "min-h-10 px-4 text-sm",
-  lg: "min-h-12 px-5 text-base",
+  sm: "min-h-8 rounded-sm px-3 text-xs",
+  md: "min-h-10 rounded-md px-4 text-sm",
+  lg: "min-h-12 rounded-lg px-[22px] text-base",
 };
 
 /**
@@ -70,6 +86,7 @@ export function Button({
   variant = "primary",
   size = "md",
   block = false,
+  align = "center",
   busy = false,
   busyLabel,
   disabled,
@@ -81,7 +98,13 @@ export function Button({
     <button
       {...rest}
       type={type}
-      className={[base, variants[variant], sizes[size], block ? "w-full" : ""]
+      className={[
+        base,
+        variants[variant],
+        sizes[size],
+        align === "start" ? "justify-start gap-3" : "justify-center",
+        block ? "w-full" : "",
+      ]
         .filter(Boolean)
         .join(" ")}
       // Disabled while busy so the second click does nothing, and announced as
@@ -106,18 +129,26 @@ export function ButtonLink({
   variant = "primary",
   size = "md",
   block = false,
+  align = "center",
   children,
   ...rest
 }: {
   variant?: ButtonVariant;
   size?: ButtonSize;
   block?: boolean;
+  align?: "center" | "start";
   children: React.ReactNode;
 } & React.AnchorHTMLAttributes<HTMLAnchorElement>) {
   return (
     <a
       {...rest}
-      className={[base, variants[variant], sizes[size], block ? "w-full" : ""]
+      className={[
+        base,
+        variants[variant],
+        sizes[size],
+        align === "start" ? "justify-start gap-3" : "justify-center",
+        block ? "w-full" : "",
+      ]
         .filter(Boolean)
         .join(" ")}
     >

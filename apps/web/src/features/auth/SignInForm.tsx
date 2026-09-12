@@ -136,8 +136,15 @@ export function SignInForm({ signIn, onSignedIn }: SignInFormProps) {
         // Beside the label, where the prototype puts it. At the foot of the
         // form it is something you find after failing; here it is an option
         // while you are still deciding whether you remember the password.
+        // 12px and semibold, which is what the prototype sets on this anchor
+        // directly. TextLink takes its size from the sentence it sits in, and
+        // this one sits beside a label rather than in a sentence, so the size
+        // is stated here: unstated it inherited 15px and shouted over the
+        // "Password" label it is meant to sit quietly beside.
         labelAction={
-          <TextLink href="/forgot-password">Forgot your password?</TextLink>
+          <span className="text-xs">
+            <TextLink href="/forgot-password">Forgot your password?</TextLink>
+          </span>
         }
       />
 

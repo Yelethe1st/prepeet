@@ -2,7 +2,7 @@ import { Accessibility, Lock, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { Icon, Wordmark } from "@/shared/components";
+import { Icon, ThemeToggle, Wordmark } from "@/shared/components";
 
 /**
  * What the panel promises, and the four things it promises.
@@ -97,14 +97,24 @@ export function AuthShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex flex-col px-6 py-8 sm:px-12">
-        <Link
-          href="/"
-          aria-label="Prepeet home"
-          className="flex items-center gap-2.5 self-start text-[18px] font-bold tracking-[-0.02em] text-fg no-underline"
-        >
-          <Wordmark />
-          Prepeet
-        </Link>
+        {/*
+          Brand left, theme toggle right, as the prototype's `.auth-top` is on
+          every authentication screen. The port had carried neither toggle,
+          which left the theme choice reachable only from the marketing site
+          and the signed-in shell: somebody arriving straight at a sign-in
+          link had no way to change it.
+        */}
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            href="/"
+            aria-label="Prepeet home"
+            className="flex items-center gap-2.5 text-[18px] font-bold tracking-[-0.02em] text-fg no-underline"
+          >
+            <Wordmark />
+            Prepeet
+          </Link>
+          <ThemeToggle />
+        </div>
 
         <main
           className="flex flex-1 flex-col justify-center py-8"

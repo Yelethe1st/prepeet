@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { AuthCard } from "@/features/auth/AuthCard";
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { ResetPasswordForm } from "@/features/auth/ResetPasswordForm";
 import { TokenTrouble } from "@/features/auth/TokenTrouble";
 import type { TokenTroubleCode } from "@/features/auth/TokenTrouble";
@@ -64,13 +64,13 @@ function ResetPassword() {
 
 export default function ResetPasswordPage() {
   return (
-    <AuthShell>
-      <AuthCard title="Choose a new password">
+    <AuthColumn>
+      <AuthCard wide title="Choose a new password">
         {/* useSearchParams needs a boundary in the app router. */}
         <Suspense fallback={null}>
           <ResetPassword />
         </Suspense>
       </AuthCard>
-    </AuthShell>
+    </AuthColumn>
   );
 }

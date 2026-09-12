@@ -34,8 +34,10 @@ describe("AuthShell", () => {
       </AuthShell>,
     );
 
+    // Named, because the shell now carries a theme toggle of its own and an
+    // unnamed query finds both.
     expect(screen.getByRole("main")).toContainElement(
-      screen.getByRole("button"),
+      screen.getByRole("button", { name: "Sign in" }),
     );
   });
 
@@ -97,5 +99,19 @@ describe("AuthShell", () => {
     );
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+  it("offers the theme toggle the prototype puts on every auth screen", () => {
+    // Neither layout carried one, which left the theme choice reachable only
+    // from the marketing site and the signed-in shell. Somebody arriving
+    // straight at a sign-in link had no way to change it.
+    render(
+      <AuthShell>
+        <p>Content</p>
+      </AuthShell>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: /theme|dark|light/i }),
+    ).toBeInTheDocument();
   });
 });

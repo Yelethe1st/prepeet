@@ -1,4 +1,5 @@
 import { ResultsScreen } from "@/features/results/ResultsScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The outcome destination: information-architecture's
@@ -13,16 +14,10 @@ export default async function ResultsPage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Outcome and evidence</h1>
-          <p className="page-desc">
-            The record of this session: each competency&apos;s result, the exact
-            sentences behind it, and the transcript. This page is read-only and
-            never changes.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Outcome and evidence"
+        description="The record of this session: each competency's result, the exact sentences behind it, and the transcript. This page is read-only and never changes."
+      />
       <section aria-label="Outcome and evidence" className="mt-6">
         <ResultsScreen sessionId={id} />
       </section>

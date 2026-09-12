@@ -61,9 +61,14 @@ function Authenticated({ children }: { children: ReactNode }) {
 
   if (session.status === "unavailable" || session.user === null) {
     return (
-      <main id="main-content" className="app-content">
-        <h1>Prepeet is not reachable</h1>
-        <p className="lead">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-content px-4 pt-6 pb-12 sm:px-6"
+      >
+        <h1 className="font-display text-2xl tracking-[-0.02em]">
+          Prepeet is not reachable
+        </h1>
+        <p className="mt-1 max-w-[640px] text-sm leading-[1.5] text-fg-2">
           We could not load your account. This is usually brief. Try again in a
           moment.
         </p>

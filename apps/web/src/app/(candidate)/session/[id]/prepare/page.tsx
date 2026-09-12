@@ -1,4 +1,5 @@
 import { PrepareScreen } from "@/features/prepare/PrepareScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The prepare destination: information-architecture's
@@ -13,15 +14,10 @@ export default async function PreparePage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Prepare</h1>
-          <p className="page-desc">
-            Read the brief, check your microphone, then start when you are
-            ready. Nothing is recorded until you press start.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Prepare"
+        description="Read the brief, check your microphone, then start when you are ready. Nothing is recorded until you press start."
+      />
       <section aria-label="Preparation" className="mt-6">
         <PrepareScreen sessionId={id} />
       </section>

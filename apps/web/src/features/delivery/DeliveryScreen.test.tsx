@@ -823,7 +823,9 @@ describe("a delivery that will never arrive", () => {
  */
 describe("a failure that is not the delivery's own", () => {
   it("offers a retry that asks again rather than reloading the page", async () => {
-    vi.mocked(api.getDelivery).mockRejectedValue(new ApiError({ status: 500, message: "boom", requestId: "x" }));
+    vi.mocked(api.getDelivery).mockRejectedValue(
+      new ApiError({ status: 500, message: "boom", requestId: "x" }),
+    );
     vi.mocked(api.getTranscript).mockResolvedValue(transcript);
     vi.mocked(api.getBaseline).mockResolvedValue(absentBaseline);
     vi.mocked(api.getInterview).mockResolvedValue(plainSession);
@@ -874,7 +876,9 @@ describe("listening back", () => {
       "recording-candidate",
     )) as HTMLAudioElement;
     const why = await screen.findByTestId("why-deliberate_pause");
-    await userEvent.click(within(why).getByRole("button", { name: /jump to/i }));
+    await userEvent.click(
+      within(why).getByRole("button", { name: /jump to/i }),
+    );
 
     expect(audio.currentTime).toBe(61);
   });
@@ -940,16 +944,18 @@ describe("drills", () => {
         subject_id: "fluency",
       }),
     );
-    expect(await screen.findByTestId("added-deliberate_pause")).toHaveTextContent(
-      /added to your goals/i,
-    );
+    expect(
+      await screen.findByTestId("added-deliberate_pause"),
+    ).toHaveTextContent(/added to your goals/i);
   });
 
   it("says nothing was saved when adding a goal fails", async () => {
     vi.mocked(goalsApi.createGoal).mockRejectedValue(new Error("offline"));
     renderDelivery();
 
-    await userEvent.click(await screen.findByTestId("add-goal-deliberate_pause"));
+    await userEvent.click(
+      await screen.findByTestId("add-goal-deliberate_pause"),
+    );
 
     expect(await screen.findByText(/nothing was changed/i)).toBeInTheDocument();
     expect(screen.queryByTestId("added-deliberate_pause")).toBeNull();

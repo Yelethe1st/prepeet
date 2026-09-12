@@ -114,7 +114,11 @@ describe("NotificationSection", () => {
   it("keeps an existing window rather than replacing it", async () => {
     renderSection({
       ...profile,
-      quiet_hours: { start_minute: 60, end_minute: 300, time_zone: "Europe/London" },
+      quiet_hours: {
+        start_minute: 60,
+        end_minute: 300,
+        time_zone: "Europe/London",
+      },
     });
 
     expect(await screen.findByTestId("quiet-from")).toHaveValue("01:00");
@@ -154,11 +158,9 @@ describe("NotificationSection", () => {
   it("suggests UTC when the browser will not say where it is", async () => {
     // A locked-down browser throws rather than answering. The suggestion
     // falls back rather than the section failing to render.
-    const resolved = vi
-      .spyOn(Intl, "DateTimeFormat")
-      .mockImplementation(() => {
-        throw new Error("no zone available");
-      });
+    const resolved = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(() => {
+      throw new Error("no zone available");
+    });
     try {
       renderSection();
       await userEvent.click(await screen.findByTestId("quiet-hours-on"));
@@ -185,7 +187,9 @@ describe("NotificationSection", () => {
       expect(vi.mocked(api.saveProfile)).toHaveBeenCalledWith(
         expect.objectContaining({
           notify_product_updates: true,
-          quiet_hours: expect.objectContaining({ time_zone: "Pacific/Auckland" }),
+          quiet_hours: expect.objectContaining({
+            time_zone: "Pacific/Auckland",
+          }),
         }),
       ),
     );

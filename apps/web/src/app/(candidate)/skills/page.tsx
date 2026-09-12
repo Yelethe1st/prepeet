@@ -1,4 +1,5 @@
 import { SkillsSection } from "@/features/skills/SkillsSection";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The candidate's competencies over time, and the evidence behind each.
@@ -10,16 +11,10 @@ import { SkillsSection } from "@/features/skills/SkillsSection";
 export default function SkillsPage() {
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Skills</h1>
-          <p className="page-desc">
-            What your practice sessions have shown, competency by competency.
-            Open any row to read the evidence behind it, with the date it was
-            measured and the rubric that judged it.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Skills"
+        description="What your practice sessions have shown, competency by competency. Open any row to read the evidence behind it, with the date it was measured and the rubric that judged it."
+      />
       <section aria-label="Your competencies" className="mt-6">
         <SkillsSection />
       </section>

@@ -1,4 +1,5 @@
 import { CampaignsScreen } from "@/features/campaigns/CampaignsScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The campaigns destination: every campaign in the workspace, and the way
@@ -9,15 +10,10 @@ import { CampaignsScreen } from "@/features/campaigns/CampaignsScreen";
 export default function CampaignsPage() {
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Campaigns</h1>
-          <p className="page-desc">
-            A campaign fixes one interview configuration, so every candidate it
-            invites sits the same interview. Open one to see its roster.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Campaigns"
+        description="A campaign fixes one interview configuration, so every candidate it invites sits the same interview. Open one to see its roster."
+      />
       <section aria-label="Campaigns" className="mt-6">
         <CampaignsScreen />
       </section>

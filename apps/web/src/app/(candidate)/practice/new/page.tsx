@@ -1,4 +1,5 @@
 import { Wizard } from "@/features/interview/Wizard";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The practice configuration wizard's destination. The URL's query carries
@@ -27,16 +28,10 @@ export default async function NewPracticeInterviewPage({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Start a practice interview</h1>
-          <p className="page-desc">
-            Role, shape, interviewer and length - every option comes from the
-            catalogue, and your choices are checked again on the server before
-            anything is composed.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Start a practice interview"
+        description="Role, shape, interviewer and length - every option comes from the catalogue, and your choices are checked again on the server before anything is composed."
+      />
       <section aria-label="Configuration" className="mt-6">
         <Wizard
           initialStep={Number.isNaN(step) ? 1 : step}

@@ -1,4 +1,5 @@
 import { LiveScreen } from "@/features/live/LiveScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The live interview destination: information-architecture's
@@ -14,11 +15,7 @@ export default async function LivePage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Interview</h1>
-        </div>
-      </div>
+      <PageHeader title="Interview" />
       <section aria-label="Live interview" className="mt-6">
         <LiveScreen sessionId={id} />
       </section>

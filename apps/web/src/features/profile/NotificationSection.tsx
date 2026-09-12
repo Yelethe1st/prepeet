@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { Button, Input } from "@/shared/components";
+
 import { getProfile, saveProfile, type CandidateProfile } from "./api";
 
 /**
@@ -65,7 +67,9 @@ export function NotificationSection() {
       }}
     >
       <fieldset className="space-y-2">
-        <legend className="text-sm font-semibold">What we write to you about</legend>
+        <legend className="text-sm font-semibold">
+          What we write to you about
+        </legend>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -131,9 +135,8 @@ export function NotificationSection() {
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-2">
               From
-              <input
+              <Input
                 type="time"
-                className="input"
                 value={asTime(quiet.start_minute)}
                 onChange={(event) =>
                   update({
@@ -148,9 +151,8 @@ export function NotificationSection() {
             </label>
             <label className="flex items-center gap-2">
               until
-              <input
+              <Input
                 type="time"
-                className="input"
                 value={asTime(quiet.end_minute)}
                 onChange={(event) =>
                   update({
@@ -165,9 +167,8 @@ export function NotificationSection() {
             </label>
             <label className="flex items-center gap-2">
               in
-              <input
+              <Input
                 type="text"
-                className="input"
                 value={quiet.time_zone ?? ""}
                 placeholder={guessZone()}
                 onChange={(event) =>
@@ -183,9 +184,9 @@ export function NotificationSection() {
       </fieldset>
 
       <div className="flex items-center gap-3">
-        <button type="submit" className="btn btn-primary" disabled={save.isPending}>
+        <Button type="submit" busy={save.isPending}>
           Save preferences
-        </button>
+        </Button>
         {save.isSuccess && (
           <span className="text-sm text-fg-2" data-testid="saved">
             Saved.

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ButtonHTMLAttributes, Ref, ReactNode } from "react";
 
 /**
@@ -124,6 +125,18 @@ export function Button({
  * component rather than an `as` prop on Button, because a button that submits
  * and a link that navigates differ in every way assistive technology cares
  * about, and one component pretending to be both hides which one it is.
+ *
+ * # Which element it renders
+ *
+ * A route inside the application goes through next/link, so pressing it is a
+ * client navigation rather than a full document load. That matters more here
+ * than it sounds: the screens this replaced were written as `<Link>` with the
+ * prototype's `.btn` class on them, and swapping them for a plain anchor would
+ * have fixed their appearance by making every one of them reload the page.
+ *
+ * Anything else keeps the plain anchor. An absolute URL is another origin, and
+ * a bare fragment is a scroll within the page somebody is already on: routing
+ * either through the router would be a navigation where none was asked for.
  */
 export function ButtonLink({
   variant = "primary",
@@ -139,19 +152,29 @@ export function ButtonLink({
   align?: "center" | "start";
   children: React.ReactNode;
 } & React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const className = [
+    base,
+    variants[variant],
+    sizes[size],
+    align === "start" ? "justify-start gap-3" : "justify-center",
+    block ? "w-full" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const internal = rest.href !== undefined && rest.href.startsWith("/");
+
+  if (internal) {
+    const { href, ...anchor } = rest;
+    return (
+      <Link {...anchor} href={href as string} className={className}>
+        {children}
+      </Link>
+    );
+  }
+
   return (
-    <a
-      {...rest}
-      className={[
-        base,
-        variants[variant],
-        sizes[size],
-        align === "start" ? "justify-start gap-3" : "justify-center",
-        block ? "w-full" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
+    <a {...rest} className={className}>
       {children}
     </a>
   );

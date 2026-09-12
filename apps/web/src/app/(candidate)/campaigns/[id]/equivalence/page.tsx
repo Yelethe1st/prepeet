@@ -1,4 +1,5 @@
 import { EquivalenceScreen } from "@/features/campaigns/EquivalenceScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * Whether this campaign offered its candidates the same interview.
@@ -21,17 +22,10 @@ export default async function EquivalencePage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Equal opportunity</h1>
-          <p className="page-desc">
-            Whether every candidate in this campaign was offered the same
-            required coverage, within the same limits on follow-up questions.
-            This is about what the interview offered them, not how they
-            answered.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Equal opportunity"
+        description="Whether every candidate in this campaign was offered the same required coverage, within the same limits on follow-up questions. This is about what the interview offered them, not how they answered."
+      />
       <section aria-label="Campaign equivalence report" className="mt-6">
         <EquivalenceScreen campaignId={id} />
       </section>

@@ -1,4 +1,5 @@
 import { SettingsSection } from "@/features/settings/SettingsSection";
+import { PageHeader } from "@/shared/components";
 
 /**
  * How this workspace is configured.
@@ -10,16 +11,10 @@ import { SettingsSection } from "@/features/settings/SettingsSection";
 export default function WorkspaceSettingsPage() {
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Workspace settings</h1>
-          <p className="page-desc">
-            The name candidates see, and the defaults new campaigns start from.
-            Changes apply to campaigns opened afterwards, never to ones already
-            running.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Workspace settings"
+        description="The name candidates see, and the defaults new campaigns start from. Changes apply to campaigns opened afterwards, never to ones already running."
+      />
       <section aria-label="Workspace settings" className="mt-6">
         <SettingsSection />
       </section>

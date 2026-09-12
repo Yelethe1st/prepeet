@@ -1,4 +1,5 @@
 import { ReviewScreen } from "@/features/campaigns/ReviewScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The review destination: REV-02. Evidence first, decision second, and the
@@ -13,15 +14,10 @@ export default async function ReviewPage({
   const { id, sessionId } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Screening review</h1>
-          <p className="page-desc">
-            Evidence first, decision second. Reading this page is recorded in
-            the audit log.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Screening review"
+        description="Evidence first, decision second. Reading this page is recorded in the audit log."
+      />
       <section aria-label="Screening review" className="mt-6">
         <ReviewScreen campaignId={id} sessionId={sessionId} />
       </section>

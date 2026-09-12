@@ -210,10 +210,17 @@ describe("colour utilities resolve to mapped tokens", () => {
       // `border-l-ev-supprting` names `border-ev-supprting`. The file and the
       // token are both still in the message, which is what sends somebody to
       // the right line.
-      const source = readFileSync(file, "utf8").replace(
-        /\bborder-(?:t|b|l|r|x|y|s|e)-/g,
-        "border-",
-      );
+      //
+      // Comments are dropped before any of that. This check reads the whole
+      // file rather than the class attributes, so a comment explaining why a
+      // card transitions its border colour was reported as a utility called
+      // `border-color` that generates no CSS. It was right that the string
+      // generates nothing and wrong that it was ever a utility, and the only
+      // way to satisfy it was to stop writing the explanation down.
+      const source = readFileSync(file, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, "")
+        .replace(/\bborder-(?:t|b|l|r|x|y|s|e)-/g, "border-");
       for (const match of source.matchAll(
         /(?:text|bg|border)-([a-z][a-z0-9-]*)/g,
       )) {

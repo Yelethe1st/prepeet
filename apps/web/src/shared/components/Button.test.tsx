@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import { Button } from "./Button";
+import { Button, ButtonLink } from "./Button";
 
 describe("Button", () => {
   it("defaults to type button, so it cannot submit a form by accident", () => {
@@ -123,5 +123,41 @@ describe("Button", () => {
     );
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * ButtonLink replaced a dozen call sites written as `<Link className="btn">`,
+ * a class the application never defined. Fixing their appearance by swapping
+ * in a plain anchor would have made every one of them reload the page, so
+ * which element it renders is worth pinning.
+ */
+describe("where a button-shaped link goes", () => {
+  it("routes an in-app destination through the router", () => {
+    render(<ButtonLink href="/practice">Back to practice</ButtonLink>);
+
+    // next/link renders an anchor, so the href is the observable part; what
+    // this asserts is that the destination survives the indirection.
+    expect(
+      screen.getByRole("link", { name: "Back to practice" }),
+    ).toHaveAttribute("href", "/practice");
+  });
+
+  it("leaves a fragment and another origin as plain anchors", () => {
+    render(
+      <>
+        <ButtonLink href="#how">How it works</ButtonLink>
+        <ButtonLink href="https://status.prepeet.example">Status</ButtonLink>
+      </>,
+    );
+
+    expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+      "href",
+      "#how",
+    );
+    expect(screen.getByRole("link", { name: "Status" })).toHaveAttribute(
+      "href",
+      "https://status.prepeet.example",
+    );
   });
 });

@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 
 import {
   ErrorState,
@@ -12,6 +11,7 @@ import {
 import { ApiError } from "@/lib/api/client";
 
 import { getInterview, type InterviewSession } from "./api";
+import { Button, ButtonLink } from "@/shared/components";
 
 /**
  * The completion receipt and processing status - SES-08, from the
@@ -54,13 +54,9 @@ export function CompleteScreen({ sessionId }: { sessionId: string }) {
         what="The session's status could not be loaded"
         safe="The session itself is unaffected; whatever it reached is stored."
         action={
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void session.refetch()}
-          >
+          <Button variant="secondary" onClick={() => void session.refetch()}>
             Try again
-          </button>
+          </Button>
         }
         reference={failure?.requestId ?? "no request id"}
       />
@@ -93,12 +89,14 @@ function StatusBody({ session }: { session: InterviewSession }) {
           <p className="mt-2 text-sm text-fg-2">
             The receipt appears here once the interview ends.
           </p>
-          <Link
-            className="btn btn-secondary mt-4 inline-block"
-            href={`/session/${session.id}/live`}
-          >
-            Back to the interview
-          </Link>
+          <div className="mt-4">
+            <ButtonLink
+              variant="secondary"
+              href={`/session/${session.id}/live`}
+            >
+              Back to the interview
+            </ButtonLink>
+          </div>
         </section>
       );
   }
@@ -151,18 +149,12 @@ function Ready({ session }: { session: InterviewSession }) {
       )}
       <MediaLine session={session} />
       <div className="mt-4 flex flex-wrap gap-3">
-        <Link
-          className="btn btn-primary"
-          href={`/session/${session.id}/results`}
-        >
+        <ButtonLink variant="primary" href={`/session/${session.id}/results`}>
           Outcome and evidence
-        </Link>
-        <Link
-          className="btn btn-secondary"
-          href={`/session/${session.id}/review`}
-        >
+        </ButtonLink>
+        <ButtonLink variant="secondary" href={`/session/${session.id}/review`}>
           Coaching review
-        </Link>
+        </ButtonLink>
       </div>
     </section>
   );
@@ -193,9 +185,11 @@ function Failed({ session }: { session: InterviewSession }) {
         If this does not resolve on its own, contact support and quote session{" "}
         <span className="font-mono">{session.id}</span>.
       </p>
-      <Link className="btn btn-secondary mt-4 inline-block" href="/practice">
-        Back to practice
-      </Link>
+      <div className="mt-4">
+        <ButtonLink variant="secondary" href="/practice">
+          Back to practice
+        </ButtonLink>
+      </div>
     </div>
   );
 }

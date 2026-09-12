@@ -460,7 +460,9 @@ const assessedCompetencies = result.competencies.map((competency) =>
 
 describe("a failure that leaves the result intact", () => {
   it("offers a retry that asks again rather than reloading the page", async () => {
-    vi.mocked(api.getResults).mockRejectedValue(new ApiError({ status: 500, message: "boom", requestId: "x" }));
+    vi.mocked(api.getResults).mockRejectedValue(
+      new ApiError({ status: 500, message: "boom", requestId: "x" }),
+    );
     vi.mocked(api.getTranscript).mockResolvedValue(transcript);
     vi.mocked(replay.getRecording).mockResolvedValue(recording);
     render(<ResultsScreen sessionId="00000000-0000-7000-8000-0000000000e1" />, {

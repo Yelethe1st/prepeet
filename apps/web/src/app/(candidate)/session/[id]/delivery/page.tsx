@@ -1,4 +1,5 @@
 import { DeliveryScreen } from "@/features/delivery/DeliveryScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The delivery destination: information-architecture's
@@ -13,15 +14,10 @@ export default async function DeliveryPage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Delivery</h1>
-          <p className="page-desc">
-            How the answers landed on a listener: measured from what you said
-            and when, judged dimension by dimension, never added up.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Delivery"
+        description="How the answers landed on a listener: measured from what you said and when, judged dimension by dimension, never added up."
+      />
       <section aria-label="Delivery" className="mt-6">
         <DeliveryScreen sessionId={id} />
       </section>

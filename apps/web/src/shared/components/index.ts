@@ -6,6 +6,7 @@
  * component library built ahead of any screen using it is wrong in ways nobody
  * finds until the first screen.
  */
+export { Badge, type BadgeProps, type BadgeTone } from "./Badge";
 export { Banner, type BannerProps, type BannerTone } from "./Banner";
 export {
   Button,
@@ -14,9 +15,18 @@ export {
   type ButtonSize,
   type ButtonVariant,
 } from "./Button";
+export {
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  type CardProps,
+  type CardTone,
+} from "./Card";
 export { Field, type FieldControlProps, type FieldProps } from "./Field";
 export { Icon, type IconProps, type IconSize } from "./Icon";
 export { Input, type InputProps } from "./Input";
+export { PageHeader, type PageHeaderProps } from "./PageHeader";
 export { TextLink } from "./TextLink";
 export { ThemeToggle } from "./ThemeToggle";
 export { Wordmark } from "./Wordmark";

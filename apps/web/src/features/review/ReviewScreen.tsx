@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { ApiError } from "@/lib/api/client";
+import { Button, ButtonLink } from "@/shared/components";
 import {
   DelayedState,
   ErrorState,
@@ -101,13 +102,9 @@ export function ReviewScreen({ sessionId }: { sessionId: string }) {
         what="The coaching review could not be loaded"
         safe="Your evaluation is stored and unaffected; only this coaching view failed to load."
         action={
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void review.refetch()}
-          >
+          <Button variant="secondary" onClick={() => void review.refetch()}>
             Try again
-          </button>
+          </Button>
         }
         reference={failure?.requestId ?? "no request id"}
       />
@@ -125,12 +122,14 @@ export function ReviewScreen({ sessionId }: { sessionId: string }) {
           {review.data.note ??
             "Coaching could not be derived for this session. Your evaluation is complete and unaffected."}
         </p>
-        <Link
-          className="btn btn-secondary mt-4 inline-block"
-          href={`/session/${review.data.session_id}/results`}
-        >
-          Outcome and evidence
-        </Link>
+        <div className="mt-4">
+          <ButtonLink
+            variant="secondary"
+            href={`/session/${review.data.session_id}/results`}
+          >
+            Outcome and evidence
+          </ButtonLink>
+        </div>
       </section>
     );
   }
@@ -199,15 +198,15 @@ function AnswerCard({
             Redone: see the comparison
           </Link>
         ) : (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={onRedo}
             disabled={redoPending}
             aria-label={`Redo the answer at turn ${answer.sequence}`}
           >
             Redo this answer
-          </button>
+          </Button>
         )}
       </div>
 

@@ -29,6 +29,7 @@ import {
   type TurnFeatures,
 } from "./analysis";
 import { InsightFeedback } from "./InsightFeedback";
+import { Button } from "@/shared/components";
 import {
   recordInsightFeedback,
   type InsightFeedback as InsightVerdict,
@@ -180,13 +181,13 @@ export function DeliveryScreen({ sessionId }: { sessionId: string }) {
         what="The delivery analysis could not be loaded"
         safe="Your evaluation and coaching are stored and unaffected; only this delivery view failed to load."
         action={
-          <button
-            type="button"
-            className="btn btn-secondary"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => void delivery.refetch()}
           >
             Try again
-          </button>
+          </Button>
         }
         reference={failure?.requestId ?? "no request id"}
       />
@@ -622,7 +623,10 @@ function DeliveryBody({
                   chose it is a fact they can go and listen to.
                 */}
                 {priority && (
-                  <p className="mt-2 text-xs text-fg-3" data-testid={`why-${drill.id}`}>
+                  <p
+                    className="mt-2 text-xs text-fg-3"
+                    data-testid={`why-${drill.id}`}
+                  >
                     Chosen because of what was observed about{" "}
                     {titleOf(priority.dimension)}
                     {priority.evidence_sequences.length > 0 && (
@@ -644,7 +648,10 @@ function DeliveryBody({
                   </p>
                 )}
                 {priority && (
-                  <AddDrillToGoals drill={drill} dimension={priority.dimension} />
+                  <AddDrillToGoals
+                    drill={drill}
+                    dimension={priority.dimension}
+                  />
                 )}
                 {/*
                   Only on the drills chosen for this session. An unselected
@@ -952,7 +959,6 @@ function SuggestedShape({ parts }: { parts: ShapePart[] }) {
   );
 }
 
-
 /**
  * Turning a selected drill into a goal (PRC-04's second box).
  *
@@ -999,15 +1005,15 @@ function AddDrillToGoals({
   }
   return (
     <div className="mt-2">
-      <button
-        type="button"
-        className="btn btn-secondary text-xs"
+      <Button
+        variant="secondary"
+        size="sm"
         onClick={() => add.mutate()}
         disabled={add.isPending}
         data-testid={`add-goal-${drill.id}`}
       >
         Add to my goals
-      </button>
+      </Button>
       {failed && (
         <p className="mt-1 text-xs text-fg-3">
           That did not save. Nothing was changed; try again when you like.

@@ -17,6 +17,7 @@ import {
 } from "@/shared/states";
 
 import type { RecordingView } from "@/lib/api/recording";
+import { Button } from "@/shared/components";
 
 import {
   getResults,
@@ -111,16 +112,15 @@ export function ResultsScreen({ sessionId }: { sessionId: string }) {
         what="The outcome could not be loaded"
         safe="Nothing about your session was changed; the result is stored and will load once this is resolved."
         action={
-          <button
-            type="button"
-            className="btn btn-secondary"
+          <Button
+            variant="secondary"
             onClick={() => {
               void results.refetch();
               void transcript.refetch();
             }}
           >
             Try again
-          </button>
+          </Button>
         }
         reference={failure?.requestId ?? "no request id"}
       />
@@ -533,7 +533,9 @@ function CriterionFindingRow({ finding }: { finding: CriterionFinding }) {
           {findingLabel(finding.status)}
         </span>
       </p>
-      {finding.basis && <p className="mt-1 text-sm text-fg-2">{finding.basis}</p>}
+      {finding.basis && (
+        <p className="mt-1 text-sm text-fg-2">{finding.basis}</p>
+      )}
       {finding.higher_anchor_gap && (
         <p className="mt-1 text-sm text-fg-2" data-testid="anchor-gap">
           <span className="font-medium">To go further: </span>

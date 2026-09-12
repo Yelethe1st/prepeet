@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { SessionsScreen } from "@/features/sessions/SessionsScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The candidate's practice home: the whole session history with the way
@@ -11,20 +12,18 @@ import { SessionsScreen } from "@/features/sessions/SessionsScreen";
 export default function PracticePage() {
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Practice</h1>
-          <p className="page-desc">
-            Your practice sessions live here. Nothing an employer can see, ever.
-          </p>
-        </div>
-        <Link
-          href="/practice/new"
-          className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-fg"
-        >
-          Start a practice interview
-        </Link>
-      </div>
+      <PageHeader
+        title="Practice"
+        description="Your practice sessions live here. Nothing an employer can see, ever."
+        actions={
+          <Link
+            href="/practice/new"
+            className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-fg"
+          >
+            Start a practice interview
+          </Link>
+        }
+      />
       <section aria-label="Session history" className="mt-6">
         <Suspense>
           <SessionsScreen />

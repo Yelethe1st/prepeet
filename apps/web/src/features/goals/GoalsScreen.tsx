@@ -3,12 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { listGoals, setGoalStatus, type GoalProgress } from "@/lib/api/goals";
+import { Button } from "@/shared/components";
 import {
-  listGoals,
-  setGoalStatus,
-  type GoalProgress,
-} from "@/lib/api/goals";
-import { EmptyState, ErrorState, LoadingSurface, SkeletonBlock } from "@/shared/states";
+  EmptyState,
+  ErrorState,
+  LoadingSurface,
+  SkeletonBlock,
+} from "@/shared/states";
 
 /**
  * The candidate's own goals (PRG-03's missing surface, PRC-04's second box).
@@ -27,8 +29,13 @@ export function GoalsScreen() {
   const goals = useQuery({ queryKey: ["goals"], queryFn: listGoals });
   const client = useQueryClient();
   const status = useMutation({
-    mutationFn: ({ id, next }: { id: string; next: "active" | "paused" | "retired" }) =>
-      setGoalStatus(id, next),
+    mutationFn: ({
+      id,
+      next,
+    }: {
+      id: string;
+      next: "active" | "paused" | "retired";
+    }) => setGoalStatus(id, next),
     onSuccess: () => client.invalidateQueries({ queryKey: ["goals"] }),
   });
 
@@ -46,13 +53,9 @@ export function GoalsScreen() {
         what="Your goals could not be loaded"
         safe="Your goals and everything they have earned are stored and unchanged; only this view failed."
         action={
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void goals.refetch()}
-          >
+          <Button variant="secondary" onClick={() => void goals.refetch()}>
             Try again
-          </button>
+          </Button>
         }
         reference="no request id"
       />
@@ -108,7 +111,9 @@ export function GoalsScreen() {
               <li key={progress.goal.id}>
                 <GoalCard
                   progress={progress}
-                  onStatus={(next) => status.mutate({ id: progress.goal.id, next })}
+                  onStatus={(next) =>
+                    status.mutate({ id: progress.goal.id, next })
+                  }
                 />
               </li>
             ))}
@@ -137,9 +142,7 @@ function GoalCard({
         <span className="rounded-full border border-border px-2 py-0.5 text-xs">
           {subjectLabel(goal.subject)}
         </span>
-        <span className="text-xs text-fg-3">
-          aiming for {goal.target_band}
-        </span>
+        <span className="text-xs text-fg-3">aiming for {goal.target_band}</span>
         {goal.origin === "drill" && goal.origin_reference && (
           <span className="text-xs text-fg-3" data-testid={`from-${goal.id}`}>
             from the {titleOf(goal.origin_reference)} drill
@@ -152,7 +155,10 @@ function GoalCard({
       </p>
 
       {progress.milestones.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-2" data-testid={`milestones-${goal.id}`}>
+        <ul
+          className="mt-2 flex flex-wrap gap-2"
+          data-testid={`milestones-${goal.id}`}
+        >
           {progress.milestones.map((milestone) => (
             <li
               key={milestone.band}
@@ -171,34 +177,34 @@ function GoalCard({
 
       <div className="mt-3 flex gap-2">
         {goal.status === "active" && (
-          <button
-            type="button"
-            className="btn btn-secondary text-xs"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => onStatus("paused")}
             data-testid={`pause-${goal.id}`}
           >
             Pause
-          </button>
+          </Button>
         )}
         {goal.status === "paused" && (
-          <button
-            type="button"
-            className="btn btn-secondary text-xs"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => onStatus("active")}
             data-testid={`resume-${goal.id}`}
           >
             Pick it up again
-          </button>
+          </Button>
         )}
         {goal.status !== "retired" && (
-          <button
-            type="button"
-            className="btn btn-secondary text-xs"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => onStatus("retired")}
             data-testid={`retire-${goal.id}`}
           >
             I am done with this
-          </button>
+          </Button>
         )}
       </div>
     </div>

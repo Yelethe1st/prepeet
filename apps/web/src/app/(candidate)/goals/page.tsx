@@ -1,4 +1,5 @@
 import { GoalsScreen } from "@/features/goals/GoalsScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The goals destination: information-architecture's /candidate/goals.
@@ -9,16 +10,10 @@ import { GoalsScreen } from "@/features/goals/GoalsScreen";
 export default function GoalsPage() {
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Your goals</h1>
-          <p className="page-desc">
-            What you decided to work on, and what your own sessions say about
-            it. Each one tracks itself; none of them keeps score of the weeks
-            you did not practise.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Your goals"
+        description="What you decided to work on, and what your own sessions say about it. Each one tracks itself; none of them keeps score of the weeks you did not practise."
+      />
       <section aria-label="Goals" className="mt-6">
         <GoalsScreen />
       </section>

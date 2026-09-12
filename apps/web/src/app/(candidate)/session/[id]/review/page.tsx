@@ -1,4 +1,5 @@
 import { ReviewScreen } from "@/features/review/ReviewScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The coaching destination: information-architecture's
@@ -13,15 +14,10 @@ export default async function ReviewPage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Coaching review</h1>
-          <p className="page-desc">
-            What to change and how, built only from what you actually said. The
-            outcome itself never changes; this is the work that follows from it.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Coaching review"
+        description="What to change and how, built only from what you actually said. The outcome itself never changes; this is the work that follows from it."
+      />
       <section aria-label="Coaching review" className="mt-6">
         <ReviewScreen sessionId={id} />
       </section>

@@ -1,4 +1,5 @@
 import { CompleteScreen } from "@/features/complete/CompleteScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The completion destination: information-architecture's
@@ -13,14 +14,10 @@ export default async function CompletePage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Session finished</h1>
-          <p className="page-desc">
-            What happens now, and where the results appear when they are ready.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Session finished"
+        description="What happens now, and where the results appear when they are ready."
+      />
       <section aria-label="Completion status" className="mt-6">
         <CompleteScreen sessionId={id} />
       </section>

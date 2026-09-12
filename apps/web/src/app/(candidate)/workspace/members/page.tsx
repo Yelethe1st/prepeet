@@ -1,4 +1,5 @@
 import { MembersScreen } from "@/features/members/MembersScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The members destination: who belongs to the workspace, what each role can
@@ -9,15 +10,10 @@ import { MembersScreen } from "@/features/members/MembersScreen";
 export default function MembersPage() {
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Members</h1>
-          <p className="page-desc">
-            Everyone who opens a candidate&apos;s transcript is recorded in the
-            audit log, whatever their role. Access is logged, not just granted.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Members"
+        description="Everyone who opens a candidate's transcript is recorded in the audit log, whatever their role. Access is logged, not just granted."
+      />
       <section aria-label="Member administration" className="mt-6">
         <MembersScreen />
       </section>

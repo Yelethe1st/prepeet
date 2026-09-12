@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError } from "@/lib/api/client";
@@ -15,6 +14,7 @@ import {
 
 import { listSessions, type InterviewSession } from "./api";
 import { STATE_ROWS, type FilterGroup, type MachineState } from "./states";
+import { Button, ButtonLink } from "@/shared/components";
 
 /**
  * The session history - SES-07, from the prototype's candidate-sessions
@@ -66,13 +66,9 @@ export function SessionsScreen() {
         what="Your session history could not be loaded"
         safe="The sessions themselves are unaffected."
         action={
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void sessions.refetch()}
-          >
+          <Button variant="secondary" onClick={() => void sessions.refetch()}>
             Try again
-          </button>
+          </Button>
         }
         reference={failure?.requestId ?? "no request id"}
       />
@@ -84,9 +80,9 @@ export function SessionsScreen() {
       <EmptyState
         title="No practice sessions yet"
         action={
-          <Link className="btn btn-primary" href="/practice/new">
+          <ButtonLink variant="primary" href="/practice/new">
             Start a practice interview
-          </Link>
+          </ButtonLink>
         }
       >
         <p>
@@ -160,9 +156,9 @@ function SessionRow({ session }: { session: InterviewSession }) {
           )}
         </p>
       </div>
-      <Link className="btn btn-secondary btn-sm" href={row.href(session.id)}>
+      <ButtonLink variant="secondary" size="sm" href={row.href(session.id)}>
         {row.action}
-      </Link>
+      </ButtonLink>
     </li>
   );
 }

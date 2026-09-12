@@ -132,7 +132,11 @@ describe("GoalsScreen", () => {
   it("keeps paused and retired goals with everything they earned", async () => {
     renderGoals([
       goal({
-        goal: { ...goal().goal, id: "00000000-0000-7000-8000-0000000000c2", status: "paused" },
+        goal: {
+          ...goal().goal,
+          id: "00000000-0000-7000-8000-0000000000c2",
+          status: "paused",
+        },
       }),
     ]);
 
@@ -144,7 +148,9 @@ describe("GoalsScreen", () => {
     ).toHaveTextContent(/reached solid/i);
     // Picking it up again is offered; nothing calls it a failure.
     expect(
-      within(resting).getByTestId("resume-00000000-0000-7000-8000-0000000000c2"),
+      within(resting).getByTestId(
+        "resume-00000000-0000-7000-8000-0000000000c2",
+      ),
     ).toBeInTheDocument();
     expect(resting.textContent?.toLowerCase()).not.toContain("failed");
   });
@@ -170,7 +176,13 @@ describe("GoalsScreen", () => {
     await screen.findByTestId("goal-00000000-0000-7000-8000-0000000000c1");
 
     const text = (container.textContent ?? "").toLowerCase();
-    for (const forbidden of ["streak", "missed", "overdue", "due by", "behind"]) {
+    for (const forbidden of [
+      "streak",
+      "missed",
+      "overdue",
+      "due by",
+      "behind",
+    ]) {
       expect(text).not.toContain(forbidden);
     }
   });
@@ -241,9 +253,7 @@ describe("GoalsScreen", () => {
 
   it("picks a paused goal up again from the resting list", async () => {
     vi.mocked(api.setGoalStatus).mockResolvedValue(undefined);
-    renderGoals([
-      goal({ goal: { ...goal().goal, status: "paused" } }),
-    ]);
+    renderGoals([goal({ goal: { ...goal().goal, status: "paused" } })]);
 
     await userEvent.click(
       await screen.findByTestId("resume-00000000-0000-7000-8000-0000000000c1"),
@@ -277,7 +287,9 @@ describe("GoalsScreen", () => {
     expect(
       await screen.findByText(/you have not set a goal yet/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/a drill on your delivery page/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/a drill on your delivery page/i),
+    ).toBeInTheDocument();
   });
 
   it("says the goals are unchanged when the list cannot be loaded", async () => {

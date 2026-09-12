@@ -1,4 +1,5 @@
 import { PlansScreen } from "@/features/plans/PlansScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The workspace's interview plans.
@@ -12,18 +13,10 @@ import { PlansScreen } from "@/features/plans/PlansScreen";
 export default function PlansPage() {
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Interview plans</h1>
-          <p className="page-desc">
-            What a campaign&rsquo;s candidates are asked: which competencies get
-            an opportunity, how long the interview runs, and what the
-            interviewer says when the model does not answer. A published plan is
-            never edited, so changing one writes a new version and the
-            interviews already running keep the version they started on.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Interview plans"
+        description="What a campaign&rsquo;s candidates are asked: which competencies get an opportunity, how long the interview runs, and what the interviewer says when the model does not answer. A published plan is never edited, so changing one writes a new version and the interviews already running keep the version they started on."
+      />
       <section aria-label="Interview plans" className="mt-6">
         <PlansScreen />
       </section>

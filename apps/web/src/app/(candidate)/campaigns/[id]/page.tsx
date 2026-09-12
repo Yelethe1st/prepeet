@@ -1,4 +1,5 @@
 import { RosterScreen } from "@/features/campaigns/RosterScreen";
+import { PageHeader } from "@/shared/components";
 
 /**
  * The candidate roster destination: REV-01. Who the campaign invited and
@@ -14,15 +15,10 @@ export default async function RosterPage({
   const { id } = await params;
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>Candidates</h1>
-          <p className="page-desc">
-            Each row summarises where one candidate stands. It is not a ranking,
-            and Prepeet does not recommend who to hire.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Candidates"
+        description="Each row summarises where one candidate stands. It is not a ranking, and Prepeet does not recommend who to hire."
+      />
       <section aria-label="Candidate roster" className="mt-6">
         <RosterScreen campaignId={id} />
       </section>

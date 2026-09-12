@@ -24,6 +24,7 @@ function VerifyEmail() {
   return (
     <TokenConsumer
       token={token}
+      kind="verify_email"
       consume={confirmEmailVerification}
       checking="Checking the link you opened. This takes a couple of seconds."
       requestHref="/login"

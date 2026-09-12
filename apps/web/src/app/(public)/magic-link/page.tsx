@@ -44,6 +44,7 @@ function MagicLink() {
   return (
     <TokenConsumer
       token={token}
+      kind="magic_link"
       consume={async (presented) => {
         await consumeMagicLink(presented);
       }}

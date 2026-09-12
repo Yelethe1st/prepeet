@@ -66,6 +66,7 @@ export default function OtpPage() {
         {resolved.state === "trouble" ? (
           <TokenTrouble
             code={resolved.code}
+            kind="otp"
             requestHref="/otp"
             requestLabel="Send a new code"
           />

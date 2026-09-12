@@ -740,3 +740,43 @@ decide. What is not provisional is the shape: the transport is SMTP whoever wins
 - [ ] A staging identity exists, so the path is exercised before a candidate is the first real send.
 
 **Spec** [17-integrations.md](17-integrations.md)
+
+---
+
+### DEC-28 · Decide how long an emailed proof lives, and who says so
+
+**Depends on** IAM-02 · **Blocks** nothing · **Settled** 2026-09-12
+
+Four emails carry a proof: a verification link, a reset link, a magic link and a one-time code. Three
+things state how long each lasts. The email says it, the screen that asks for it says it, and the
+screen somebody lands on when it has expired says it. They did not agree.
+
+`screens/forgot-password.html` and `screens/auth-expired.html` say reset links last 60 minutes. The
+server issues 30. The registration banner said an hour for a verification link that also lasts 30,
+and the expired screen explained that "an hour-old link is a much smaller problem than a permanent
+one" on a screen reached from four flows whose shortest window is ten minutes.
+
+This was found the way it would be found in production. A registration at 12:44 produced a token
+expiring at 13:14, the link was opened at about 13:31, and the screen said it had expired. The email
+had said 30 minutes and was right. The screen had said an hour and was wrong, and the screen is what
+somebody reads while working out whether they were too slow.
+
+**The server's constants are the authority, and the browser mirrors them in one place.**
+
+The windows are `verifyTTL` 30, `resetTTL` 30, `magicTTL` 15 and `otpTTL` 10 minutes, in
+`internal/identity/flows.go`. A sign-in proof is shorter than a verification proof because it grants
+more: a magic link opens the account, a verification link only confirms that an address is reachable.
+
+The prototype's 60 minutes is superseded rather than ported. Halving the window halves the exposure
+of a forwarded message or a shared mailbox, which is the threat the prototype's own copy names, and
+nobody in testing has needed longer than half an hour to open an email. The contract does not carry
+these numbers, so the browser repeats them in `features/auth/lifetimes.ts` and a test reads the Go
+source and fails naming both values.
+
+**Done when**
+- [x] One module owns the four windows in the browser, and five screens read it rather than writing
+      a number.
+- [x] A test pins each to the Go constant, and fails if a fifth is added that no screen knows about.
+- [x] The expiry screen quotes the window of the flow the link came from, not one window for all.
+
+**Spec** [04-identity-and-authorization.md](04-identity-and-authorization.md)

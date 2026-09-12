@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api/client";
 import type { TokenEmailKind } from "@/lib/auth/api";
 import { Banner, Button, Field, Input } from "@/shared/components";
 
+import { lifetimePhrase } from "./lifetimes";
 import type { ForgotPasswordInput } from "./schemas";
 import { forgotPasswordSchema } from "./schemas";
 
@@ -27,25 +28,19 @@ import { forgotPasswordSchema } from "./schemas";
 /** The copy that differs per flow. Everything else is shared. */
 const copy: Record<TokenEmailKind, { intro: string; action: string }> = {
   password_reset: {
-    intro:
-      "Tell us the address on your account. We will email a single-use link that lets you set a new password — it works for 30 minutes and only once.",
+    intro: `Tell us the address on your account. We will email a single-use link that lets you set a new password: it works for ${lifetimePhrase("password_reset")} and only once.`,
     action: "Email me a reset link",
   },
   magic_link: {
-    intro:
-      "Tell us the address on your account. We will email a single-use sign-in link — it works for 15 minutes and only once.",
+    intro: `Tell us the address on your account. We will email a single-use sign-in link: it works for ${lifetimePhrase("magic_link")} and only once.`,
     action: "Email me a sign-in link",
   },
   otp: {
-    intro:
-      "Tell us the address on your account. We will email a six-digit code — it works for 10 minutes and only once.",
+    intro: `Tell us the address on your account. We will email a six-digit code: it works for ${lifetimePhrase("otp")} and only once.`,
     action: "Email me a code",
   },
-  // Requested from a signed-in place rather than this form, but the type is
-  // the contract's and the entry keeps the record total.
   verify_email: {
-    intro:
-      "We will email a fresh verification link. It works for 30 minutes and only once.",
+    intro: `We will email a fresh link to confirm your address. It works for ${lifetimePhrase("verify_email")} and only once.`,
     action: "Email me a new link",
   },
 };

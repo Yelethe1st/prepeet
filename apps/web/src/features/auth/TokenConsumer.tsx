@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ApiError } from "@/lib/api/client";
+import type { TokenEmailKind } from "@/lib/auth/api";
 
 import { TokenTrouble } from "./TokenTrouble";
 import type { TokenTroubleCode } from "./TokenTrouble";
@@ -37,6 +38,8 @@ type Phase =
 interface TokenConsumerProps {
   /** The token from the link, or empty when the URL carried none. */
   token: string;
+  /** Which email the link came from, for the words on a dead one. */
+  kind: TokenEmailKind;
   consume: (token: string) => Promise<void>;
   /** What the screen says while the token is being checked. */
   checking: string;
@@ -49,6 +52,7 @@ interface TokenConsumerProps {
 
 export function TokenConsumer({
   token,
+  kind,
   consume,
   checking,
   done,
@@ -92,6 +96,7 @@ export function TokenConsumer({
     return (
       <TokenTrouble
         code={phase.code}
+        kind={kind}
         requestHref={requestHref}
         requestLabel={requestLabel}
       />

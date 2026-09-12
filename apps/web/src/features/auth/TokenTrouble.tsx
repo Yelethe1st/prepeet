@@ -1,6 +1,9 @@
 "use client";
 
+import type { TokenEmailKind } from "@/lib/auth/api";
 import { ButtonLink, TextLink } from "@/shared/components";
+
+import { lifetimePhrase } from "./lifetimes";
 
 /**
  * The screen for a token that did not work, ported from auth-expired.html.
@@ -60,6 +63,12 @@ const troubles: Record<TokenTroubleCode, TroubleCopy> = {
 
 interface TokenTroubleProps {
   code: TokenTroubleCode;
+  /**
+   * Which email this link came from, so the explanation states that flow's
+   * window. The four differ, and the section used to claim an hour for all of
+   * them while the shortest was ten minutes.
+   */
+  kind: TokenEmailKind;
   /** Where "send a new one" goes: the request form for this flow. */
   requestHref: string;
   /** What the fresh email would be, for the button's label. */
@@ -68,6 +77,7 @@ interface TokenTroubleProps {
 
 export function TokenTrouble({
   code,
+  kind,
   requestHref,
   requestLabel,
 }: TokenTroubleProps) {
@@ -92,8 +102,8 @@ export function TokenTrouble({
         <p className="mt-2 text-sm text-fg-2">
           A short window limits the damage of a leaked email. Forwarded
           messages, shared mailboxes and printed handovers are all common in the
-          workplaces we serve. An hour-old link is a much smaller problem than a
-          permanent one.
+          workplaces we serve. This one lasted {lifetimePhrase(kind)}, which is
+          a much smaller problem than a permanent one.
         </p>
       </section>
     </div>

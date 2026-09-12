@@ -8,6 +8,7 @@ import { Banner, Button, Field, Input } from "@/shared/components";
 import { ApiError } from "@/lib/api/client";
 import type { Registration } from "@/lib/auth/api";
 
+import { lifetimePhrase } from "./lifetimes";
 import { PasswordField } from "./PasswordField";
 import type { RegisterValues } from "./schemas";
 import { registerSchema } from "./schemas";
@@ -112,8 +113,8 @@ export function RegisterForm({
         <strong>Check your email.</strong>
         <p className="mt-1 leading-relaxed">
           If we can reach <span className="font-mono">{registeredEmail}</span>,
-          a link to confirm the address is on its way. The link expires in an
-          hour.
+          a link to confirm the address is on its way. The link works once and
+          expires in {lifetimePhrase("verify_email")}.
         </p>
       </Banner>
     );

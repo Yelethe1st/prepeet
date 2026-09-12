@@ -5,6 +5,7 @@ import { axe } from "vitest-axe";
 
 import { ApiError } from "@/lib/api/client";
 
+import { LIFETIME_MINUTES } from "./lifetimes";
 import { RegisterForm } from "./RegisterForm";
 
 /**
@@ -483,5 +484,40 @@ describe("RegisterForm, confirming the password", () => {
     );
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * What the success banner promises about the link.
+ *
+ * It said an hour. The server issues a thirty-minute token and the email says
+ * thirty minutes, so the only person misled was the one who read the screen,
+ * and what they got for it was a dead link and an expiry page.
+ */
+describe("RegisterForm, the link it promises", () => {
+  it("states the window the server actually gives", async () => {
+    register.mockResolvedValue(undefined);
+    renderForm();
+
+    await fill();
+    await userEvent.click(screen.getByRole("button", { name: /create/i }));
+
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveTextContent(
+      new RegExp(`${LIFETIME_MINUTES.verify_email} minutes`),
+    );
+  });
+
+  it("does not promise an hour", async () => {
+    // Named rather than left to the assertion above, because the wrong number
+    // is the one that shipped and a regression would put it back in words
+    // rather than in a constant.
+    register.mockResolvedValue(undefined);
+    renderForm();
+
+    await fill();
+    await userEvent.click(screen.getByRole("button", { name: /create/i }));
+
+    expect(await screen.findByRole("status")).not.toHaveTextContent(/an hour/i);
   });
 });

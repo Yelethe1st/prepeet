@@ -32,6 +32,7 @@ function ResetPassword() {
     return (
       <TokenTrouble
         code={phase.code}
+        kind="password_reset"
         requestHref="/forgot-password"
         requestLabel="Send a new link"
       />

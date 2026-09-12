@@ -20,9 +20,12 @@ function trouble(code: string): ApiError {
 
 const props = {
   checking: "Checking the link…",
+  // Named, because the dead-link screen states this flow's window and the
+  // four windows differ.
+  kind: "password_reset",
   requestHref: "/forgot-password",
   requestLabel: "Send a new link",
-};
+} as const;
 
 describe("TokenConsumer", () => {
   it("shows the checking state, then the done state", async () => {

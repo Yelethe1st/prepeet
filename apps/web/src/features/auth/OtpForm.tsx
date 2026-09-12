@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { ApiError } from "@/lib/api/client";
 import { Banner, Button, Field, Input } from "@/shared/components";
 
+import { lifetimePhrase } from "./lifetimes";
 import { otpSchema } from "./schemas";
 import type { OtpInput } from "./schemas";
 import { maskEmail } from "./sentEmail";
@@ -85,7 +86,7 @@ export function OtpForm({
     <form onSubmit={(event) => void handleSubmit(submit)(event)} noValidate>
       <p className="text-sm text-fg-2">
         We emailed a six-digit code to <strong>{maskEmail(email)}</strong>. It
-        is valid for 10 minutes.
+        is valid for {lifetimePhrase("otp")}.
       </p>
 
       {failure ? <Banner tone="danger">{failure}</Banner> : null}

@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import type { TokenEmailKind } from "@/lib/auth/api";
 import { Banner, Button } from "@/shared/components";
 
+import { lifetimePhrase } from "./lifetimes";
 import { maskEmail } from "./sentEmail";
 
 /**
@@ -18,26 +19,19 @@ import { maskEmail } from "./sentEmail";
  * local estimate that the next 429, if any, corrects.
  */
 
-/** What each flow's email is, in the words the prototype uses. */
-const described: Record<TokenEmailKind, { subject: string; validity: string }> =
-  {
-    password_reset: {
-      subject: "Set a new Prepeet password",
-      validity: "30 minutes, and one use only",
-    },
-    magic_link: {
-      subject: "Your sign-in link",
-      validity: "15 minutes, and one use only",
-    },
-    otp: {
-      subject: "Your verification code",
-      validity: "10 minutes, and one use only",
-    },
-    verify_email: {
-      subject: "Verify your email address",
-      validity: "30 minutes, and one use only",
-    },
-  };
+/**
+ * The subject line each flow sends, so somebody can find it in a crowded inbox.
+ *
+ * The window is not here. It is the server's number, and repeating it beside
+ * the subject is how the four of them drifted: this panel was right and the
+ * registration banner was not, and both read as authoritative.
+ */
+const described: Record<TokenEmailKind, { subject: string }> = {
+  password_reset: { subject: "Set a new Prepeet password" },
+  magic_link: { subject: "Your sign-in link" },
+  otp: { subject: "Your verification code" },
+  verify_email: { subject: "Verify your email address" },
+};
 
 /** The cooldown assumed after a successful send, until a 429 says otherwise. */
 const assumedCooldownSeconds = 60;
@@ -114,7 +108,7 @@ export function CheckEmailPanel({
         </div>
         <div className="mt-2 flex justify-between gap-4">
           <dt className="text-fg-2">Valid for</dt>
-          <dd>{described[kind].validity}</dd>
+          <dd>{lifetimePhrase(kind)}, and one use only</dd>
         </div>
       </dl>
 

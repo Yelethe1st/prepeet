@@ -516,12 +516,17 @@ one more thing to get wrong in two places. The sign-in screen draws its buttons 
 `/auth/oauth/providers`, so a deployment with none configured renders nothing at all rather than an
 empty heading or a divider with nothing above it.
 
-One recorded deviation, and it is the whole design of the screen. The prototype shows three stages
-with per-stage timings ticking over as they complete. There is one request here and no way to know
-which part of it the server is in, so rendering three stages that advance on a timer would be an
-animation pretending to be telemetry, on the screen where somebody is waiting to find out whether
-they are signed in. It shows what is true: in progress, and after six seconds, that it is taking
-longer than usual.
+The screen is the prototype's: the provider's mark inside a turning ring, the three stages with a
+time beside each as it completes, the slow state after six seconds, and the single-column layout
+`oauth-callback.html` uses. The first port had left the stages out, on the grounds that there is one
+request here and three stages advancing on a timer would be an animation pretending to be telemetry.
+That was the right objection to the wrong fix. The stages are back and each moves on something that
+happened rather than on the clock: the redirect either carried a code and the state value or it did
+not, which is known on arrival; the server either has answered or has not, which is the request's
+own state; the navigation either has started or has not. The times are measured from arrival, not
+scripted. The one thing the screen cannot see, which part of the single request the server is in, is
+the one stage rather than three, and its subtitle says everything it covers. A late answer is still
+an answer, so the slow state marks the stage and offers email without abandoning the request.
 
 The failure states are one state rather than the prototype's two, for the same reason the server
 answers one refusal for a forged state and a replayed one: they cannot be told apart from outside,

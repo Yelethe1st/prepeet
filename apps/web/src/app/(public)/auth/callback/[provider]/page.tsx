@@ -2,7 +2,7 @@
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { OAuthCallback } from "@/features/auth/OAuthCallback";
 
 /** What each provider is called, for a sentence somebody reads while waiting. */
@@ -20,6 +20,11 @@ const labels: Record<string, string> = {
  * The provider is in the path rather than the query because it is part of the
  * redirect URI registered with each provider, and a registered URI that varies
  * by query string is one more thing to get wrong in two places.
+ *
+ * The single-column layout, because oauth-callback.html is `.auth-full`. The
+ * first port put this in the two-panel shell, which set a testimonial beside a
+ * spinner: the argument for the product is spent by the time somebody is
+ * halfway through signing in to it.
  */
 export default function OAuthCallbackPage() {
   const router = useRouter();
@@ -29,7 +34,7 @@ export default function OAuthCallbackPage() {
   const provider = params.provider;
 
   return (
-    <AuthShell>
+    <AuthColumn>
       <OAuthCallback
         provider={provider}
         providerLabel={labels[provider] ?? provider}
@@ -41,6 +46,6 @@ export default function OAuthCallbackPage() {
         providerError={query.get("error") ?? ""}
         onSignedIn={(destination) => router.push(destination)}
       />
-    </AuthShell>
+    </AuthColumn>
   );
 }

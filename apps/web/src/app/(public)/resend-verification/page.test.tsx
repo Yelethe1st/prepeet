@@ -52,7 +52,7 @@ describe("ResendVerificationPage", () => {
       "verify_email",
       "amara.eze@example.com",
     );
-    expect(readSentEmail()).toEqual({
+    expect(readSentEmail()).toMatchObject({
       kind: "verify_email",
       email: "amara.eze@example.com",
     });

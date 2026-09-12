@@ -14,6 +14,7 @@ function renderForm(overrides: Partial<Parameters<typeof OtpForm>[0]> = {}) {
     resend: vi.fn().mockResolvedValue(undefined),
     onSignedIn: vi.fn(),
     onTokenTrouble: vi.fn(),
+    onUseAnotherAddress: vi.fn(),
     ...overrides,
   };
   render(<OtpForm {...props} />);

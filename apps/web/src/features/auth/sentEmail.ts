@@ -21,12 +21,27 @@ const KEY = "prepeet.sent-email";
 export interface SentEmail {
   kind: TokenEmailKind;
   email: string;
+  /**
+   * When the send happened, in epoch milliseconds.
+   *
+   * Stored rather than interpreted, because the fact that an email was sent
+   * does not expire; what expires is the proof inside it, and each flow's
+   * proof lives a different length of time. The one-time-code screen is the
+   * caller that cares: it resumes from this store, and resuming an hour later
+   * put six empty boxes under the sentence "we emailed a code, it is valid for
+   * 10 minutes" when no code had been sent and the one it meant was long dead.
+   *
+   * Optional, because a tab left open across the deploy that added it holds a
+   * value without one. Absent is read as unknown rather than as now, so such a
+   * screen asks again instead of resuming something it cannot date.
+   */
+  at?: number;
 }
 
 /** rememberSentEmail records what was just sent, for the next screen. */
 export function rememberSentEmail(sent: SentEmail): void {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(sent));
+    sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), ...sent }));
   } catch {
     // The next screen falls back to generic copy.
   }
@@ -40,9 +55,28 @@ export function readSentEmail(): SentEmail | null {
     const parsed = JSON.parse(raw) as Partial<SentEmail>;
     if (typeof parsed.email !== "string" || typeof parsed.kind !== "string")
       return null;
-    return { email: parsed.email, kind: parsed.kind };
+    return {
+      email: parsed.email,
+      kind: parsed.kind,
+      at: typeof parsed.at === "number" ? parsed.at : undefined,
+    };
   } catch {
     return null;
+  }
+}
+
+/**
+ * forgetSentEmail drops the record, for somebody starting the flow again.
+ *
+ * The one-time-code screen needs it: it resumes from this store, so a person
+ * who mistyped their address would otherwise be shown the boxes for the wrong
+ * address, with a resend that goes there too, and no way back.
+ */
+export function forgetSentEmail(): void {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Storage that refuses to forget is storage that refused to remember.
   }
 }
 

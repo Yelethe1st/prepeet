@@ -50,7 +50,7 @@ describe("ForgotPasswordPage", () => {
       "amara.eze@example.com",
     );
     // The next screen reads this; the URL deliberately carries nothing.
-    expect(readSentEmail()).toEqual({
+    expect(readSentEmail()).toMatchObject({
       kind: "password_reset",
       email: "amara.eze@example.com",
     });

@@ -85,7 +85,17 @@ export function TokenTrouble({
 
   return (
     <div>
-      <h1 className="font-display text-xl">{trouble.headline}</h1>
+      {/*
+        An h2 under the card's heading rather than a second h1.
+        
+        The prototype gives this state its own page, auth-expired.html, where
+        the outcome is the only heading there is. Here it is one state of a
+        screen that also has others, and titling both left two h1 elements
+        saying different things: "Enter your one-time code" above "Too many
+        incorrect codes". The card names the screen, this names what happened
+        to it, and the heading does not change under somebody mid-read.
+      */}
+      <h2 className="font-display text-xl">{trouble.headline}</h2>
       <p className="mt-3 text-sm text-fg-2">{trouble.body}</p>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">

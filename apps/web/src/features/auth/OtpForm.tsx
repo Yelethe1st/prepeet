@@ -41,6 +41,15 @@ interface OtpFormProps {
   onSignedIn: () => void;
   /** Called when the code is dead: too many wrong guesses, or expired. */
   onTokenTrouble: (code: TokenTroubleCode) => void;
+  /**
+   * Called when somebody wants to send the code somewhere else.
+   *
+   * Not in the prototype, because the prototype's screen never chose the
+   * address: it arrives already sent. This screen asks for it and then
+   * remembers, so a typo would otherwise trap somebody on six boxes for an
+   * address they cannot correct, with a resend that goes to the same place.
+   */
+  onUseAnotherAddress: () => void;
 }
 
 export function OtpForm({
@@ -49,6 +58,7 @@ export function OtpForm({
   resend,
   onSignedIn,
   onTokenTrouble,
+  onUseAnotherAddress,
 }: OtpFormProps) {
   const [failure, setFailure] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
@@ -228,6 +238,18 @@ export function OtpForm({
             {resendFailure}
           </p>
         ) : null}
+
+        <p className="mt-2.5 text-xs text-fg-3">
+          Not that address?{" "}
+          <button
+            type="button"
+            onClick={onUseAnotherAddress}
+            className="font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+          >
+            Use a different address
+          </button>
+          .
+        </p>
       </div>
 
       <hr className="my-[22px] border-border" />

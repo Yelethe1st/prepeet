@@ -104,3 +104,101 @@ describe("OtpPage", () => {
     ).toHaveAttribute("href", "/otp");
   });
 });
+
+/**
+ * Which half of the screen a visit gets.
+ *
+ * Reported from the product: "Sign in with a one-time code takes you directly
+ * to enter otp, without collecting the email that the otp would be sent to."
+ * It did, and it had been doing it for the rest of the tab session, because
+ * the remembered send never went stale. The screen then said "we emailed a
+ * six-digit code to r…p@example.test, it is valid for 10 minutes" over six
+ * empty boxes, having sent nothing, about a code that had expired long before.
+ *
+ * Resuming is still right while the code is alive. Asking again issues a new
+ * one and kills the one already sitting in somebody's inbox, so a reload
+ * mid-flow must not throw the code away.
+ */
+describe("OtpPage, which half a visit gets", () => {
+  function remember(kind: string, email: string, at: number) {
+    sessionStorage.setItem(
+      "prepeet.sent-email",
+      JSON.stringify({ kind, email, at }),
+    );
+  }
+
+  it("asks for the address on a first visit", async () => {
+    render(<OtpPage />);
+
+    expect(await screen.findByLabelText(/email address/i)).toBeInTheDocument();
+  });
+
+  it("resumes while the code it sent could still be alive", async () => {
+    remember("otp", "amara.eze@example.com", Date.now() - 60_000);
+    render(<OtpPage />);
+
+    expect(
+      await screen.findByRole("textbox", { name: "Digit 1 of 6" }),
+    ).toBeInTheDocument();
+  });
+
+  it("asks again once that code cannot be alive any more", async () => {
+    // Eleven minutes on a ten-minute code. Showing the boxes here is offering
+    // somebody a code that no longer exists, in a sentence claiming it does.
+    remember("otp", "amara.eze@example.com", Date.now() - 11 * 60_000);
+    render(<OtpPage />);
+
+    expect(await screen.findByLabelText(/email address/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Digit 1 of 6" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks again for a send it cannot date", async () => {
+    // A tab open across the deploy that added the timestamp. Unknown is read
+    // as stale, because resuming something undateable is the reported bug.
+    sessionStorage.setItem(
+      "prepeet.sent-email",
+      JSON.stringify({ kind: "otp", email: "amara.eze@example.com" }),
+    );
+    render(<OtpPage />);
+
+    expect(await screen.findByLabelText(/email address/i)).toBeInTheDocument();
+  });
+
+  it("does not resume from another flow's email", async () => {
+    remember("password_reset", "amara.eze@example.com", Date.now());
+    render(<OtpPage />);
+
+    expect(await screen.findByLabelText(/email address/i)).toBeInTheDocument();
+  });
+
+  it("lets somebody who mistyped their address start again", async () => {
+    // Without this the resend goes to the wrong address too, and the only way
+    // out of a typo is to wait the code out or close the tab.
+    remember("otp", "worng@example.com", Date.now());
+    render(<OtpPage />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /different address/i }),
+    );
+
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Digit 1 of 6" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("forgets the address it was told to abandon", async () => {
+    // Left in storage, the next visit resumes the address somebody has just
+    // said is wrong.
+    remember("otp", "worng@example.com", Date.now());
+    render(<OtpPage />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /different address/i }),
+    );
+
+    expect(sessionStorage.getItem("prepeet.sent-email")).toBeNull();
+  });
+});

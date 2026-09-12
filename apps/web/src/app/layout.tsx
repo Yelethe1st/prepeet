@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Figtree, Fraunces, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 
@@ -83,7 +84,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           rendered, which is exactly its job, and React would otherwise report
           the difference as a hydration mismatch.
         */}
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <Script
+          id="prepeet-theme"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: themeScript }}
+        />
       </head>
       {/*
         Browser extensions write to the body element before React hydrates.

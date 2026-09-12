@@ -91,4 +91,63 @@ describe("the document shell", () => {
     expect(html).toContain("prepeet.theme");
     expect(themeScript).toContain("prepeet.theme");
   });
+
+  /**
+   * Through next/script rather than as a `script` element of its own.
+   *
+   * React does not execute a script tag it renders on the client and says so,
+   * which is the console error this screen was reporting. The Script component
+   * is the framework's answer: it is injected into the document rather than
+   * reconciled as part of the tree, so nothing in React's client render ever
+   * meets a script tag.
+   *
+   * `beforeInteractive` is the half that matters for the flash. It emits a
+   * plain blocking script in the head, so the attribute is corrected while the
+   * document is still parsing and before anything paints, which was measured
+   * against a production build rather than assumed.
+   */
+  it("delivers the theme script through next/script, before anything is interactive", async () => {
+    const layout = await import("./layout");
+    const rendered = layout.default({ children: null });
+
+    const found = findScript(rendered);
+
+    expect(found, "no theme script was rendered at all").not.toBeNull();
+    expect(
+      found?.type,
+      "the theme script is a bare script element again, which React refuses to run on the client",
+    ).not.toBe("script");
+    expect(found?.strategy).toBe("beforeInteractive");
+  });
 });
+
+/** Finds whatever carries the theme script, and how it was asked to load. */
+function findScript(
+  node: unknown,
+): { type: unknown; strategy: unknown } | null {
+  if (!node || typeof node !== "object") return null;
+
+  const element = node as {
+    type?: unknown;
+    props?: Record<string, unknown>;
+  };
+  const html = element.props?.dangerouslySetInnerHTML as
+    { __html?: string } | undefined;
+
+  if (html?.__html?.includes("prepeet.theme")) {
+    return {
+      type:
+        typeof element.type === "function"
+          ? (element.type as { name?: string }).name
+          : element.type,
+      strategy: element.props?.strategy,
+    };
+  }
+
+  const children = element.props?.children;
+  for (const child of Array.isArray(children) ? children : [children]) {
+    const found = findScript(child);
+    if (found) return found;
+  }
+  return null;
+}

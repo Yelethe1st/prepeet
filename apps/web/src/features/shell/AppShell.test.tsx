@@ -248,7 +248,10 @@ describe("AppShell", () => {
       renderShell();
       await userEvent.click(screen.getByRole("button", { name: "Menu" }));
 
-      await userEvent.click(screen.getByRole("link", { name: /practice/i }));
+      // Named exactly: the brand link now carries the workspace line beneath
+      // the wordmark, which for a candidate reads "Practice workspace", so a
+      // loose match finds two links and neither is the destination.
+      await userEvent.click(screen.getByRole("link", { name: "Practice" }));
 
       expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute(
         "aria-expanded",
@@ -261,5 +264,94 @@ describe("AppShell", () => {
     const { container } = renderShell(recruiter);
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * What the shell looked like, and why that was a defect rather than a taste.
+ *
+ * The prototype's sidebar carries an icon on every destination, the workspace
+ * under the wordmark, and a person's name over their role. The port had a
+ * column of unadorned text links and a raw email address above a Sign out
+ * button, so the one piece of chrome present on every signed-in screen was also
+ * the least finished thing on it.
+ *
+ * The topbar was worse: empty apart from the workspace switcher, which left a
+ * 60px rule across the top of every page holding nothing. It now says where you
+ * are and carries the theme control, which the signed-in product did not have
+ * at all: the toggle existed only on the marketing and sign-in screens, so
+ * somebody who signed in could not change the theme again.
+ */
+describe("what the shell shows", () => {
+  it("gives every destination its icon", () => {
+    const { container } = renderShell(recruiter);
+
+    const links = [...container.querySelectorAll('nav[aria-label="Main"] a')];
+    expect(links.length).toBeGreaterThan(3);
+    for (const link of links) {
+      expect(
+        link.querySelector("svg"),
+        `${link.textContent} has no icon`,
+      ).not.toBeNull();
+    }
+  });
+
+  /** Decoration beside a word that already says it. */
+  it("hides those icons from assistive technology", () => {
+    const { container } = renderShell();
+
+    for (const svg of container.querySelectorAll(
+      'nav[aria-label="Main"] svg',
+    )) {
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
+  it("says where you are, in the bar above the page", () => {
+    renderShell();
+
+    // usePathname is mocked to /practice, which is in the Practice group.
+    const where = screen.getByTestId("shell-location");
+    expect(where).toHaveTextContent("Practice");
+  });
+
+  it("carries the theme control, which no signed-in screen had", () => {
+    renderShell();
+
+    expect(
+      screen.getByRole("button", { name: /switch to the (light|dark) theme/i }),
+    ).toBeInTheDocument();
+  });
+
+  /**
+   * The prototype puts the workspace under the wordmark. It is the answer to
+   * "whose data am I looking at", which on a shared machine or a second
+   * workspace is worth more than any other three words on the screen.
+   */
+  it("names the active workspace under the brand", () => {
+    renderShell(recruiter);
+
+    expect(screen.getByTestId("shell-workspace")).toHaveTextContent(
+      "Northwind Recruiting",
+    );
+  });
+
+  it("says practice rather than a workspace for somebody who belongs to none", () => {
+    renderShell();
+
+    expect(screen.getByTestId("shell-workspace")).toHaveTextContent(
+      /practice/i,
+    );
+  });
+
+  /**
+   * Initials, from the address, because there is no name on a session. A
+   * placeholder that pretends otherwise would be worse than a monogram.
+   */
+  it("draws the person as a monogram beside their address", () => {
+    renderShell();
+
+    expect(screen.getByTestId("shell-initials")).toHaveTextContent("DA");
+    expect(screen.getByText("daniel.okonkwo@example.com")).toBeInTheDocument();
   });
 });

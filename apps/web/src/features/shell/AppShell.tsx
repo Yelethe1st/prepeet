@@ -5,10 +5,25 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/shared/components";
+import { Button, Icon, ThemeToggle, Wordmark } from "@/shared/components";
 
 import { TenantSwitcher } from "./TenantSwitcher";
-import { visibleNavigation } from "./navigation";
+import { locate, visibleNavigation } from "./navigation";
+
+/**
+ * Two letters from an address, because a session carries no name.
+ *
+ * The prototype draws a person's initials in the sidebar. We have an email and
+ * nothing else, so this takes the first two letters of the local part rather
+ * than inventing a first and last name to take one letter from each. A
+ * monogram that is honestly derived beats a placeholder that pretends to know
+ * who somebody is.
+ */
+function initials(email: string): string {
+  const local = email.split("@")[0] ?? email;
+  const letters = local.replace(/[^a-zA-Z]/g, "");
+  return (letters.slice(0, 2) || "?").toUpperCase();
+}
 
 /**
  * What the shell needs to know about who is signed in.
@@ -77,6 +92,11 @@ export function AppShell({
   const [signingOut, setSigningOut] = useState(false);
 
   const groups = visibleNavigation(user.capabilities);
+  const where = locate(pathname);
+  const activeWorkspace =
+    user.memberships.find(
+      (membership) => membership.tenantId === user.activeTenantId,
+    )?.tenantName ?? null;
 
   async function signOut() {
     if (signingOut) return;
@@ -128,15 +148,30 @@ export function AppShell({
           "lg:sticky lg:top-0 lg:h-screen lg:w-sidebar lg:translate-x-0 lg:shadow-none",
         ].join(" ")}
       >
+        {/*
+          `.sidebar-brand`: the mark, the wordmark, and the workspace under it.
+          The workspace line is the answer to "whose data am I looking at",
+          which on a shared machine or a second workspace is worth more than
+          anything else in this column. Somebody who belongs to no workspace is
+          in their own practice account, and it says that rather than going
+          blank and leaving the wordmark looking short of a line.
+        */}
         <Link
           className="flex h-topbar items-center gap-2.5 border-b border-sidebar-border px-4 text-fg no-underline"
           href="/"
         >
-          <span
-            className="h-[30px] w-[30px] flex-none rounded-[9px] bg-primary"
-            aria-hidden="true"
-          />
-          <span className="text-[17px] font-bold tracking-tight">Prepeet</span>
+          <Wordmark />
+          <span className="min-w-0">
+            <span className="block text-[17px] font-bold tracking-[-0.02em]">
+              Prepeet
+            </span>
+            <span
+              className="block truncate text-2xs font-medium tracking-[0.02em] text-fg-3"
+              data-testid="shell-workspace"
+            >
+              {activeWorkspace ?? "Practice workspace"}
+            </span>
+          </span>
         </Link>
 
         <nav
@@ -164,6 +199,7 @@ export function AppShell({
                   aria-current={pathname === item.href ? "page" : undefined}
                   onClick={() => setMenuOpen(false)}
                 >
+                  <Icon glyph={item.icon} size="md" tone="opacity-85" />
                   <span>{item.label}</span>
                 </Link>
               ))}
@@ -171,10 +207,30 @@ export function AppShell({
           ))}
         </nav>
 
+        {/*
+          `.sidebar-foot` and `.sidebar-user`. The prototype hides sign-out
+          behind a menu on this block; it stays a visible control here, because
+          the menu's other items are destinations this build does not have, and
+          a menu holding one thing is a click in front of it.
+        */}
         <div className="flex flex-col gap-1 border-t border-sidebar-border p-2.5">
-          <span className="truncate px-2.5 text-sm font-semibold text-fg">
-            {user.email}
-          </span>
+          <div className="flex items-center gap-2.5 px-2.5 py-2">
+            <span
+              className="grid size-8 flex-none place-items-center rounded-full bg-surface-3 text-2xs font-bold text-fg-2"
+              aria-hidden="true"
+              data-testid="shell-initials"
+            >
+              {initials(user.email)}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold text-fg">
+                {user.email}
+              </span>
+              <span className="block text-2xs text-fg-3">
+                {activeWorkspace ?? "Candidate"}
+              </span>
+            </span>
+          </div>
           <Button variant="ghost" size="sm" onClick={() => void signOut()}>
             Sign out
           </Button>
@@ -205,12 +261,38 @@ export function AppShell({
             </Button>
           </span>
 
+          {/*
+            `.topbar .crumbs`. Derived from the path rather than passed down by
+            each page, so a screen cannot disagree with the navigation about
+            where it is. A route the sidebar does not offer says nothing, which
+            is honest: a crumb there would name a destination that is not in the
+            menu it appears to come from.
+          */}
+          {where === null ? null : (
+            <p
+              className="flex min-w-0 items-center gap-1.5 text-sm text-fg-3"
+              data-testid="shell-location"
+            >
+              <span className="max-sm:hidden">{where.group}</span>
+              <span className="text-fg-muted max-sm:hidden">/</span>
+              <span className="truncate font-semibold text-fg">
+                {where.item}
+              </span>
+            </p>
+          )}
+
           <div className="ml-auto flex items-center gap-1">
             <TenantSwitcher
               memberships={user.memberships}
               activeTenantId={user.activeTenantId}
               onSwitch={onSwitchTenant}
             />
+            {/*
+              The theme control, which no signed-in screen had. It existed on
+              the marketing and sign-in screens only, so somebody who signed in
+              could not change the theme again from inside the product.
+            */}
+            <ThemeToggle />
           </div>
         </header>
 

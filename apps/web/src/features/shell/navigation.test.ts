@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NAVIGATION, visibleNavigation } from "./navigation";
+import { NAVIGATION, locate, visibleNavigation } from "./navigation";
 
 /**
  * Navigation is rendered from capabilities.
@@ -131,5 +131,47 @@ describe("the navigation configuration", () => {
     for (const group of NAVIGATION) {
       expect(group.label).toBeTruthy();
     }
+  });
+});
+
+/**
+ * Where the topbar's location comes from.
+ *
+ * Derived rather than declared per page, so a screen cannot disagree with the
+ * navigation about where it is, and a page added tomorrow does not have to
+ * remember to say.
+ */
+describe("locate", () => {
+  it("names the group and the item for a destination", () => {
+    expect(locate("/skills")).toEqual({ group: "Practice", item: "Skills" });
+  });
+
+  it("names the section a nested route belongs to", () => {
+    expect(locate("/workspace/members")).toEqual({
+      group: "Workspace",
+      item: "Members",
+    });
+  });
+
+  /**
+   * `/practice/new` is under `/practice`, and the longest match is the one
+   * that is actually about it.
+   */
+  it("prefers the longest matching destination", () => {
+    expect(locate("/campaigns/c-123/review/s-9")?.item).toBe("Campaigns");
+  });
+
+  /**
+   * A session screen is reached from a list rather than from the sidebar.
+   * Inventing a crumb would put a destination in the topbar that the sidebar
+   * does not offer.
+   */
+  it("names nothing for a route the navigation does not offer", () => {
+    expect(locate("/session/abc/results")).toBeNull();
+  });
+
+  /** A prefix that is not a path segment is a different destination. */
+  it("does not match a destination that merely starts with the same letters", () => {
+    expect(locate("/practices")).toBeNull();
   });
 });

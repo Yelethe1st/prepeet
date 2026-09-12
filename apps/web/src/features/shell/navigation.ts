@@ -1,3 +1,15 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  Flag,
+  Layers,
+  MailPlus,
+  Settings,
+  Target,
+  History,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
+
 import type { Capability } from "@contracts/capabilities";
 
 /**
@@ -24,6 +36,18 @@ import type { Capability } from "@contracts/capabilities";
 export interface NavigationItem {
   label: string;
   href: string;
+  /**
+   * The glyph beside the label, which the prototype gives every destination.
+   *
+   * Required rather than optional, because an optional one is the field that
+   * gets left off the item added last, and a column of icons with one gap in it
+   * reads as a broken image rather than as a deliberate omission. The names are
+   * the prototype's own choices in shell.js where the destination corresponds.
+   *
+   * It is decoration in the accessibility sense: the label beside it says the
+   * same thing, so the icon is hidden and never carries meaning on its own.
+   */
+  icon: LucideIcon;
   /** The capability that reveals this item. Every item has one. */
   capability: Capability;
 }
@@ -47,21 +71,25 @@ export const NAVIGATION: readonly NavigationGroup[] = [
       {
         label: "Practice",
         href: "/practice",
+        icon: History,
         capability: "candidate.practice.read_own",
       },
       {
         label: "Skills",
         href: "/skills",
+        icon: Target,
         capability: "candidate.practice.read_own",
       },
       {
         label: "Goals",
         href: "/goals",
+        icon: Flag,
         capability: "candidate.practice.read_own",
       },
       {
         label: "Profile",
         href: "/profile",
+        icon: UserRound,
         capability: "candidate.profile.read_own",
       },
     ],
@@ -69,10 +97,16 @@ export const NAVIGATION: readonly NavigationGroup[] = [
   {
     label: "Recruiting",
     items: [
-      { label: "Campaigns", href: "/campaigns", capability: "campaign.read" },
+      {
+        label: "Campaigns",
+        href: "/campaigns",
+        icon: Layers,
+        capability: "campaign.read",
+      },
       {
         label: "Invitations",
         href: "/invitations",
+        icon: MailPlus,
         capability: "invitation.read",
       },
     ],
@@ -83,6 +117,7 @@ export const NAVIGATION: readonly NavigationGroup[] = [
       {
         label: "Members",
         href: "/workspace/members",
+        icon: UsersRound,
         // member_read, not manage: a read-only member sees who belongs to
         // the workspace; the screen itself withholds the controls.
         capability: "tenant.member_read",
@@ -90,6 +125,7 @@ export const NAVIGATION: readonly NavigationGroup[] = [
       {
         label: "Settings",
         href: "/workspace/settings",
+        icon: Settings,
         // The read capability, not manage. Every membership role may see how
         // the workspace is configured; only some may change it. Gating the
         // link on manage hid the page from the people TEN-01 is about, which
@@ -99,6 +135,40 @@ export const NAVIGATION: readonly NavigationGroup[] = [
     ],
   },
 ];
+
+/**
+ * locate names where somebody is, from the destination they are on.
+ *
+ * The prototype's topbar carries a breadcrumb, and the shell already holds the
+ * only two facts one needs: which item matches the path, and which group it is
+ * in. Deriving it here rather than passing it down from each page means a
+ * screen cannot disagree with the navigation about where it is, and a new page
+ * does not have to remember to say.
+ *
+ * The longest matching destination wins, so a nested route is named by the
+ * section it belongs to rather than by whichever item happened to be declared
+ * first. Nothing matches for a route with no navigation item, which is the
+ * honest answer: the session screens are reached from a list rather than from
+ * the sidebar, and inventing a crumb for them would put a destination in the
+ * topbar that the sidebar does not offer.
+ */
+export function locate(
+  pathname: string,
+): { group: string; item: string } | null {
+  let best: { group: string; item: string; length: number } | null = null;
+
+  for (const group of NAVIGATION) {
+    for (const item of group.items) {
+      const matches =
+        pathname === item.href || pathname.startsWith(`${item.href}/`);
+      if (!matches) continue;
+      if (best !== null && item.href.length <= best.length) continue;
+      best = { group: group.label, item: item.label, length: item.href.length };
+    }
+  }
+
+  return best === null ? null : { group: best.group, item: best.item };
+}
 
 /**
  * visibleNavigation returns the groups and items this session may be offered.

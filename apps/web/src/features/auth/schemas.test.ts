@@ -65,6 +65,7 @@ describe("registering", () => {
     const result = registerSchema.safeParse({
       email: "daniel.okonkwo@example.com",
       password: "a-long-enough-password",
+      confirm: "a-long-enough-password",
       accountType: "candidate",
     });
 
@@ -75,6 +76,7 @@ describe("registering", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
       password: "x".repeat(MINIMUM_PASSWORD_LENGTH - 1),
+      confirm: "x".repeat(MINIMUM_PASSWORD_LENGTH - 1),
       accountType: "candidate",
     });
 
@@ -85,6 +87,7 @@ describe("registering", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
       password: "x".repeat(MINIMUM_PASSWORD_LENGTH),
+      confirm: "x".repeat(MINIMUM_PASSWORD_LENGTH),
       accountType: "candidate",
     });
 
@@ -95,6 +98,7 @@ describe("registering", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
       password: "a-long-enough-password",
+      confirm: "a-long-enough-password",
       accountType: "candidate",
       organisationName: "",
     });
@@ -106,6 +110,7 @@ describe("registering", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
       password: "a-long-enough-password",
+      confirm: "a-long-enough-password",
       accountType: "organisation",
       organisationName: "",
     });
@@ -122,6 +127,7 @@ describe("registering", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
       password: "a-long-enough-password",
+      confirm: "a-long-enough-password",
       accountType: "organisation",
       organisationName: "   ",
     });
@@ -136,7 +142,51 @@ describe("registering", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
       password: "a-long-enough-password",
+      confirm: "a-long-enough-password",
       accountType: "administrator",
+    });
+
+    expect(result.success).toBe(false);
+  });
+  /**
+   * The confirmation, DEC-26. The prototype asks once and offers a reveal;
+   * registration is the one password entry with no recovery path behind it, so
+   * it asks twice as well. The rule lives beside the length rule rather than in
+   * the component, because a form that agreed with itself and disagreed with
+   * the schema is exactly the drift this file exists to prevent.
+   */
+  it("refuses two passwords that are not the same", () => {
+    const result = registerSchema.safeParse({
+      email: "a@b.co",
+      password: "a-long-enough-password",
+      confirm: "a-long-enough-passwort",
+      accountType: "candidate",
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it("reports a mismatch against the confirmation rather than the password", () => {
+    const result = registerSchema.safeParse({
+      email: "a@b.co",
+      password: "a-long-enough-password",
+      confirm: "something-else-entirely",
+      accountType: "candidate",
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(["confirm"]);
+    }
+  });
+
+  it("refuses a missing confirmation rather than treating it as agreement", () => {
+    // An absent field and an empty one are both somebody who did not confirm.
+    // A rule that only compared what was present would pass the first.
+    const result = registerSchema.safeParse({
+      email: "a@b.co",
+      password: "a-long-enough-password",
+      accountType: "candidate",
     });
 
     expect(result.success).toBe(false);

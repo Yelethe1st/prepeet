@@ -43,6 +43,10 @@ describe("RegisterPage", () => {
       screen.getByLabelText(/^password$/i),
       "a-long-enough-password",
     );
+    await userEvent.type(
+      screen.getByLabelText(/^confirm password$/i),
+      "a-long-enough-password",
+    );
     await userEvent.click(screen.getByRole("button", { name: /create/i }));
 
     expect(register).toHaveBeenCalledWith({
@@ -62,6 +66,10 @@ describe("RegisterPage", () => {
     );
     await userEvent.type(
       screen.getByLabelText(/^password$/i),
+      "a-long-enough-password",
+    );
+    await userEvent.type(
+      screen.getByLabelText(/^confirm password$/i),
       "a-long-enough-password",
     );
     await userEvent.click(screen.getByRole("button", { name: /create/i }));

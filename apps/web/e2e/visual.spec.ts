@@ -141,6 +141,10 @@ test.describe("appearance", () => {
     await hydrated(page);
     await page.getByLabel(/email/i).fill("daniel.okonkwo@example.com");
     await page.getByLabel(/^password$/i).fill("short");
+    // The confirmation matches, so the only thing wrong with this submission is
+    // the one the baseline is about. Leaving it empty would add a second error
+    // to the picture and make the screenshot a test of two things.
+    await page.getByLabel(/^confirm password$/i).fill("short");
     await page.getByRole("button", { name: /create/i }).click();
 
     await expect(page.getByLabel(/^password$/i)).toHaveAttribute(

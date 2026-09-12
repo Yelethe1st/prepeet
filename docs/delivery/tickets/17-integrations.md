@@ -29,8 +29,9 @@ change is a reviewable diff rather than a surprise in an inbox. The content rule
 a template accepts only its declared typed variables and rendering fails on anything undeclared.
 
 The first box is half done: delivery and dead-letter status are recorded and queryable, but bounce
-and complaint ingestion needs provider feedback and lands with the production provider decision.
-The columns already exist so the status has one home.
+and complaint ingestion needs provider feedback and lands with DEC-27, which recommends Amazon SES in
+`eu-west-2` and is waiting on the owner to accept the spend. The columns already exist so the status
+has one home.
 
 The dependency on PLT-06 is unused: delivery rides the queue-and-drain shape INT-02 established,
 which deliberately does not run in a workflow, so nothing here waits on Temporal.

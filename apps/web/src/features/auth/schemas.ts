@@ -57,8 +57,22 @@ export const registerSchema = z
         MINIMUM_PASSWORD_LENGTH,
         `A password needs at least ${MINIMUM_PASSWORD_LENGTH} characters.`,
       ),
+    // Asked twice, which the prototype does not do: it asks once and offers a
+    // reveal. DEC-26 records why registration is the exception. It is the one
+    // password entry with nothing behind it to catch a typo, because there is
+    // no account yet to be refused from and no old password to fall back to;
+    // the mistake surfaces as a sign-in that fails for a password nobody ever
+    // saw. The reveal stays, and this is on top of it.
+    confirm: z.string(),
     accountType: z.enum(["candidate", "organisation"]),
     organisationName: z.string().optional(),
+  })
+  .refine((values) => values.password === values.confirm, {
+    // On the confirmation rather than the password. The password is the one
+    // somebody meant to type, and sending them to that field to fix a mismatch
+    // loses the password they intended.
+    path: ["confirm"],
+    message: "The two passwords are not the same.",
   })
   .refine(
     (values) =>

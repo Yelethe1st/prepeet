@@ -1,21 +1,15 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff, Lock, Mail } from "lucide-react";
+import { Lock, Mail } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
-import {
-  Banner,
-  Button,
-  Field,
-  Icon,
-  Input,
-  TextLink,
-} from "@/shared/components";
+import { Banner, Button, Field, Input, TextLink } from "@/shared/components";
 import { ApiError } from "@/lib/api/client";
 import type { SignInCredentials } from "@/lib/auth/api";
 
+import { PasswordField } from "./PasswordField";
 import type { SignInValues } from "./schemas";
 import { signInSchema } from "./schemas";
 
@@ -52,9 +46,6 @@ export interface SignInFormProps {
  */
 export function SignInForm({ signIn, onSignedIn }: SignInFormProps) {
   const [failure, setFailure] = useState<ApiError | null>(null);
-  // Off by default: revealing has to be a thing somebody chooses, because the
-  // person who needs it is often the one with somebody behind them.
-  const [revealed, setRevealed] = useState(false);
 
   const {
     register,
@@ -135,41 +126,20 @@ export function SignInForm({ signIn, onSignedIn }: SignInFormProps) {
         )}
       </Field>
 
-      <Field
+      <PasswordField
         label="Password"
         name="password"
         error={errors.password?.message}
+        icon={Lock}
+        autoComplete="current-password"
+        registration={register("password")}
         // Beside the label, where the prototype puts it. At the foot of the
         // form it is something you find after failing; here it is an option
         // while you are still deciding whether you remember the password.
         labelAction={
           <TextLink href="/forgot-password">Forgot your password?</TextLink>
         }
-      >
-        {(props) => (
-          <Input
-            {...props}
-            {...register("password")}
-            icon={Lock}
-            type={revealed ? "text" : "password"}
-            autoComplete="current-password"
-            trailing={
-              <button
-                type="button"
-                onClick={() => setRevealed(!revealed)}
-                // The state is on the control, not only in its icon. A toggle
-                // whose only signal is which glyph is drawn tells a screen
-                // reader nothing about whether the password is on screen.
-                aria-pressed={revealed}
-                aria-label={revealed ? "Hide password" : "Show password"}
-                className="inline-flex size-8 items-center justify-center rounded-sm text-fg-3 hover:text-fg"
-              >
-                <Icon glyph={revealed ? EyeOff : Eye} size="sm" />
-              </button>
-            }
-          />
-        )}
-      </Field>
+      />
 
       <Button
         type="submit"

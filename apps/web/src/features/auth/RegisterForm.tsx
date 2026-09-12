@@ -8,6 +8,7 @@ import { Banner, Button, Field, Input } from "@/shared/components";
 import { ApiError } from "@/lib/api/client";
 import type { Registration } from "@/lib/auth/api";
 
+import { PasswordField } from "./PasswordField";
 import type { RegisterValues } from "./schemas";
 import { registerSchema } from "./schemas";
 
@@ -55,7 +56,7 @@ export function RegisterForm({
     formState: { errors, isSubmitting },
   } = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { accountType: "candidate" },
+    defaultValues: { accountType: "candidate", password: "", confirm: "" },
     mode: "onSubmit",
   });
 
@@ -119,7 +120,10 @@ export function RegisterForm({
   }
 
   const hasFieldErrors = Boolean(
-    errors.email ?? errors.password ?? errors.organisationName,
+    errors.email ??
+    errors.password ??
+    errors.confirm ??
+    errors.organisationName,
   );
 
   return (
@@ -188,21 +192,33 @@ export function RegisterForm({
         )}
       </Field>
 
-      <Field
+      <PasswordField
         label="Password"
         name="password"
         hint="At least 12 characters. Length matters more than symbols."
         error={errors.password?.message}
-      >
-        {(props) => (
-          <Input
-            {...props}
-            {...register("password")}
-            type="password"
-            autoComplete="new-password"
-          />
-        )}
-      </Field>
+        autoComplete="new-password"
+        registration={register("password")}
+      />
+
+      {/*
+        The confirmation, DEC-26. A deviation from the prototype, which asks
+        once and relies on the reveal: registration is the one password entry
+        with nothing behind it to catch a typo, because the mistake does not
+        surface here, it surfaces as a sign-in that fails for a password
+        nobody ever saw.
+
+        It never reaches the server. A second copy of a password in a request
+        body is a second copy in every proxy log and error report that request
+        passes through, for a check the browser has already made.
+      */}
+      <PasswordField
+        label="Confirm password"
+        name="confirm"
+        error={errors.confirm?.message}
+        autoComplete="new-password"
+        registration={register("confirm")}
+      />
 
       {accountType === "organisation" ? (
         <Field

@@ -30,7 +30,7 @@ async function saveNewPassword() {
     "a completely new passphrase",
   );
   await userEvent.type(
-    screen.getByLabelText(/confirm/i),
+    screen.getByLabelText(/^confirm new password$/i),
     "a completely new passphrase",
   );
   await userEvent.click(

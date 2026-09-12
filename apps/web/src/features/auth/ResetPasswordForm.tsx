@@ -5,8 +5,9 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { ApiError } from "@/lib/api/client";
-import { Banner, Button, Field, Input } from "@/shared/components";
+import { Banner, Button } from "@/shared/components";
 
+import { PasswordField } from "./PasswordField";
 import { MINIMUM_PASSWORD_LENGTH, resetPasswordSchema } from "./schemas";
 import type { ResetPasswordInput } from "./schemas";
 import type { TokenTroubleCode } from "./TokenTrouble";
@@ -96,20 +97,13 @@ export function ResetPasswordForm({
       {failure ? <Banner tone="danger">{failure.message}</Banner> : null}
 
       <div className="mt-5">
-        <Field
+        <PasswordField
           label="New password"
           name="password"
           error={errors.password?.message}
-        >
-          {(props) => (
-            <Input
-              {...props}
-              {...register("password")}
-              type="password"
-              autoComplete="new-password"
-            />
-          )}
-        </Field>
+          autoComplete="new-password"
+          registration={register("password")}
+        />
       </div>
 
       <ul
@@ -128,20 +122,13 @@ export function ResetPasswordForm({
       </ul>
 
       <div className="mt-4">
-        <Field
+        <PasswordField
           label="Confirm new password"
           name="confirm"
           error={errors.confirm?.message}
-        >
-          {(props) => (
-            <Input
-              {...props}
-              {...register("confirm")}
-              type="password"
-              autoComplete="new-password"
-            />
-          )}
-        </Field>
+          autoComplete="new-password"
+          registration={register("confirm")}
+        />
       </div>
 
       <div className="mt-6">

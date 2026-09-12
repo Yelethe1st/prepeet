@@ -654,3 +654,89 @@ the session's own row, joined onto a read that already happens, so the policy co
       than leaving somebody to find it in settings.
 
 **Spec** [authorization-model.md](../../architecture/authorization-model.md)
+
+---
+
+### DEC-26 · Decide whether registration asks for the password twice
+
+**Depends on** IAM-02 · **Blocks** nothing · **Settled** 2026-09-12
+
+`screens/register.html` asks for the password once and puts a show and hide button inside the field.
+That is the current guidance rather than an oversight: NIST SP 800-63B asks for a reveal and says it
+may remove the need for a second entry, on the reasoning that a confirmation is a tax on everybody
+who typed it correctly, and that the person it is meant to protect has just been given a way to read
+what they typed.
+
+The repository owner asked for the confirmation anyway, and it is the right call for this one screen.
+
+**Registration asks twice. Every other password entry asks once, with a reveal.**
+
+Registration is the only password entry with nothing behind it to catch a typo. Sign-in is checked
+against a stored hash and refuses immediately. A reset already asks twice and has the link in the
+inbox as a second chance. Registration has neither: the account is created with whatever was typed,
+the screen says to check the inbox, and the mistake does not surface until a sign-in fails for a
+password nobody ever saw. The recovery from that is a password reset for an address that may not be
+verified yet, which is a bad first hour with the product.
+
+The confirmation is a browser-side check and nothing more. It is not in the contract, the server is
+not told about it, and the request body carries one password. A second copy in the body would be a
+second copy in every proxy log and error report the request passes through, to check something the
+browser has already checked.
+
+The reveal is not replaced by it. It ships on both fields here and on the reset screen, which was
+also missing it: the prototype draws one on every password input and only sign-in had been ported.
+
+**Done when**
+- [x] The rule is in the shared schema rather than in the form, so a component cannot disagree with it.
+- [x] A mismatch is reported against the confirmation, which is the field to change.
+- [x] The reveal names the field it reveals, so two on one screen are told apart by ear.
+- [x] The confirmation never reaches the server, held by test.
+
+**Spec** [screens/register.html](../../../screens/register.html)
+
+---
+
+### DEC-27 · Choose the production email provider
+
+**Depends on** DEC-01, INT-01 · **Blocks** INT-01's delivery-status box · **Provisional** 2026-09-12
+
+Nothing sends mail in production today. `platform/email` speaks SMTP and `PREPEET_SMTP_ADDRESS` is
+empty outside the local stack, so verification, recovery, invitations and results notices are built,
+queued, drained and delivered to Mailpit and nowhere else.
+
+**Amazon SES in `eu-west-2`, over its SMTP endpoint, is the recommendation.**
+
+ADR-0001 put the deployment in AWS London with an in-region residency commitment, and SES is the one
+option that does not add a processor outside that boundary: `email-smtp.eu-west-2.amazonaws.com` is
+in the same region as the database the message was composed from. Credentials are IAM-derived rather
+than a shared password held by a third party, bounce and complaint feedback arrives as SES event
+destinations on SNS, which is where `bounced_at` and `complained_at` have been waiting since 0009,
+and at roughly $0.10 per thousand it is the cheapest of the credible options by an order of
+magnitude.
+
+What it costs is deliverability work that a specialist provider does for you. A new SES identity
+starts in the sandbox at 200 messages a day and one a second, sending only to verified addresses, and
+leaving it is an application with a written description of what is being sent. Reputation is then
+yours to manage: DKIM, SPF and a DMARC policy on the sending domain, a custom MAIL FROM, a dedicated
+IP only once volume justifies one, and attention to the bounce rate before a provider notices it.
+
+The alternatives, and why not: Postmark and Resend have materially better defaults for transactional
+mail and simpler event webhooks, and both are a processor outside the residency boundary, which is a
+sub-processor disclosure under DEC-11 for a message body that is a link and a name. SendGrid and
+Mailgun are the same trade with a worse shared-IP reputation. A self-hosted relay is not a candidate:
+running a sender nobody blocks is a full-time job, and this product's mail is the sign-in path.
+
+None of this is reversible-by-accident. All four speak SMTP, `platform/email` was written for that
+reason, and switching is a change to four environment variables.
+
+**Provisional because it spends money and names a sub-processor**, neither of which is mine to
+decide. What is not provisional is the shape: the transport is SMTP whoever wins.
+
+**Done when**
+- [ ] The owner accepts the provider and the spend.
+- [ ] The sending domain has DKIM, SPF and a DMARC policy, and production access is granted.
+- [ ] Bounce and complaint feedback reaches `bounced_at` and `complained_at`, closing INT-01's
+      first box.
+- [ ] A staging identity exists, so the path is exercised before a candidate is the first real send.
+
+**Spec** [17-integrations.md](17-integrations.md)

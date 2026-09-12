@@ -25,7 +25,10 @@ function renderForm(
 
 async function fillAndSubmit(password = strongPassword, confirm = password) {
   await userEvent.type(screen.getByLabelText(/^new password$/i), password);
-  await userEvent.type(screen.getByLabelText(/confirm/i), confirm);
+  await userEvent.type(
+    screen.getByLabelText(/^confirm new password$/i),
+    confirm,
+  );
   await userEvent.click(
     screen.getByRole("button", { name: /save new password/i }),
   );
@@ -66,7 +69,10 @@ describe("ResetPasswordForm", () => {
     expect(
       screen.getByText(/both entries match — not met/i),
     ).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText(/confirm/i), strongPassword);
+    await userEvent.type(
+      screen.getByLabelText(/^confirm new password$/i),
+      strongPassword,
+    );
     expect(screen.getByText(/both entries match — met/i)).toBeInTheDocument();
   });
 

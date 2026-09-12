@@ -183,9 +183,19 @@ services:
       timeout: 3s
       retries: 20
 
-  # which is the difference between testing the recovery flow and spamming a
-  # teammate. The UI shows exactly what a recipient would see, headers and
-  # all. Point PREPEET_SMTP_ADDRESS at localhost:1025 and browse :8025.
+  # Every message the product sends, caught rather than delivered, which is
+  # the difference between testing the recovery flow and spamming a teammate.
+  # The UI shows exactly what a recipient would see, headers and all.
+  #
+  # It is an SMTP endpoint like any other, so the application needs no local
+  # mode for mail: `make dev` points the worker at it and nothing about the
+  # send path differs from production except the address it dials. The one
+  # thing that does differ is TLS, which Mailpit does not offer, so the local
+  # environment declares plaintext acceptable; see platform/email.
+  #
+  # The default ports are 1025 for SMTP and 8025 for the UI. This machine holds
+  # both for another mail catcher, so infrastructure/local/.env moves them to
+  # 51025 and 58025, and the browsable inbox is at http://localhost:58025.
   mailpit:
     image: axllent/mailpit:v1.21
     ports:

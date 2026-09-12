@@ -34,6 +34,16 @@ export interface AppShellProps {
   user: ShellUser;
   onSignOut: () => Promise<void>;
   onSwitchTenant: (tenantId: string) => Promise<void>;
+  /**
+   * Something to say above the page, on every page: today, that the signed-in
+   * address is not confirmed.
+   *
+   * A slot rather than a prop describing the condition, because deciding what
+   * is worth a standing notice means knowing what verification is, and the
+   * shell deliberately does not. The route group composes it, which is the
+   * composition root's job and the one place allowed to see both features.
+   */
+  notice?: ReactNode;
   children: ReactNode;
 }
 
@@ -58,6 +68,7 @@ export function AppShell({
   user,
   onSignOut,
   onSwitchTenant,
+  notice,
   children,
 }: AppShellProps) {
   const router = useRouter();
@@ -207,6 +218,7 @@ export function AppShell({
           className="mx-auto w-full max-w-content flex-1 px-4 pt-6 pb-20 sm:px-6 sm:pb-12"
           id="main-content"
         >
+          {notice ? <div className="mb-6">{notice}</div> : null}
           {children}
         </main>
       </div>

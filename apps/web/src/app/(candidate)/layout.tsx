@@ -13,8 +13,9 @@ import {
   sessionQueryKey,
   useSession,
 } from "@/lib/auth/session";
-import { setActiveTenant, signOut } from "@/lib/auth/api";
+import { requestTokenEmail, setActiveTenant, signOut } from "@/lib/auth/api";
 import { AppShell } from "@/features/shell/AppShell";
+import { VerificationNotice } from "@/features/auth/VerificationNotice";
 
 /**
  * Everything behind a session.
@@ -74,6 +75,18 @@ function Authenticated({ children }: { children: ReactNode }) {
     <AppShell
       user={session.user}
       onSignOut={signOut}
+      // Said once, above every page, rather than waiting for a refusal to say
+      // it. DEC-25 lets an unverified address sign in, read and practise and
+      // refuses what reaches somebody else; until this rendered, the flag came
+      // back on every session read and nobody ever saw it.
+      notice={
+        session.user.emailVerified ? undefined : (
+          <VerificationNotice
+            email={session.user.email}
+            resend={(email) => requestTokenEmail("verify_email", email)}
+          />
+        )
+      }
       onSwitchTenant={async (tenantId) => {
         await setActiveTenant(tenantId);
         // Everything cached belonged to the workspace being left.

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
@@ -11,10 +12,12 @@ vi.mock("next/navigation", () => ({
 const currentUser = vi.fn();
 const signOut = vi.fn();
 const setActiveTenant = vi.fn();
+const requestTokenEmail = vi.fn();
 vi.mock("@/lib/auth/api", () => ({
   currentUser: () => currentUser(),
   signOut: () => signOut(),
   setActiveTenant: (id: string | null) => setActiveTenant(id),
+  requestTokenEmail: (...args: unknown[]) => requestTokenEmail(...args),
 }));
 
 import { ApiError } from "@/lib/api/client";
@@ -35,6 +38,7 @@ beforeEach(() => {
   currentUser.mockReset();
   signOut.mockReset();
   setActiveTenant.mockReset();
+  requestTokenEmail.mockReset();
 });
 
 const user = {
@@ -255,5 +259,65 @@ describe("AuthenticatedLayout", () => {
         expect(client.getQueryData(key)).toBeUndefined();
       }
     });
+  });
+});
+
+/**
+ * The unconfirmed address, made visible.
+ *
+ * DEC-25 enforces verification on everything whose cost falls on somebody else
+ * and lets the rest through, which is right and was entirely silent: the flag
+ * came back on every session read and nothing rendered it, so a person learned
+ * about it from a refusal rather than before one.
+ *
+ * The layout is where this belongs rather than the shell. The shell knows about
+ * navigation and workspaces; knowing what an unverified address means is the
+ * auth feature's, and the route group is the one place allowed to see both.
+ */
+describe("AuthenticatedLayout, an unconfirmed address", () => {
+  it("says so, before anything refuses somebody for it", async () => {
+    currentUser.mockResolvedValue({ ...user, email_verified: false });
+    renderLayout();
+
+    expect(
+      await screen.findByText(/confirm your email address/i),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a fresh link to the address already signed in", async () => {
+    currentUser.mockResolvedValue({ ...user, email_verified: false });
+    requestTokenEmail.mockResolvedValue(undefined);
+    renderLayout();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /send me a new link/i }),
+    );
+
+    expect(requestTokenEmail).toHaveBeenCalledWith(
+      "verify_email",
+      "daniel.okonkwo@example.com",
+    );
+  });
+
+  it("says nothing once the address is confirmed", async () => {
+    currentUser.mockResolvedValue(user);
+    renderLayout();
+
+    await waitFor(() => expect(screen.getByRole("main")).toBeInTheDocument());
+    expect(
+      screen.queryByText(/confirm your email address/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("still renders the page, because an unconfirmed address is not a lockout", async () => {
+    // The policy is deliberately narrow. Practice is the person's own
+    // rehearsal, and withholding it would punish them for an email that has
+    // not arrived.
+    currentUser.mockResolvedValue({ ...user, email_verified: false });
+    renderLayout();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Practice" }),
+    ).toBeInTheDocument();
   });
 });

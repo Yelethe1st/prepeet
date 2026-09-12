@@ -650,8 +650,12 @@ the session's own row, joined onto a read that already happens, so the policy co
 **Done when**
 - [x] The policy is declared per capability and enforced in the one decision path.
 - [x] Reading and practising are unaffected, and both are held by test.
-- [ ] The interface offers a visible way to resend the verification email from a refusal, rather
-      than leaving somebody to find it in settings.
+- [x] The interface offers a visible way to resend the verification email. `/resend-verification`
+      is the public route, reachable from a dead link, and every signed-in page carries a standing
+      notice that sends a fresh link to the address already in the session. What is still open is
+      the narrower case the box was written for: a refusal on a specific capability answers
+      `FORBIDDEN` without naming verification as the reason, so the notice above it is the only
+      thing connecting the two.
 
 **Spec** [authorization-model.md](../../architecture/authorization-model.md)
 

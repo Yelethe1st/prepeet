@@ -463,6 +463,20 @@ LOCAL_ENV = set -a; [ -f infrastructure/local/.env ] && . infrastructure/local/.
 	export PREPEET_MIGRATOR_URL="postgres://prepeet:local-development-only@localhost:$$PORT/prepeet?sslmode=disable"; \
 	export PREPEET_OTLP_ENDPOINT="localhost:$${PREPEET_OTLP_PORT:-4317}"
 
+# DEV_ENV is LOCAL_ENV plus whatever the developer keeps in the repository's own
+# .env, which is gitignored.
+#
+# Sourced rather than asked for on the command line. The keys that belong there
+# are a speech provider, a model provider and an OAuth client, and a key retyped
+# per invocation is a key that ends up in a shell history and a stack that
+# behaves differently depending on which terminal started it. `set -a` exports
+# them, so every process below inherits them without this file having to name
+# each one and go stale when the next is added.
+#
+# The local ports are sourced first so a value in .env wins, which is the
+# direction somebody overriding expects.
+DEV_ENV = $(LOCAL_ENV); set -a; [ -f .env ] && . ./.env; set +a
+
 # AGENT_ENV is what the voice interviewer needs beyond the provider keys the
 # developer supplies themselves.
 #
@@ -566,11 +580,24 @@ local-ports: ## Show which local stack host ports are free and which are taken
 # ------------------------------------------------------------------ run local
 
 .PHONY: dev
-dev: ## Start the whole stack: infrastructure, migrations, deployables, interviewer
+dev: ## Start the whole stack: infrastructure, migrations, content, deployables, interviewer
 	@$(MAKE) --no-print-directory local-up
 	@$(MAKE) --no-print-directory migrate
-	@echo
-	@echo "  starting api, worker and web. Ctrl-C stops all three."
+	@# Idempotent, and not optional. Without the artifacts the registry resolves
+	@# no plan, rubric, policy or consent text, so every session fails to compose
+	@# and the stack looks healthy while being unable to start an interview.
+	@$(MAKE) --no-print-directory publish-content
+	@$(DEV_ENV); \
+	echo; \
+	printf '  model route      %s\n' "$${PREPEET_LLM_PROVIDER:-none: every evaluation stage runs its deterministic floor}"; \
+	printf '  controller       %s\n' "$${PREPEET_CONTROLLER_STAGE:-current-only: the structured controller is off}"; \
+	if [ -n "$$PREPEET_OAUTH_GOOGLE_CLIENT_ID" ]; then \
+		printf '  oauth            %s\n' "google configured"; \
+	else \
+		printf '  oauth            %s\n' "none: password sign-in only"; \
+	fi; \
+	echo
+	@echo "  starting api, worker, web and the intelligence plane. Ctrl-C stops all of them."
 	@echo
 	@# Run concurrently and stop together. Without the trap, Ctrl-C leaves
 	@# background processes holding ports, and the next `make dev` fails with a
@@ -579,7 +606,7 @@ dev: ## Start the whole stack: infrastructure, migrations, deployables, intervie
 	@# awk with fflush rather than sed, because sed block-buffers when its
 	@# output is not a terminal. `make dev > log` then shows the stack starting
 	@# and nothing after it, which reads as three processes that hung.
-	@$(LOCAL_ENV); \
+	@$(DEV_ENV); \
 	trap 'kill 0' INT TERM EXIT; \
 	( cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" PREPEET_OTLP_ENDPOINT="$$PREPEET_OTLP_ENDPOINT" \
 		PREPEET_WEB_BASE_URL="http://localhost:3000" \
@@ -628,7 +655,7 @@ dev: ## Start the whole stack: infrastructure, migrations, deployables, intervie
 
 .PHONY: dev-api
 dev-api: ## Run the Go API alone
-	@$(LOCAL_ENV); cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" \
+	@$(DEV_ENV); cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" \
 		PREPEET_OTLP_ENDPOINT="$$PREPEET_OTLP_ENDPOINT" \
 		PREPEET_WEB_BASE_URL="http://localhost:3000" \
 		PREPEET_S3_ENDPOINT="http://localhost:$${PREPEET_LOCALSTACK_PORT:-4566}" \
@@ -650,7 +677,7 @@ dev-worker: ## Run the worker alone
 	@# bucket the worker serves no candidate queue and registers neither the
 	@# evidence nor the media route, so a completed session is never
 	@# evaluated and the stack looks healthy while doing nothing.
-	@$(LOCAL_ENV); cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" \
+	@$(DEV_ENV); cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" \
 		PREPEET_TEMPORAL_ADDRESS="localhost:$${PREPEET_TEMPORAL_PORT:-7233}" \
 		PREPEET_SMTP_ADDRESS="localhost:$${PREPEET_SMTP_PORT:-1025}" \
 		PREPEET_EMAIL_FROM="noreply@prepeet.local" \
@@ -670,7 +697,7 @@ dev-web: ## Run the Next.js application alone
 
 .PHONY: dev-agent
 dev-agent: ## Run the voice interviewer alone (needs Deepgram and Cartesia keys)
-	@$(LOCAL_ENV); \
+	@$(DEV_ENV); \
 	if [ -z "$$PREPEET_DEEPGRAM_API_KEY" ] || [ -z "$$PREPEET_CARTESIA_API_KEY" ]; then \
 		echo "  The interviewer needs both PREPEET_DEEPGRAM_API_KEY and"; \
 		echo "  PREPEET_CARTESIA_API_KEY. Without them it joins the room and neither"; \

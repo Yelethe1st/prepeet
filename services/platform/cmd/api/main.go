@@ -200,7 +200,7 @@ func main() {
 			// a provider, short enough that an outage stops being offered
 			// within one. A provider's availability is not a per-request fact.
 			health:             oidc.NewHealth(5 * time.Minute),
-			authorizeEndpoints: oauthAuthorizeEndpoints(cfg),
+			clients:            oauthClients(cfg),
 		},
 		Candidates:  candidates,
 		Documents:   candidates,

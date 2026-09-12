@@ -177,11 +177,7 @@ export function RegisterForm({
         </div>
       </fieldset>
 
-      <Field
-        label="Work or personal email"
-        name="email"
-        error={errors.email?.message}
-      >
+      <Field label="Email" name="email" error={errors.email?.message}>
         {(props) => (
           <Input
             {...props}

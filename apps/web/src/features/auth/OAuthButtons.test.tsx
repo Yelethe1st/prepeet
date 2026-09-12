@@ -26,6 +26,10 @@ afterEach(() => {
   vi.mocked(api.listOAuthProviders).mockReset();
   vi.mocked(api.startOAuth).mockReset();
   vi.unstubAllGlobals();
+  // The answer is remembered across visits now, and jsdom keeps one storage
+  // for the whole file: without this, the first test to write one decides
+  // what every later test sees before its own mock is consulted.
+  localStorage.clear();
 });
 
 describe("the sign-in provider buttons", () => {
@@ -114,11 +118,13 @@ describe("the sign-in provider buttons", () => {
 });
 
 describe("the provider buttons as the prototype draws them", () => {
-  it("gives each provider its brand mark", async () => {
-    // login.html renders a letter badge in the provider's own colours beside
-    // the label. It is decorative, so it is hidden from assistive technology:
-    // the button already says "Continue with Google", and a screen reader
-    // announcing "G Continue with Google" is worse, not more informative.
+  it("gives each provider its own logo", async () => {
+    // The prototype draws a letter badge in the provider's colours, which is a
+    // placeholder standing where the one thing on the button people actually
+    // recognise belongs: nobody reads "Continue with Google", they look for
+    // the G. Decorative either way, so it stays hidden from assistive
+    // technology: the button already says the provider's name, and a screen
+    // reader announcing the logo too is worse rather than more informative.
     vi.mocked(api.listOAuthProviders).mockResolvedValue({
       providers: [
         { id: "google", label: "Google" },
@@ -134,7 +140,32 @@ describe("the provider buttons as the prototype draws them", () => {
     const mark = google.querySelector("[data-provider-mark]");
     expect(mark).not.toBeNull();
     expect(mark).toHaveAttribute("aria-hidden", "true");
-    expect(mark).toHaveTextContent("G");
+    // The real mark, not a letter standing in for it.
+    expect(mark?.querySelector("svg")).not.toBeNull();
+    expect(mark).not.toHaveTextContent("G");
+
+    const microsoft = await screen.findByRole("button", {
+      name: "Continue with Microsoft",
+    });
+    expect(microsoft.querySelector("[data-provider-mark] svg")).not.toBeNull();
+  });
+
+  it("draws its logos inline, because the page may not fetch one", async () => {
+    // The content policy admits no external images, so a logo fetched from
+    // anywhere would silently render nothing. It would also be a network
+    // request on the one screen that is trying not to wait for any.
+    vi.mocked(api.listOAuthProviders).mockResolvedValue({
+      providers: [{ id: "google", label: "Google" }],
+    });
+
+    renderButtons();
+
+    const mark = (
+      await screen.findByRole("button", { name: "Continue with Google" })
+    ).querySelector("[data-provider-mark]");
+
+    expect(mark?.querySelector("img")).toBeNull();
+    expect(mark?.innerHTML).not.toContain("url(");
   });
 
   it("marks an unknown provider with its own initial", async () => {
@@ -191,5 +222,104 @@ describe("when the provider list will not load", () => {
     const { container } = renderButtons();
 
     await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+});
+
+/**
+ * The visit after the first one.
+ *
+ * The buttons are the first thing on this screen and were the last to arrive:
+ * the request could not start until the page had hydrated, so every single
+ * visit drew placeholders and then buttons. The answer is the same for
+ * everybody and changes when a deployment changes, so the only reason to wait
+ * for it was that nothing kept it.
+ */
+describe("the provider buttons, remembered", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("draws the buttons with no loading state when it has seen them before", async () => {
+    localStorage.setItem(
+      "prepeet.oauth-providers",
+      JSON.stringify({
+        answer: { providers: [{ id: "google", label: "Google" }] },
+        at: Date.now(),
+      }),
+    );
+    vi.mocked(api.listOAuthProviders).mockReturnValue(new Promise(() => {}));
+
+    renderButtons();
+
+    // Synchronously, without awaiting anything: this is the first paint, and
+    // the request above never resolves.
+    expect(
+      screen.getByRole("button", { name: "Continue with Google" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/checking which sign-in options/i)).toBeNull();
+  });
+
+  it("remembers what it was told, for next time", async () => {
+    vi.mocked(api.listOAuthProviders).mockResolvedValue({
+      providers: [{ id: "google", label: "Google" }],
+    });
+
+    renderButtons();
+    await screen.findByRole("button", { name: "Continue with Google" });
+
+    expect(localStorage.getItem("prepeet.oauth-providers")).toContain("google");
+  });
+
+  it("asks again rather than trusting an answer older than the stale time", async () => {
+    // Six minutes on a five-minute staleness. The remembered answer still
+    // paints first, which is the point, and is corrected by the request that
+    // starts immediately behind it.
+    localStorage.setItem(
+      "prepeet.oauth-providers",
+      JSON.stringify({
+        answer: { providers: [{ id: "google", label: "Google" }] },
+        at: Date.now() - 6 * 60 * 1000,
+      }),
+    );
+    vi.mocked(api.listOAuthProviders).mockResolvedValue({ providers: [] });
+
+    renderButtons();
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Continue with Google" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("waits once rather than breaking when storage is unavailable", async () => {
+    // Private windows and blocked site data genuinely throw.
+    const original = localStorage.getItem;
+    localStorage.getItem = () => {
+      throw new Error("blocked");
+    };
+    vi.mocked(api.listOAuthProviders).mockResolvedValue({
+      providers: [{ id: "google", label: "Google" }],
+    });
+
+    renderButtons();
+
+    expect(
+      await screen.findByRole("button", { name: "Continue with Google" }),
+    ).toBeInTheDocument();
+    localStorage.getItem = original;
+  });
+
+  it("ignores a remembered answer it cannot make sense of", async () => {
+    localStorage.setItem("prepeet.oauth-providers", "{not json");
+    vi.mocked(api.listOAuthProviders).mockResolvedValue({
+      providers: [{ id: "google", label: "Google" }],
+    });
+
+    renderButtons();
+
+    expect(
+      await screen.findByRole("button", { name: "Continue with Google" }),
+    ).toBeInTheDocument();
   });
 });

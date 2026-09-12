@@ -110,3 +110,176 @@ func TestAStaleAnswerIsProbedAgain(t *testing.T) {
 		t.Fatalf("an expired answer was reused: %d probes", probes.Load())
 	}
 }
+
+// Reachable is not the same as usable, and the difference is what a person
+// sees when they press the button.
+//
+// A deployment can have every endpoint answering and a client id that the
+// provider has never heard of: the placeholder left in a local environment
+// file, a client deleted from the provider's console, a secret rotated
+// without the deployment following. The authorize endpoint is Google's own
+// and answers whatever is configured here, so reachability says yes and the
+// person is sent to Google, signed in, and shown "Access blocked: the OAuth
+// client was not found".
+//
+// RFC 6749 section 5.2 makes this checkable without a person in the loop. A
+// token endpoint answers `invalid_client` when it does not accept the
+// credentials, and something else, normally `invalid_grant`, when it accepts
+// them and dislikes the rest of the request. So a deliberately doomed
+// exchange separates "wrong credentials" from "everything else".
+func TestAProviderWhoseCredentialsAreRejectedIsNotUsable(t *testing.T) {
+	t.Parallel()
+
+	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer answering.Close()
+	rejects := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+	}))
+	defer rejects.Close()
+
+	health := oidc.NewHealth(time.Minute)
+
+	usable := health.Usable(context.Background(), oidc.Config{
+		ClientID: "local-dev-client", ClientSecret: "local-dev-secret",
+		AuthorizeURL: answering.URL, TokenURL: rejects.URL,
+		UserInfoURL: answering.URL, RedirectURI: "http://localhost:3000/callback",
+	})
+
+	if usable {
+		t.Fatal("a provider that rejects these credentials was offered anyway")
+	}
+}
+
+// The other side of the same probe. Credentials the provider accepts produce a
+// complaint about the code rather than about the client, and that provider is
+// offered.
+func TestAProviderThatAcceptsTheCredentialsIsUsable(t *testing.T) {
+	t.Parallel()
+
+	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer answering.Close()
+	accepts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+	}))
+	defer accepts.Close()
+
+	health := oidc.NewHealth(time.Minute)
+
+	usable := health.Usable(context.Background(), oidc.Config{
+		ClientID: "real-client", ClientSecret: "real-secret",
+		AuthorizeURL: answering.URL, TokenURL: accepts.URL,
+		UserInfoURL: answering.URL, RedirectURI: "http://localhost:3000/callback",
+	})
+
+	if !usable {
+		t.Fatal("a provider whose credentials were accepted was hidden")
+	}
+}
+
+// An endpoint that is simply not there fails before the credentials are
+// considered at all.
+func TestAProviderWithADeadEndpointIsNotUsable(t *testing.T) {
+	t.Parallel()
+
+	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer answering.Close()
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	dead := closed.URL
+	closed.Close()
+
+	health := oidc.NewHealth(time.Minute)
+
+	usable := health.Usable(context.Background(), oidc.Config{
+		ClientID: "real-client", ClientSecret: "real-secret",
+		AuthorizeURL: answering.URL, TokenURL: answering.URL,
+		UserInfoURL: dead, RedirectURI: "http://localhost:3000/callback",
+	})
+
+	if usable {
+		t.Fatal("a provider whose userinfo endpoint is gone was offered")
+	}
+}
+
+// The probe costs one exchange per provider per interval, not one per person
+// arriving at the sign-in screen.
+func TestTheCredentialProbeIsCachedLikeEveryOtherAnswer(t *testing.T) {
+	t.Parallel()
+
+	var exchanges int32
+	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer answering.Close()
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only the exchange is counted. The endpoint also receives the
+		// reachability probe, which is a GET and is cached separately.
+		if r.Method == http.MethodPost {
+			atomic.AddInt32(&exchanges, 1)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+	}))
+	defer token.Close()
+
+	health := oidc.NewHealth(time.Minute)
+	config := oidc.Config{
+		ClientID: "real-client", ClientSecret: "real-secret",
+		AuthorizeURL: answering.URL, TokenURL: token.URL,
+		UserInfoURL: answering.URL, RedirectURI: "http://localhost:3000/callback",
+	}
+
+	for range 5 {
+		if !health.Usable(context.Background(), config) {
+			t.Fatal("the provider stopped being usable between identical checks")
+		}
+	}
+
+	if got := atomic.LoadInt32(&exchanges); got != 1 {
+		t.Fatalf("the token endpoint was asked %d times, want 1", got)
+	}
+}
+
+// An answer this cannot read leaves the provider offered.
+//
+// The asymmetry is the decision: `invalid_client` is the one signal RFC 6749
+// defines for credentials a provider will not accept, so it is the one signal
+// acted on. Treating everything unfamiliar as a rejection would hide a working
+// provider the first time one phrased an error in an unexpected way, and
+// hiding the only way into an account is worse than a button that explains
+// itself.
+func TestAnUnreadableTokenAnswerLeavesTheProviderOffered(t *testing.T) {
+	t.Parallel()
+
+	answering := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer answering.Close()
+	odd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte("something that is not json"))
+	}))
+	defer odd.Close()
+
+	health := oidc.NewHealth(time.Minute)
+
+	usable := health.Usable(context.Background(), oidc.Config{
+		ClientID: "real-client", ClientSecret: "real-secret",
+		AuthorizeURL: answering.URL, TokenURL: odd.URL,
+		UserInfoURL: answering.URL, RedirectURI: "http://localhost:3000/callback",
+	})
+
+	if !usable {
+		t.Fatal("an unfamiliar answer hid a provider whose credentials were never refused")
+	}
+}

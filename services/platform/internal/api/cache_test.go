@@ -58,6 +58,7 @@ func TestWhatTheServerSendsMatchesWhatTheContractDeclares(t *testing.T) {
 	// about the wire rather than about a handler's return value.
 	cases := []struct {
 		name     string
+		want     string
 		path     string
 		status   int
 		response func() *http.Response
@@ -109,6 +110,18 @@ func TestWhatTheServerSendsMatchesWhatTheContractDeclares(t *testing.T) {
 					&http.Cookie{Name: "prepeet_session", Value: "ses_current"}).Header()}
 			},
 		},
+		{
+			// The one thing this phase serves that is not about the caller.
+			// It is the deployment's own list of sign-in providers, the same
+			// bytes for everybody, and read on every arrival at the sign-in
+			// screen before anybody can see which options they have.
+			name: "sign-in providers", path: "/auth/oauth/providers", status: 200,
+			want: api.PublicShort,
+			response: func() *http.Response {
+				return &http.Response{Header: get(t, handler,
+					"/api/v1/auth/oauth/providers").Header()}
+			},
+		},
 	}
 
 	for _, testCase := range cases {
@@ -118,11 +131,17 @@ func TestWhatTheServerSendsMatchesWhatTheContractDeclares(t *testing.T) {
 				t.Fatalf("%s sent no Cache-Control, while the contract declares one", testCase.path)
 			}
 			// The contract declares that a value is present and describes what
-			// it means; the convention decides which value. Everything this
-			// phase serves is derived from one person's data or is a probe, and
-			// both are no-store.
-			if sent != "no-store" {
-				t.Errorf("%s sent Cache-Control %q, want no-store per ADR-0004", testCase.path, sent)
+			// it means; the convention decides which value. Almost everything
+			// this phase serves is derived from one person's data or is a
+			// probe, and both are no-store; what the deployment tells everyone
+			// is the exception ADR-0004 names.
+			want := testCase.want
+			if want == "" {
+				want = api.NoStore
+			}
+			if sent != want {
+				t.Errorf("%s sent Cache-Control %q, want %q per ADR-0004",
+					testCase.path, sent, want)
 			}
 		})
 	}

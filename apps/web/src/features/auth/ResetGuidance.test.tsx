@@ -33,6 +33,10 @@ function renderGuidance() {
 
 afterEach(() => {
   vi.mocked(api.listOAuthProviders).mockReset();
+  // The provider list is remembered across visits now, and jsdom keeps one
+  // storage for the whole file: without this, the first test to answer decides
+  // what every later test paints before its own mock is consulted.
+  localStorage.clear();
 });
 
 describe("ResetGuidance", () => {

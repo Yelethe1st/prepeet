@@ -608,7 +608,11 @@ func (a *authentication) ListOAuthProviders(ctx context.Context, _ prepeetapi.Li
 	}
 	return prepeetapi.ListOAuthProviders200JSONResponse{
 		Body:    prepeetapi.OAuthProviders{Providers: providers},
-		Headers: prepeetapi.ListOAuthProviders200ResponseHeaders{CacheControl: NoStore},
+		// Cacheable, which is the difference between a sign-in screen that
+		// shows its options immediately and one that shows them a round trip
+		// later. Nothing here is about the caller: it is the deployment's own
+		// list, identical for everybody who asks.
+		Headers: prepeetapi.ListOAuthProviders200ResponseHeaders{CacheControl: PublicShort},
 	}, nil
 }
 

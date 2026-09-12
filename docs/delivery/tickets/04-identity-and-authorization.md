@@ -362,6 +362,13 @@ revocable.
 - [x] Linking rules are explicit and proven: an OAuth identity whose verified email matches an existing account links to it; an unverified email from a provider never does.
 - [x] A provider that is unreachable, slow, or returns an error leaves the person on a screen that names what happened and offers email and password, without a half-created account behind it.
 - [x] Every provider is configured rather than compiled in, so adding one is configuration and a test.
+- [x] A provider is offered only when every endpoint its flow touches answers, not just the first.
+      Half configured is the common shape of a mistake here: the authorize URL keeps its default,
+      which is the provider's real one and answers, while the token or userinfo URL points at
+      something that does not exist. Probing the authorize endpoint alone offered that provider, and
+      pressing it sent somebody to Google, had them approve the application, and failed on the way
+      back with their credentials already handed over. The last leg is the worst place in the flow to
+      find a configuration mistake, and it is the leg nobody was checking.
 - [x] The callback screen is ported from `screens/oauth-callback.html` with its four states: processing, slow, invalid state and expired code.
 - [x] Registration through a provider creates the same account a form does, including account type, and never silently creates a tenant.
 

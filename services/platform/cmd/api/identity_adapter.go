@@ -30,10 +30,21 @@ type identityAdapter struct {
 	// health decides whether a configured provider is worth offering. Nil
 	// means offer on configuration alone.
 	health *oidc.Health
-	// authorizeEndpoints is what health probes, by provider name. The
-	// authorization endpoint rather than the token endpoint, because it is the
-	// one the browser is about to be sent to.
-	authorizeEndpoints map[string]string
+	// clients is the full configuration of each provider, by name, and what
+	// the health checker is asked about.
+	//
+	// The authorization endpoint alone was not enough, twice over. A
+	// deployment can be half configured, with that URL left at its default,
+	// which is the provider's own and answers, while the token or userinfo URL
+	// points at nothing. And it can have every endpoint answering with a
+	// client the provider has never heard of, which is what a placeholder in a
+	// local environment file looks like, or a client deleted from a console.
+	// Both were offered, and pressing the button sent somebody to Google to be
+	// told the client was not found, after signing in.
+	//
+	// A provider absent from this map is not offered. By the time a name
+	// reaches here, absence means it was not fully configured.
+	clients map[string]oidc.Config
 }
 
 func (a identityAdapter) Register(ctx context.Context, input api.Registration) error {
@@ -344,7 +355,11 @@ func (a identityAdapter) AvailableOAuthProviders(ctx context.Context) []string {
 
 	available := make([]string, 0, len(configured))
 	for _, name := range configured {
-		if a.health.Healthy(ctx, a.authorizeEndpoints[name]) {
+		client, known := a.clients[name]
+		if !known {
+			continue
+		}
+		if a.health.Usable(ctx, client) {
 			available = append(available, name)
 		}
 	}
@@ -428,13 +443,13 @@ func (a identityAdapter) translateOAuth(err error) error {
 // Adding a third is a map entry and its configuration. There is no Google
 // type and no Microsoft type: platform/oidc is one client and the endpoints
 // are config, which is IAM-08's sixth criterion.
-// oauthAuthorizeEndpoints names what to probe for each configured provider.
+// oauthClients names what to probe for each configured provider.
 //
 // Built from the same configuration the clients are, so a deployment that
 // overrides an endpoint is probed at the endpoint it actually uses rather than
 // at the one this file would otherwise have assumed.
-func oauthAuthorizeEndpoints(cfg config.Config) map[string]string {
-	endpoints := map[string]string{}
+func oauthClients(cfg config.Config) map[string]oidc.Config {
+	clients := map[string]oidc.Config{}
 	for name, settings := range oauthSettings(cfg) {
 		client := oidc.Config{
 			AuthorizeURL: settings.AuthorizeURL, TokenURL: settings.TokenURL,
@@ -442,10 +457,10 @@ func oauthAuthorizeEndpoints(cfg config.Config) map[string]string {
 			ClientSecret: settings.ClientSecret, RedirectURI: settings.RedirectURI,
 		}
 		if client.Configured() {
-			endpoints[name] = settings.AuthorizeURL
+			clients[name] = client
 		}
 	}
-	return endpoints
+	return clients
 }
 
 // oauthSettings is the one list of providers this deployment knows about.

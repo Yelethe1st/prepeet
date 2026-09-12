@@ -185,4 +185,62 @@ test.describe("accessibility", () => {
       ).toBeLessThanOrEqual(0.01);
     }
   });
+  /**
+   * The hero's waveform, which is the one piece of motion on the marketing
+   * page and the one somebody with vestibular sensitivity would notice first.
+   *
+   * Two things have to hold, and the second is the one that is easy to lose.
+   * It stops, and what is left is the considered still rather than a row of
+   * 6px stubs: the heights live on the elements and the animation only
+   * overrides them while it runs, so stopping it reveals the resting frame
+   * instead of the first keyframe.
+   */
+  test("the hero waveform stops, and rests at a shape worth looking at", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+
+    const bars = page.locator(".waveform-bar");
+    await expect(bars.first()).toBeVisible();
+
+    const measured = await bars.evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        duration: window.getComputedStyle(node).animationDuration,
+        height: node.getBoundingClientRect().height,
+      })),
+    );
+
+    expect(measured.length).toBeGreaterThan(0);
+    for (const bar of measured) {
+      expect(parseFloat(bar.duration)).toBeLessThanOrEqual(0.01);
+    }
+    // Not all the same, and not all at the animation's floor.
+    expect(
+      new Set(measured.map((bar) => Math.round(bar.height))).size,
+    ).toBeGreaterThan(1);
+    expect(Math.max(...measured.map((bar) => bar.height))).toBeGreaterThan(6);
+  });
+
+  test("the hero waveform moves when motion is welcome", async ({ page }) => {
+    // The other half of the pair. Everything above passes for a still that
+    // never animates, which is exactly what the port shipped.
+    await page.goto("/");
+
+    const duration = await page
+      .locator(".waveform-bar")
+      .first()
+      .evaluate((node) => {
+        // The fixture freezes every animation so screenshots and contrast
+        // reads are stable, which would make this assertion measure the
+        // fixture rather than the product. Lifted here, deliberately and for
+        // one element, because motion is the subject of this test.
+        document
+          .querySelectorAll("[data-test-stillness]")
+          .forEach((style) => style.remove());
+        return window.getComputedStyle(node).animationDuration;
+      });
+
+    expect(parseFloat(duration)).toBeGreaterThan(0.5);
+  });
 });

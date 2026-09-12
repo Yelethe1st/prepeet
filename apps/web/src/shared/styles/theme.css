@@ -380,3 +380,33 @@
     transform: translateX(100%);
   }
 }
+
+/*
+ * The waveform in the marketing hero, from `.waveform.is-ai` in the prototype.
+ *
+ * The port had drawn a still of it, on the reasoning that the animation is
+ * decoration and that moving bars would make a visual baseline differ from
+ * itself on every run. The first half is a matter of taste and the second is
+ * no longer true: the browser fixture injects `animation: none` into every
+ * test, so a screenshot catches the resting frame whatever this does.
+ *
+ * The resting frame is the point of the arrangement below. The bar heights
+ * stay on the elements as inline styles, so the still that baselines capture,
+ * that somebody with reduced motion sees, and that renders before the CSS
+ * arrives is the considered one rather than a row of 6px stubs. The animation
+ * overrides the height only while it runs.
+ */
+@keyframes waveform {
+  0%,
+  100% {
+    height: 6px;
+  }
+  50% {
+    height: 40px;
+  }
+}
+
+.waveform-bar {
+  /* 1.2s is `.is-ai`'s. The interviewer's voice, not the candidate's. */
+  animation: waveform 1.2s infinite var(--ease-in-out, ease-in-out);
+}

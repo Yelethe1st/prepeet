@@ -13,13 +13,18 @@ import { Icon } from "@/shared/components/Icon";
 import { hero } from "./content";
 
 /**
- * The bar heights in the still of the waveform.
+ * The bar heights the waveform rests at.
  *
- * Deterministic, and deliberately not random. The prototype animates this and
- * the animation is decoration; a still of it is what a marketing page needs.
- * Random heights would differ between the server's render and the browser's,
- * which React reports as a hydration mismatch, and would make the visual
- * baseline differ from itself on every run.
+ * Deterministic, and deliberately not random: random heights differ between
+ * the server's render and the browser's, which React reports as a hydration
+ * mismatch, and would make a visual baseline differ from itself on every run.
+ *
+ * These are the resting frame rather than the only frame. The bars animate,
+ * as the prototype's do, and the animation overrides the height while it runs;
+ * what these heights decide is what is on screen when it does not. That is
+ * three audiences at once: somebody who asked for reduced motion, the browser
+ * suite, which freezes every animation before it screenshots, and the first
+ * paint before any of it starts.
  */
 const bars = Array.from(
   { length: 26 },
@@ -163,8 +168,14 @@ export function Hero() {
                 {bars.map((height, index) => (
                   <span
                     key={index}
-                    className="w-1 rounded-sm bg-waveform-ai"
-                    style={{ height }}
+                    className="waveform-bar w-1 rounded-sm bg-waveform-ai"
+                    // The prototype's stagger, which is what stops 26 bars
+                    // moving as one block. Deterministic, for the same reason
+                    // the heights are.
+                    style={{
+                      height,
+                      animationDelay: `${((index * 0.06) % 0.6).toFixed(2)}s`,
+                    }}
                   />
                 ))}
               </div>

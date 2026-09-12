@@ -40,6 +40,13 @@ type Config struct {
 	// MetricInterval is how often metrics are exported. Zero selects the
 	// default below.
 	MetricInterval time.Duration
+	// LogFormat is how a log line is written. Empty and anything unrecognised
+	// mean JSON, because a deployment whose logs silently became prose would
+	// be a log store that parses nothing.
+	LogFormat Format
+	// LogColour says whether the console format writes escape codes. Empty
+	// means auto, which asks the writer.
+	LogColour Colour
 }
 
 // defaultMetricInterval is how often metrics are pushed.
@@ -195,7 +202,7 @@ func Meter(name string) metric.Meter {
 // against what this function actually produces. A logger whose scrubbing can
 // only be tested by rebuilding it elsewhere is a logger nobody has tested.
 func NewLogger(cfg Config, out io.Writer) *slog.Logger {
-	base := slog.NewJSONHandler(out, &slog.HandlerOptions{
+	var base slog.Handler = slog.NewJSONHandler(out, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
 			if attr.Value.Kind() == slog.KindString {
@@ -204,6 +211,12 @@ func NewLogger(cfg Config, out io.Writer) *slog.Logger {
 			return attr
 		},
 	})
+	// One format for a log store and one for a person, and the choice is the
+	// deployment's. Colour is asked about only here, so it can never reach the
+	// JSON format and put escape codes inside a string nothing can parse.
+	if cfg.LogFormat == FormatConsole {
+		base = newConsoleHandler(out, slog.LevelInfo, wantsColour(cfg.LogColour, out))
+	}
 
 	return slog.New(&correlatingHandler{
 		inner:       base,

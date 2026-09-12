@@ -131,6 +131,12 @@ type Config struct {
 	// X-Forwarded-For and may be believed. False means the transport's
 	// own remote address is used, which nobody can forge.
 	TrustProxyHeaders bool
+	// LogFormat is how a log line is written: json for a log store, console
+	// for a person. Anything else, including empty, is json.
+	LogFormat string
+	// LogColour says whether the console format writes escape codes: auto,
+	// always or never. Empty is auto, which asks the writer.
+	LogColour string
 
 	S3Endpoint     string
 	S3Region       string
@@ -297,6 +303,8 @@ func Load(lookup Lookup) (Config, error) {
 		AuthAttemptsPerNetwork: number(lookup, "PREPEET_AUTH_ATTEMPTS_PER_NETWORK", 60),
 		AuthAttemptWindow:      window(lookup, "PREPEET_AUTH_ATTEMPT_WINDOW", 15*time.Minute),
 		TrustProxyHeaders:      value(lookup, "PREPEET_TRUST_PROXY_HEADERS", "") == "true",
+		LogFormat:              value(lookup, "PREPEET_LOG_FORMAT", ""),
+		LogColour:              value(lookup, "PREPEET_LOG_COLOUR", ""),
 		S3Endpoint:             value(lookup, "PREPEET_S3_ENDPOINT", ""),
 		S3Region:               value(lookup, "PREPEET_S3_REGION", "eu-west-2"),
 		S3Bucket:               value(lookup, "PREPEET_S3_BUCKET", ""),

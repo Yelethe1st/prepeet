@@ -65,6 +65,10 @@ func main() {
 		Environment: string(cfg.Environment),
 		Endpoint:    cfg.OTLPEndpoint,
 		SampleRatio: cfg.TraceSampleRatio,
+		// Json unless the deployment asked otherwise, so nothing a log store
+		// parses changes because somebody wanted to read it on a laptop.
+		LogFormat: telemetry.Format(cfg.LogFormat),
+		LogColour: telemetry.Colour(cfg.LogColour),
 	}
 	log = telemetry.NewLogger(telemetryConfig, os.Stdout)
 

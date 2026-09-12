@@ -606,7 +606,25 @@ dev: ## Start the whole stack: infrastructure, migrations, content, deployables,
 	@# awk with fflush rather than sed, because sed block-buffers when its
 	@# output is not a terminal. `make dev > log` then shows the stack starting
 	@# and nothing after it, which reads as three processes that hung.
+	@#
+	@# The loop at the end watches them rather than waiting for all of them.
+	@# `wait` with no argument returns when the last one exits, so one process
+	@# dying at startup left the other three running and a stack that looked
+	@# alive while serving nothing: a held port produced one ERROR line and
+	@# then a web application talking to an API that was not there. `wait -n`
+	@# says this in one word and needs bash 4.3; macOS ships 3.2, so it polls.
+	@# Reaching the end fires the EXIT trap, which kills the process group,
+	@# which is the same path Ctrl-C takes.
+	@#
+	@# Comments live here rather than inside the command below, because every
+	@# line from here to the end is backslash-joined into one command and a
+	@# shell comment in the middle of it silently swallows the rest.
 	@$(DEV_ENV); \
+	export PREPEET_LOG_FORMAT="$${PREPEET_LOG_FORMAT:-console}"; \
+	if [ -z "$$PREPEET_LOG_COLOUR" ]; then \
+		if [ -t 1 ]; then export PREPEET_LOG_COLOUR=always; \
+		else export PREPEET_LOG_COLOUR=never; fi; \
+	fi; \
 	trap 'kill 0' INT TERM EXIT; \
 	( cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" PREPEET_OTLP_ENDPOINT="$$PREPEET_OTLP_ENDPOINT" \
 		PREPEET_WEB_BASE_URL="http://localhost:3000" \
@@ -623,6 +641,7 @@ dev: ## Start the whole stack: infrastructure, migrations, content, deployables,
 		PREPEET_S3_ACCESS_KEY="test" PREPEET_S3_SECRET_KEY="test" \
 		PREPEET_S3_PATH_STYLE="true" \
 		go run ./cmd/api 2>&1 | awk '{ print "[api]    " $$0; fflush() }' ) & \
+	api=$$!; \
 	( cd $(GO_DIR) && PREPEET_DATABASE_URL="$$PREPEET_APP_URL" PREPEET_OTLP_ENDPOINT="$$PREPEET_OTLP_ENDPOINT" \
 		PREPEET_TEMPORAL_ADDRESS="localhost:$${PREPEET_TEMPORAL_PORT:-7233}" \
 		PREPEET_SMTP_ADDRESS="localhost:$${PREPEET_SMTP_PORT:-1025}" \
@@ -637,9 +656,12 @@ dev: ## Start the whole stack: infrastructure, migrations, content, deployables,
 		PREPEET_LIVEKIT_API_SECRET="devsecret-devsecret-devsecret" \
 		PREPEET_LIVEKIT_API_URL="http://localhost:7880" \
 		go run ./cmd/worker 2>&1 | awk '{ print "[worker] " $$0; fflush() }' ) & \
+	worker=$$!; \
 	( cd $(WEB_DIR) && pnpm dev 2>&1 | awk '{ print "[web]    " $$0; fflush() }' ) & \
+	web=$$!; \
 	( cd $(PY_DIR) && uv run python -m prepeet_ai.transport.server --port 50051 2>&1 \
 		| awk '{ print "[intel]  " $$0; fflush() }' ) & \
+	intel=$$!; \
 	if [ -n "$$PREPEET_DEEPGRAM_API_KEY" ] && [ -n "$$PREPEET_CARTESIA_API_KEY" ]; then \
 		( cd $(PY_DIR) && $(AGENT_ENV) uv run python -m prepeet_ai.agent.worker dev 2>&1 \
 			| awk '{ print "[agent]  " $$0; fflush() }' ) & \
@@ -651,7 +673,19 @@ dev: ## Start the whole stack: infrastructure, migrations, content, deployables,
 		echo "  Set both keys and re-run, or run 'make dev-agent' beside this stack."; \
 		echo; \
 	fi; \
-	wait
+	while :; do \
+		for pid in $$api $$worker $$web $$intel; do \
+			if ! kill -0 $$pid 2>/dev/null; then \
+				echo; \
+				echo "  one of them exited, so the rest are stopping. The reason is"; \
+				echo "  above: a port already held and a failed migration are the two"; \
+				echo "  that happen most."; \
+				echo; \
+				exit 1; \
+			fi; \
+		done; \
+		sleep 1; \
+	done
 
 .PHONY: dev-api
 dev-api: ## Run the Go API alone

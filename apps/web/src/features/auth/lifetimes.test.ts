@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { LIFETIME_MINUTES, lifetimePhrase } from "./lifetimes";
+import {
+  LIFETIME_MINUTES,
+  RESEND_COOLDOWN_SECONDS,
+  lifetimePhrase,
+} from "./lifetimes";
 
 /**
  * How long an emailed proof lives, and the one thing that must stay true
@@ -74,5 +78,31 @@ describe("the lifetime of an emailed proof", () => {
   it("says the window in words a screen can use", () => {
     expect(lifetimePhrase("verify_email")).toBe("30 minutes");
     expect(lifetimePhrase("otp")).toBe("10 minutes");
+  });
+});
+
+describe("the wait between two emails of the same kind", () => {
+  it("matches the window the server counts in", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+
+    const main = readFileSync(
+      resolve(process.cwd(), "../../services/platform/cmd/api/main.go"),
+      "utf8",
+    );
+
+    const declared =
+      /Resend:\s*ratelimit\.NewPostgres\([^)]*Window:\s*([^,}]+)/.exec(main);
+
+    expect(
+      declared,
+      "the Resend counter was not found in cmd/api",
+    ).not.toBeNull();
+    // Written as a Go duration expression rather than a number, so the
+    // assertion names the one this constant was derived from. A change to
+    // 30 * time.Second fails here rather than silently making every screen
+    // wait twice as long as the server does.
+    expect(declared?.[1]?.trim()).toBe("time.Minute");
+    expect(RESEND_COOLDOWN_SECONDS).toBe(60);
   });
 });

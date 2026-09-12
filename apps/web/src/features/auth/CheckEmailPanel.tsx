@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import type { TokenEmailKind } from "@/lib/auth/api";
 import { Banner, Button } from "@/shared/components";
 
-import { lifetimePhrase } from "./lifetimes";
+import { RESEND_COOLDOWN_SECONDS, lifetimePhrase } from "./lifetimes";
 import { maskEmail } from "./sentEmail";
 
 /**
@@ -34,7 +34,7 @@ const described: Record<TokenEmailKind, { subject: string }> = {
 };
 
 /** The cooldown assumed after a successful send, until a 429 says otherwise. */
-const assumedCooldownSeconds = 60;
+const assumedCooldownSeconds = RESEND_COOLDOWN_SECONDS;
 
 interface CheckEmailPanelProps {
   kind: TokenEmailKind;

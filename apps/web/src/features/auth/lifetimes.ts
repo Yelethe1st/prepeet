@@ -31,3 +31,15 @@ export const LIFETIME_MINUTES: Record<TokenEmailKind, number> = {
 export function lifetimePhrase(kind: TokenEmailKind): string {
   return `${LIFETIME_MINUTES[kind]} minutes`;
 }
+
+/**
+ * How long the server makes somebody wait before a second email of the same
+ * kind, in seconds.
+ *
+ * Mirrored from the `Resend` counter in `cmd/api/main.go`, which allows one
+ * email per address per flow per minute. It is only ever an opening estimate:
+ * the moment the server refuses a resend it sends the wait that actually
+ * holds, and that number replaces this one. A screen that kept its own guess
+ * would show a button that looks ready and is refused.
+ */
+export const RESEND_COOLDOWN_SECONDS = 60;

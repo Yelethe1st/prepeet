@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { AuthCard } from "@/features/auth/AuthCard";
-import { AuthShell } from "@/features/auth/AuthShell";
+import { AuthColumn } from "@/features/auth/AuthColumn";
 import { OtpForm } from "@/features/auth/OtpForm";
 import { RequestEmailForm } from "@/features/auth/RequestEmailForm";
 import { rememberSentEmail, useSentEmail } from "@/features/auth/sentEmail";
@@ -39,8 +39,8 @@ export default function OtpPage() {
       : { state: "request" as const });
 
   return (
-    <AuthShell>
-      <AuthCard title="Enter your one-time code">
+    <AuthColumn>
+      <AuthCard title="Enter your one-time code" wide>
         {resolved.state === "request" ? (
           <RequestEmailForm
             kind="otp"
@@ -58,6 +58,7 @@ export default function OtpPage() {
             consume={async (email, code) => {
               await consumeOtp(email, code);
             }}
+            resend={(address) => requestTokenEmail("otp", address)}
             onSignedIn={() => router.push("/practice")}
             onTokenTrouble={(code) => setPhase({ state: "trouble", code })}
           />
@@ -72,6 +73,6 @@ export default function OtpPage() {
           />
         ) : null}
       </AuthCard>
-    </AuthShell>
+    </AuthColumn>
   );
 }

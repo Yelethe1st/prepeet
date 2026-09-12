@@ -47,14 +47,18 @@ describe("OtpPage", () => {
       screen.getByRole("button", { name: /email me a code/i }),
     );
 
-    expect(await screen.findByLabelText(/six-digit code/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("textbox", { name: "Digit 1 of 6" }),
+    ).toBeInTheDocument();
   });
 
   it("goes straight to code entry when this tab already asked", () => {
     rememberSentEmail({ kind: "otp", email: "amara.eze@example.com" });
     render(<OtpPage />);
 
-    expect(screen.getByLabelText(/six-digit code/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Digit 1 of 6" }),
+    ).toBeInTheDocument();
   });
 
   it("signs in and navigates on the right code", async () => {
@@ -62,8 +66,13 @@ describe("OtpPage", () => {
     consumeOtp.mockResolvedValue({});
     render(<OtpPage />);
 
-    await userEvent.type(screen.getByLabelText(/six-digit code/i), "123456");
-    await userEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    await userEvent.click(
+      screen.getByRole("textbox", { name: "Digit 1 of 6" }),
+    );
+    await userEvent.keyboard("123456");
+    await userEvent.click(
+      screen.getByRole("button", { name: /verify and sign in/i }),
+    );
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/practice"));
   });
@@ -79,8 +88,13 @@ describe("OtpPage", () => {
     );
     render(<OtpPage />);
 
-    await userEvent.type(screen.getByLabelText(/six-digit code/i), "123456");
-    await userEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    await userEvent.click(
+      screen.getByRole("textbox", { name: "Digit 1 of 6" }),
+    );
+    await userEvent.keyboard("123456");
+    await userEvent.click(
+      screen.getByRole("button", { name: /verify and sign in/i }),
+    );
 
     expect(
       await screen.findByRole("heading", { name: /too many incorrect codes/i }),

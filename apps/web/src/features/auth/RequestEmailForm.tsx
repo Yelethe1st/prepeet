@@ -6,6 +6,8 @@ import { useForm } from "react-hook-form";
 
 import { ApiError } from "@/lib/api/client";
 import type { TokenEmailKind } from "@/lib/auth/api";
+import { Mail } from "lucide-react";
+
 import { Banner, Button, Field, Input } from "@/shared/components";
 
 import { lifetimePhrase } from "./lifetimes";
@@ -116,16 +118,33 @@ export function RequestEmailForm({
             <Input
               {...props}
               {...register("email")}
+              // The leading glyph and the example address the prototype's
+              // `.input-wrap` draws here, as sign-in already has. The port had
+              // them on one of the two screens that ask for an address.
+              icon={Mail}
               type="email"
               autoComplete="email"
               inputMode="email"
+              placeholder="daniel.okonkwo@example.com"
             />
           )}
         </Field>
       </div>
 
       <div className="mt-6">
-        <Button type="submit" variant="primary" disabled={isSubmitting}>
+        {/*
+          Full width and the large size, as `.btn-lg.btn-block` is on the
+          prototype's request form. It is the only action on the screen, and a
+          small auto-width button beneath a full-width field reads as a
+          secondary one.
+        */}
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          block
+          disabled={isSubmitting}
+        >
           {isSubmitting ? "Sending…" : copy[kind].action}
         </Button>
       </div>

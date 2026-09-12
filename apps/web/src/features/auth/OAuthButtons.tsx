@@ -1,9 +1,11 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 
-import { listOAuthProviders, startOAuth } from "@/lib/auth/api";
+import { startOAuth } from "@/lib/auth/api";
 import { Button } from "@/shared/components";
+
+import { useOAuthProviders } from "./useOAuthProviders";
 
 /**
  * A button per configured sign-in provider: IAM-08.
@@ -65,13 +67,7 @@ function markFor(provider: { id: string; label: string }) {
   );
 }
 export function OAuthButtons({ redirectTo }: { redirectTo?: string }) {
-  const providers = useQuery({
-    queryKey: ["oauth-providers"],
-    queryFn: listOAuthProviders,
-    // The set changes when a deployment changes, not while somebody is
-    // looking at the page.
-    staleTime: 5 * 60 * 1000,
-  });
+  const providers = useOAuthProviders();
 
   const begin = useMutation({
     mutationFn: (provider: string) => startOAuth(provider, redirectTo),

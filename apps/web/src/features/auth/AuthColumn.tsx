@@ -22,7 +22,22 @@ import { ThemeToggle, Wordmark } from "@/shared/components";
  * The values are the prototype's: 24px of padding, a 480px card rather than
  * the 420px the two-panel screens use, and the card centred in what is left.
  */
-export function AuthColumn({ children }: { children: ReactNode }) {
+export function AuthColumn({
+  action,
+  children,
+}: {
+  /**
+   * A control beside the theme toggle, which the prototype's `.auth-top` uses
+   * for one thing: the way back. forgot-password.html puts "Back to sign in"
+   * there, because the screen is a detour from signing in rather than a place
+   * somebody meant to end up.
+   *
+   * A slot rather than a fixed link, since the consume screens are not a
+   * detour from anywhere: somebody arrives at them from an email.
+   */
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-h-screen flex-col bg-bg p-6">
       <a className="skip-link" href="#main-content">
@@ -43,7 +58,10 @@ export function AuthColumn({ children }: { children: ReactNode }) {
           <Wordmark />
           Prepeet
         </Link>
-        <ThemeToggle />
+        <div className="flex items-center gap-3">
+          {action}
+          <ThemeToggle />
+        </div>
       </div>
 
       <main className="flex flex-1 flex-col justify-center" id="main-content">

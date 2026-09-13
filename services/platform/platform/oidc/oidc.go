@@ -103,6 +103,18 @@ type userInfo struct {
 	// the difference between a provider that says no and one that was never
 	// asked, and only the first is a fact about the account.
 	EmailVerified *bool `json:"email_verified"`
+
+	// The profile scope has always been requested, and these three claims have
+	// always come back from both configured providers. They were decoded into
+	// nothing, so the product greeted people by their email address while the
+	// provider had been telling it their name all along.
+	//
+	// `name` is the fallback rather than the source: it is a single display
+	// string and splitting one on a space is where "Van der Berg" becomes
+	// "Der". It is only read when the provider sent no structured pair.
+	GivenName  string `json:"given_name"`
+	FamilyName string `json:"family_name"`
+	FullName   string `json:"name"`
 }
 
 // Identity is what the provider told us.
@@ -110,6 +122,11 @@ type Identity struct {
 	Subject       string
 	Email         string
 	EmailVerified bool
+	// FirstName and LastName are empty when the provider sent no name. That is
+	// a normal answer rather than a failure: a person may have given one a
+	// display name and nothing else, and an account with no name works.
+	FirstName string
+	LastName  string
 }
 
 // Exchange turns the authorisation code into the provider's claims.
@@ -208,5 +225,20 @@ func (c *Client) claims(ctx context.Context, accessToken string) (Identity, erro
 	// link to somebody else's account here.
 	verified := decoded.EmailVerified != nil && *decoded.EmailVerified
 
-	return Identity{Subject: decoded.Subject, Email: decoded.Email, EmailVerified: verified}, nil
+	first, last := decoded.GivenName, decoded.FamilyName
+	if first == "" && last == "" {
+		// Only when there is no structured pair. One space, from the left, so a
+		// multi-word family name stays whole: "Ada van der Berg" gives "Ada"
+		// and "van der Berg" rather than "Ada van" and "der Berg". It is still
+		// a guess, which is why it is the fallback and not the source.
+		first, last, _ = strings.Cut(strings.TrimSpace(decoded.FullName), " ")
+	}
+
+	return Identity{
+		Subject:       decoded.Subject,
+		Email:         decoded.Email,
+		EmailVerified: verified,
+		FirstName:     first,
+		LastName:      last,
+	}, nil
 }

@@ -32,7 +32,16 @@ WHERE c.user_id = sqlc.arg(user_id)::uuid;
 -- and version into a struct one refactor away from being serialised to a
 -- browser, and a person's suspension status is not theirs to read from an
 -- endpoint about themselves.
-SELECT id::text AS id, coalesce(email::text, '')::text AS email, email_verified
+--
+-- The names come back coalesced to '' so the generated field stays a string.
+-- The absence is not lost by that: nothing anywhere writes a name of '' except
+-- somebody deliberately clearing theirs, and "cleared" and "never given" mean
+-- the same thing to every reader, which is to fall back to the address.
+SELECT id::text AS id,
+       coalesce(email::text, '')::text AS email,
+       coalesce(first_name, '')::text AS first_name,
+       coalesce(last_name, '')::text AS last_name,
+       email_verified
 FROM identity.users
 WHERE id = $1 AND status <> 'deleted';
 
@@ -87,7 +96,28 @@ WHERE m.user_id = $1 AND m.status <> 'revoked'
 ORDER BY t.name;
 
 -- name: InsertUser :exec
-INSERT INTO identity.users (id, email) VALUES ($1, $2);
+-- The four creation paths all arrive here, and two of them have no name to
+-- give: a provider that returns no name claim, and invitation provisioning,
+-- which creates a candidate before anybody has asked them anything. Those pass
+-- empty strings, which are written as nulls rather than as a name that is the
+-- empty string, so the column keeps meaning "nobody has said".
+INSERT INTO identity.users (id, email, first_name, last_name)
+VALUES (
+    $1,
+    $2,
+    nullif(sqlc.arg(first_name)::text, ''),
+    nullif(sqlc.arg(last_name)::text, '')
+);
+
+-- name: UpdateUserName :exec
+-- Both names together, because they are one answer to one question and a
+-- partial update would make "clear my surname" indistinguishable from "leave
+-- it alone". An empty string clears, which a person is entitled to do.
+UPDATE identity.users
+SET first_name = nullif(sqlc.arg(first_name)::text, ''),
+    last_name = nullif(sqlc.arg(last_name)::text, ''),
+    updated_at = now()
+WHERE id = sqlc.arg(user_id)::uuid AND status <> 'deleted';
 
 -- name: InsertCredentials :exec
 INSERT INTO identity.credentials (user_id, password_hash) VALUES ($1, $2);

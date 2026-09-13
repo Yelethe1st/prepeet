@@ -35,6 +35,10 @@ async function fill(
   email = "daniel.okonkwo@example.com",
   password = "a-long-enough-password",
 ) {
+  // The name too. It is required, so a helper that skipped it would leave the
+  // whole suite exercising the one path where the form refuses.
+  await userEvent.type(screen.getByLabelText(/first name/i), "Daniel");
+  await userEvent.type(screen.getByLabelText(/last name/i), "Okonkwo");
   await userEvent.type(screen.getByLabelText(/email/i), email);
   await userEvent.type(screen.getByLabelText(/^password$/i), password);
   // The confirmation too, in every test that submits. It is a required field,
@@ -52,6 +56,8 @@ describe("RegisterForm", () => {
     await userEvent.click(screen.getByRole("button", { name: /create/i }));
 
     expect(register).toHaveBeenCalledWith({
+      first_name: "Daniel",
+      last_name: "Okonkwo",
       email: "daniel.okonkwo@example.com",
       password: "a-long-enough-password",
       account_type: "candidate",
@@ -93,6 +99,8 @@ describe("RegisterForm", () => {
     await userEvent.click(screen.getByRole("button", { name: /create/i }));
 
     expect(register).toHaveBeenCalledWith({
+      first_name: "Daniel",
+      last_name: "Okonkwo",
       email: "daniel.okonkwo@example.com",
       password: "a-long-enough-password",
       account_type: "organisation",

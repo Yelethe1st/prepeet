@@ -34,6 +34,8 @@ beforeEach(() => {
 
 const candidate: ShellUser = {
   email: "daniel.okonkwo@example.com",
+  firstName: "Daniel",
+  lastName: "Okonkwo",
   activeTenantId: null,
   memberships: [],
   capabilities: ["candidate.practice.read_own", "session.create_practice"],
@@ -204,7 +206,22 @@ describe("AppShell", () => {
   it("names who is signed in, so a shared machine shows whose session it is", () => {
     renderShell();
 
+    expect(screen.getByText("Daniel Okonkwo")).toBeInTheDocument();
+    // And the address beneath it, because on a shared machine the question is
+    // which account this is and a name does not answer it.
     expect(screen.getByText("daniel.okonkwo@example.com")).toBeInTheDocument();
+  });
+
+  /**
+   * Two of the four paths that create an account never have a name to give,
+   * so an account without one is ordinary rather than broken. It falls back
+   * to the address rather than showing a blank row.
+   */
+  it("falls back to the address for somebody nobody has named", () => {
+    renderShell({ ...candidate, firstName: "", lastName: "" });
+
+    expect(screen.getByText("daniel.okonkwo@example.com")).toBeInTheDocument();
+    expect(screen.getByTestId("shell-initials")).toHaveTextContent("DA");
   });
 
   /*
@@ -345,14 +362,13 @@ describe("what the shell shows", () => {
     );
   });
 
-  /**
-   * Initials, from the address, because there is no name on a session. A
-   * placeholder that pretends otherwise would be worse than a monogram.
-   */
-  it("draws the person as a monogram beside their address", () => {
+  it("draws the person as a monogram beside their name", () => {
     renderShell();
 
-    expect(screen.getByTestId("shell-initials")).toHaveTextContent("DA");
-    expect(screen.getByText("daniel.okonkwo@example.com")).toBeInTheDocument();
+    // One letter of each name. Two letters of the address is the fallback and
+    // not the design: it produced a monogram of a credential rather than of a
+    // person.
+    expect(screen.getByTestId("shell-initials")).toHaveTextContent("DO");
+    expect(screen.getByText("Daniel Okonkwo")).toBeInTheDocument();
   });
 });

@@ -48,9 +48,36 @@ export const signInSchema = z.object({
 
 export type SignInValues = z.infer<typeof signInSchema>;
 
+/** The longest name the server stores. Mirrored from identity.maxNameLength. */
+export const MAXIMUM_NAME_LENGTH = 80;
+
+/**
+ * A name, checked for length and nothing else.
+ *
+ * Required at registration because this is the one moment somebody is present
+ * to be asked, and an account that starts without a name is one that greets its
+ * holder by their email address for as long as they never think to change it.
+ * It stays optional everywhere else: the profile screen lets it be cleared, and
+ * two of the four paths that create an account never have one to give.
+ *
+ * No shape rule beyond that. Every pattern anybody writes for a name refuses
+ * somebody's real one, and the server imposes no capitalisation either.
+ */
+const name = (field: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, `Enter your ${field}.`)
+    .max(
+      MAXIMUM_NAME_LENGTH,
+      `A ${field} cannot be longer than ${MAXIMUM_NAME_LENGTH} characters.`,
+    );
+
 export const registerSchema = z
   .object({
     email,
+    firstName: name("first name"),
+    lastName: name("last name"),
     password: z
       .string()
       .min(

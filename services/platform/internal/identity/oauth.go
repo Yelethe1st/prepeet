@@ -64,6 +64,12 @@ type ProviderIdentity struct {
 	// EmailVerified is the provider asserting it has proved control of the
 	// address. Everything about linking turns on it.
 	EmailVerified bool
+	// FirstName and LastName are what the provider calls this person, and are
+	// empty when it said nothing. Unlike the address, nothing here turns on
+	// whether they are verified: a name is a label rather than a claim of
+	// control, so the worst a wrong one does is greet somebody by it.
+	FirstName string
+	LastName  string
 }
 
 // Provider is what identity asks of one OAuth provider.
@@ -93,7 +99,9 @@ type OAuthRepository interface {
 	// and the provider link in one transaction. One method because the
 	// atomicity is the requirement: creating the user and linking afterwards
 	// strands the address on any failure between the two.
-	CreateUserWithOAuthIdentity(ctx context.Context, userID, email, provider, subject string) error
+	CreateUserWithOAuthIdentity(
+		ctx context.Context, userID, email, provider, subject string, name Name,
+	) error
 	// DeleteExpiredOAuthStates removes states past their expiry, used or not.
 	DeleteExpiredOAuthStates(ctx context.Context, before time.Time) error
 }
@@ -313,7 +321,13 @@ func (s *Service) resolveOAuthUser(ctx context.Context, providerName string, ass
 	// an existing account and refuses to link an unverified address to it. The
 	// address is stranded until somebody repairs it by hand.
 	userID := id.New().String()
-	err = s.oauth.CreateUserWithOAuthIdentity(ctx, userID, email, providerName, asserted.Subject)
+	// The name the provider sent, taken only on creation. A later sign-in
+	// never overwrites it, because by then the holder may have set their own
+	// here and a provider's copy is not more authoritative than the person.
+	err = s.oauth.CreateUserWithOAuthIdentity(
+		ctx, userID, email, providerName, asserted.Subject,
+		NormaliseName(Name{First: asserted.FirstName, Last: asserted.LastName}),
+	)
 	if err != nil {
 		// A race is the expected way this fails: two callbacks for the same
 		// new address at once, one of which loses the unique index. The winner

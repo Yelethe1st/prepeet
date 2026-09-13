@@ -22,6 +22,8 @@ export interface RegisterFormProps {
 /** Where a server field name differs from the form's, mapped once. */
 const serverFields: Record<string, keyof RegisterValues> = {
   email: "email",
+  first_name: "firstName",
+  last_name: "lastName",
   password: "password",
   account_type: "accountType",
   organisation_name: "organisationName",
@@ -57,7 +59,13 @@ export function RegisterForm({
     formState: { errors, isSubmitting },
   } = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { accountType: "candidate", password: "", confirm: "" },
+    defaultValues: {
+      accountType: "candidate",
+      firstName: "",
+      lastName: "",
+      password: "",
+      confirm: "",
+    },
     mode: "onSubmit",
   });
 
@@ -77,6 +85,8 @@ export function RegisterForm({
     try {
       await submitRegistration({
         email: values.email,
+        first_name: values.firstName,
+        last_name: values.lastName,
         password: values.password,
         account_type: values.accountType,
         ...(values.accountType === "organisation"
@@ -176,6 +186,48 @@ export function RegisterForm({
           ))}
         </div>
       </fieldset>
+
+      {/*
+        Asked here because this is the one moment somebody is present to be
+        asked. An account that starts without a name greets its holder by their
+        email address for as long as they never think to change it, and a
+        member list shows an address where a name belongs.
+
+        Two fields rather than one, because the halves are used separately: a
+        greeting wants the first, a roster sorts by the last, and a monogram
+        wants a letter of each. Splitting one field on a space to recover them
+        is where "van der Berg" becomes "der".
+      */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="First name"
+          name="firstName"
+          error={errors.firstName?.message}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              {...register("firstName")}
+              autoComplete="given-name"
+              placeholder="Daniel"
+            />
+          )}
+        </Field>
+        <Field
+          label="Last name"
+          name="lastName"
+          error={errors.lastName?.message}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              {...register("lastName")}
+              autoComplete="family-name"
+              placeholder="Okonkwo"
+            />
+          )}
+        </Field>
+      </div>
 
       <Field label="Email" name="email" error={errors.email?.message}>
         {(props) => (

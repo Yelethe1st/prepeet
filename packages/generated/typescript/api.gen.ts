@@ -2415,6 +2415,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set what the caller is called
+         * @description A whole-record replace, like the candidate profile: both names are sent
+         *     together because they are one answer to one question, and a partial
+         *     update would make "clear my surname" indistinguishable from "leave it
+         *     alone".
+         *
+         *     Either may be empty, which clears it. A person who does not want to be
+         *     named here is entitled to that, and the interfaces that show a name fall
+         *     back to the address rather than to a blank.
+         *
+         *     Nothing else about the identity is settable from this endpoint. An
+         *     address change is a different flow with a verification step in it, and a
+         *     status is not the holder's to write.
+         */
+        put: operations["saveMyName"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/memberships": {
         parameters: {
             query?: never;
@@ -4559,6 +4590,19 @@ export interface components {
              * @enum {string}
              */
             account_type: "candidate" | "organisation";
+            /**
+             * @description What the person is called. Optional, because an account can be
+             *     created without one: a provider that returns no name, and an
+             *     invitation that provisions a candidate before anybody has asked
+             *     them anything, both reach the same insert.
+             *
+             *     Stored on the identity rather than on the candidate profile.
+             *     The profile is owner-scoped and structurally unreachable from a
+             *     tenant, which is right for practice data and wrong for a name: a
+             *     member list and a re-review queue both need to say who somebody is.
+             */
+            first_name?: string;
+            last_name?: string;
             /** @description Required when account_type is organisation. */
             organisation_name?: string;
         };
@@ -4626,11 +4670,28 @@ export interface components {
             /** @enum {string} */
             status: "invited" | "active" | "revoked";
         };
+        PersonName: {
+            /**
+             * @description Trimmed and stored as given. No capitalisation is imposed: a name
+             *     is what its holder says it is, and a service that title-cases one
+             *     is a service that gets de Beer and O'Neill wrong on the way to
+             *     fixing nothing.
+             */
+            first_name: string;
+            last_name: string;
+        };
         CurrentUser: {
             /** Format: uuid */
             user_id: string;
             /** Format: email */
             email?: string;
+            /**
+             * @description Absent rather than empty when nobody has given one. An interface
+             *     greeting somebody by name has to be able to tell "no name" from a
+             *     name that is the empty string, and falls back to the address.
+             */
+            first_name?: string;
+            last_name?: string;
             email_verified: boolean;
             /** Format: uuid */
             active_tenant_id?: string | null;
@@ -7984,6 +8045,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+        };
+    };
+    saveMyName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonName"];
+            };
+        };
+        responses: {
+            /** @description The name as stored. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonName"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     listMemberships: {

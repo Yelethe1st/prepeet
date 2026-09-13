@@ -53,6 +53,15 @@ export interface Session {
 export interface SessionUser {
   id: string;
   email: string;
+  /**
+   * What this person is called, or an empty string when nobody has said.
+   *
+   * Empty rather than undefined because every reader does the same thing with
+   * absence, which is to fall back to the address, and two ways to spell "no
+   * name" is two branches for one fact.
+   */
+  firstName: string;
+  lastName: string;
   emailVerified: boolean;
   activeTenantId: string | null;
   memberships: { tenantId: string; tenantName: string; status: string }[];
@@ -65,6 +74,8 @@ function toSessionUser(response: CurrentUser): SessionUser {
   return {
     id: response.user_id,
     email: response.email ?? "",
+    firstName: response.first_name ?? "",
+    lastName: response.last_name ?? "",
     emailVerified: response.email_verified,
     activeTenantId: response.active_tenant_id ?? null,
     memberships: (response.memberships ?? []).map((membership) => ({

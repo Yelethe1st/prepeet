@@ -11,18 +11,43 @@ import { TenantSwitcher } from "./TenantSwitcher";
 import { locate, visibleNavigation } from "./navigation";
 
 /**
- * Two letters from an address, because a session carries no name.
+ * The monogram in the sidebar: one letter of each name where there is a name.
  *
- * The prototype draws a person's initials in the sidebar. We have an email and
- * nothing else, so this takes the first two letters of the local part rather
- * than inventing a first and last name to take one letter from each. A
- * monogram that is honestly derived beats a placeholder that pretends to know
- * who somebody is.
+ * Two letters of the address is the fallback and not the design. It was the
+ * whole of it until identities carried names, and it produced "UI" for
+ * ui-review@ and "DA" for daniel.okonkwo@, which is a monogram of a credential
+ * rather than of a person.
+ *
+ * The first letter of each half, because that is what a monogram is, and it is
+ * why the name is stored as two fields: splitting one on a space to recover
+ * them is where "van der Berg" gives "v".
  */
-function initials(email: string): string {
-  const local = email.split("@")[0] ?? email;
+function initials(user: ShellUser): string {
+  const first = user.firstName.trim()[0] ?? "";
+  const last = user.lastName.trim()[0] ?? "";
+  if (first !== "" || last !== "") {
+    return (first + last).toUpperCase();
+  }
+
+  const local = user.email.split("@")[0] ?? user.email;
   const letters = local.replace(/[^a-zA-Z]/g, "");
   return (letters.slice(0, 2) || "?").toUpperCase();
+}
+
+/**
+ * What to call somebody on screen: their name, or the address they signed in
+ * with when nobody has said.
+ */
+export function displayName(user: {
+  firstName: string;
+  lastName: string;
+  email: string;
+}): string {
+  const full = [user.firstName, user.lastName]
+    .map((part) => part.trim())
+    .filter((part) => part !== "")
+    .join(" ");
+  return full === "" ? user.email : full;
 }
 
 /**
@@ -40,6 +65,9 @@ function initials(email: string): string {
  */
 export interface ShellUser {
   email: string;
+  /** Empty when nobody has said, in which case the address stands in. */
+  firstName: string;
+  lastName: string;
   activeTenantId: string | null;
   memberships: { tenantId: string; tenantName: string; status: string }[];
   capabilities: string[];
@@ -220,14 +248,22 @@ export function AppShell({
               aria-hidden="true"
               data-testid="shell-initials"
             >
-              {initials(user.email)}
+              {initials(user)}
             </span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold text-fg">
-                {user.email}
+                {displayName(user)}
               </span>
-              <span className="block text-2xs text-fg-3">
-                {activeWorkspace ?? "Candidate"}
+              {/*
+                The address beneath the name, because on a shared machine the
+                question is which account this is and a name does not answer
+                it. Where there is no name the row would say the address twice,
+                so it says the workspace instead.
+              */}
+              <span className="block truncate text-2xs text-fg-3">
+                {displayName(user) === user.email
+                  ? (activeWorkspace ?? "Candidate")
+                  : user.email}
               </span>
             </span>
           </div>

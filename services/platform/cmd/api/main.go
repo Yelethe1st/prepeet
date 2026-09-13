@@ -199,8 +199,8 @@ func main() {
 			// Five minutes: long enough that the sign-in screen never waits on
 			// a provider, short enough that an outage stops being offered
 			// within one. A provider's availability is not a per-request fact.
-			health:             oidc.NewHealth(5 * time.Minute),
-			clients:            oauthClients(cfg),
+			health:  oidc.NewHealth(5 * time.Minute),
+			clients: oauthClients(cfg),
 		},
 		Candidates:  candidates,
 		Documents:   candidates,

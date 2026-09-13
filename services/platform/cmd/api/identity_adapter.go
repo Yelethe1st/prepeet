@@ -53,6 +53,7 @@ func (a identityAdapter) Register(ctx context.Context, input api.Registration) e
 		Password:         input.Password,
 		AccountType:      identity.AccountType(input.AccountType),
 		OrganisationName: input.OrganisationName,
+		Name:             identity.Name{First: input.FirstName, Last: input.LastName},
 	})
 	// The outcome is deliberately discarded. It reports whether an account was
 	// created, and the HTTP layer must not know: a handler holding that fact is
@@ -188,6 +189,8 @@ func (a identityAdapter) Describe(ctx context.Context, userID string) (api.User,
 	// decision and answers it server side.
 	return api.User{
 		ID:            user.ID,
+		FirstName:     user.Name.First,
+		LastName:      user.Name.Last,
 		Email:         user.Email,
 		EmailVerified: user.EmailVerified,
 		Memberships:   memberships,
@@ -305,6 +308,15 @@ func (a identityAdapter) translate(err error) error {
 	case errors.Is(err, identity.ErrOrganisationName):
 		return api.Invalid("organisation_name", "ORGANISATION_NAME_REQUIRED", err.Error())
 
+	// Named against first_name whichever half was too long. The two fields
+	// share one limit and one message, and pointing at the wrong one is worse
+	// than pointing at the pair: a person shown "last name is too long" beside
+	// a short surname goes looking for a bug that is not there.
+	case errors.Is(err, identity.ErrNameTooLong):
+		return api.Invalid("first_name", "NAME_TOO_LONG", err.Error())
+	case errors.Is(err, identity.ErrNameInvalid):
+		return api.Invalid("first_name", "NAME_INVALID", err.Error())
+
 	default:
 		return err
 	}
@@ -334,6 +346,24 @@ func (a identityAdapter) DescribeSession(ctx context.Context, sessionToken, user
 	user.Capabilities = capabilities
 
 	return user, nil
+}
+
+// SaveName sets what the caller is called, and reports what was stored.
+//
+// The stored answer rather than the given one, because normalisation is
+// visible: a name typed with a trailing space comes back without it, and an
+// interface keeping its own copy would show something the server does not have.
+func (a identityAdapter) SaveName(
+	ctx context.Context, userID, firstName, lastName string,
+) (string, string, error) {
+	stored, err := a.service.SaveName(ctx, userID, identity.Name{
+		First: firstName,
+		Last:  lastName,
+	})
+	if err != nil {
+		return "", "", a.translate(err)
+	}
+	return stored.First, stored.Last, nil
 }
 
 var _ api.Identity = identityAdapter{}

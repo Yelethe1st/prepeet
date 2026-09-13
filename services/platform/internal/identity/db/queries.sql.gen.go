@@ -564,7 +564,11 @@ func (q *Queries) FindSessionByToken(ctx context.Context, sessionTokenHash strin
 }
 
 const findUserByID = `-- name: FindUserByID :one
-SELECT id::text AS id, coalesce(email::text, '')::text AS email, email_verified
+SELECT id::text AS id,
+       coalesce(email::text, '')::text AS email,
+       coalesce(first_name, '')::text AS first_name,
+       coalesce(last_name, '')::text AS last_name,
+       email_verified
 FROM identity.users
 WHERE id = $1 AND status <> 'deleted'
 `
@@ -572,6 +576,8 @@ WHERE id = $1 AND status <> 'deleted'
 type FindUserByIDRow struct {
 	ID            string
 	Email         string
+	FirstName     string
+	LastName      string
 	EmailVerified bool
 }
 
@@ -579,10 +585,21 @@ type FindUserByIDRow struct {
 // and version into a struct one refactor away from being serialised to a
 // browser, and a person's suspension status is not theirs to read from an
 // endpoint about themselves.
+//
+// The names come back coalesced to ” so the generated field stays a string.
+// The absence is not lost by that: nothing anywhere writes a name of ” except
+// somebody deliberately clearing theirs, and "cleared" and "never given" mean
+// the same thing to every reader, which is to fall back to the address.
 func (q *Queries) FindUserByID(ctx context.Context, id string) (FindUserByIDRow, error) {
 	row := q.db.QueryRow(ctx, findUserByID, id)
 	var i FindUserByIDRow
-	err := row.Scan(&i.ID, &i.Email, &i.EmailVerified)
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.FirstName,
+		&i.LastName,
+		&i.EmailVerified,
+	)
 	return i, err
 }
 
@@ -972,16 +989,34 @@ func (q *Queries) InsertTenantAuditEvent(ctx context.Context, arg InsertTenantAu
 }
 
 const insertUser = `-- name: InsertUser :exec
-INSERT INTO identity.users (id, email) VALUES ($1, $2)
+INSERT INTO identity.users (id, email, first_name, last_name)
+VALUES (
+    $1,
+    $2,
+    nullif($3::text, ''),
+    nullif($4::text, '')
+)
 `
 
 type InsertUserParams struct {
-	ID    string
-	Email string
+	ID        string
+	Email     string
+	FirstName string
+	LastName  string
 }
 
+// The four creation paths all arrive here, and two of them have no name to
+// give: a provider that returns no name claim, and invitation provisioning,
+// which creates a candidate before anybody has asked them anything. Those pass
+// empty strings, which are written as nulls rather than as a name that is the
+// empty string, so the column keeps meaning "nobody has said".
 func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
-	_, err := q.db.Exec(ctx, insertUser, arg.ID, arg.Email)
+	_, err := q.db.Exec(ctx, insertUser,
+		arg.ID,
+		arg.Email,
+		arg.FirstName,
+		arg.LastName,
+	)
 	return err
 }
 
@@ -1429,5 +1464,27 @@ type UpdatePasswordHashParams struct {
 // Used when a successful login verified against outdated argon2 parameters.
 func (q *Queries) UpdatePasswordHash(ctx context.Context, arg UpdatePasswordHashParams) error {
 	_, err := q.db.Exec(ctx, updatePasswordHash, arg.UserID, arg.PasswordHash)
+	return err
+}
+
+const updateUserName = `-- name: UpdateUserName :exec
+UPDATE identity.users
+SET first_name = nullif($1::text, ''),
+    last_name = nullif($2::text, ''),
+    updated_at = now()
+WHERE id = $3::uuid AND status <> 'deleted'
+`
+
+type UpdateUserNameParams struct {
+	FirstName string
+	LastName  string
+	UserID    string
+}
+
+// Both names together, because they are one answer to one question and a
+// partial update would make "clear my surname" indistinguishable from "leave
+// it alone". An empty string clears, which a person is entitled to do.
+func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) error {
+	_, err := q.db.Exec(ctx, updateUserName, arg.FirstName, arg.LastName, arg.UserID)
 	return err
 }

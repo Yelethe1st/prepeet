@@ -89,6 +89,8 @@ func (f *fakeDocuments) ReviewFact(_ context.Context, _, factID, status string, 
 
 type fakeIdentity struct {
 	registerErr error
+	namedUsers  []string
+	saveNameErr error
 	registered  []api.Registration
 
 	session         api.Session
@@ -216,6 +218,18 @@ func (f *fakeIdentity) Register(_ context.Context, input api.Registration) error
 	return f.registerErr
 }
 
+func (f *fakeIdentity) SaveName(
+	_ context.Context, userID, firstName, lastName string,
+) (string, string, error) {
+	f.namedUsers = append(f.namedUsers, userID+":"+firstName+" "+lastName)
+	if f.saveNameErr != nil {
+		return "", "", f.saveNameErr
+	}
+	// Trimmed, as the service trims, so a test can see normalisation happened
+	// without reaching past the port to the thing that does it.
+	return strings.TrimSpace(firstName), strings.TrimSpace(lastName), nil
+}
+
 func (f *fakeIdentity) Authenticate(_ context.Context, email, _ string) (api.Session, error) {
 	f.authenticated = append(f.authenticated, email)
 	if f.authenticateErr != nil {
@@ -293,6 +307,8 @@ func workingIdentity() *fakeIdentity {
 		user: api.User{
 			ID:            userID,
 			Email:         "daniel.okonkwo@example.com",
+			FirstName:     "Daniel",
+			LastName:      "Okonkwo",
 			EmailVerified: true,
 			Memberships:   nil,
 		},
@@ -897,6 +913,8 @@ func TestCurrentUserDescribesTheAuthenticatedUser(t *testing.T) {
 	var user struct {
 		ActiveTenantID *string  `json:"active_tenant_id"`
 		Email          *string  `json:"email"`
+		FirstName      *string  `json:"first_name"`
+		LastName       *string  `json:"last_name"`
 		EmailVerified  bool     `json:"email_verified"`
 		Capabilities   []string `json:"capabilities"`
 		Memberships    []struct {
@@ -918,6 +936,51 @@ func TestCurrentUserDescribesTheAuthenticatedUser(t *testing.T) {
 	// to handle two shapes for "no memberships".
 	if user.Memberships == nil {
 		t.Error("memberships is null rather than an empty array")
+	}
+	// The name, so an interface can greet somebody by it rather than by the
+	// address they signed in with.
+	if user.FirstName == nil || *user.FirstName != "Daniel" {
+		t.Errorf("first_name = %v, want Daniel", user.FirstName)
+	}
+}
+
+// An account nobody has named reports no name at all, rather than reporting an
+// empty one. An interface has to tell the two apart: the first falls back to
+// the address, and the second would greet somebody by nothing.
+func TestCurrentUserOmitsANameNobodyHasGiven(t *testing.T) {
+	t.Parallel()
+
+	identity := workingIdentity()
+	identity.user.FirstName = ""
+	identity.user.LastName = ""
+
+	response := get(t, serve(t, identity), "/api/v1/me",
+		&http.Cookie{Name: api.SessionCookieName, Value: "ses_a_live_session"})
+
+	// The whole body, because decode refuses an unknown field: a strict decode
+	// is what caught the new fields being added without this test knowing, and
+	// narrowing it here would give that up.
+	var user struct {
+		ActiveTenantID *string  `json:"active_tenant_id"`
+		Email          *string  `json:"email"`
+		FirstName      *string  `json:"first_name"`
+		LastName       *string  `json:"last_name"`
+		EmailVerified  bool     `json:"email_verified"`
+		Capabilities   []string `json:"capabilities"`
+		Memberships    []struct {
+			TenantID   string `json:"tenant_id"`
+			TenantName string `json:"tenant_name"`
+			Status     string `json:"status"`
+		} `json:"memberships"`
+		UserID string `json:"user_id"`
+	}
+	decode(t, response, &user)
+
+	if user.FirstName != nil {
+		t.Errorf("first_name = %q, want it absent", *user.FirstName)
+	}
+	if user.LastName != nil {
+		t.Errorf("last_name = %q, want it absent", *user.LastName)
 	}
 }
 
@@ -1401,5 +1464,66 @@ func TestReauthenticatingWithoutASessionIsRefused(t *testing.T) {
 
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("status %d, want 401: there is no session to step up", response.Code)
+	}
+}
+
+// ────────────────────────────────────────────────────────────── PUT /me/name
+
+func TestSavingANameRequiresASession(t *testing.T) {
+	t.Parallel()
+
+	identity := workingIdentity()
+	response := put(t, serve(t, identity), "/api/v1/me/name",
+		`{"first_name":"Ada","last_name":"Okafor"}`)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", response.Code)
+	}
+	if len(identity.namedUsers) != 0 {
+		t.Error("a request with no session still reached the service")
+	}
+}
+
+// The stored answer rather than the given one, because normalisation is
+// visible: a name typed with a trailing space comes back without it, and an
+// interface keeping its own copy would show something the server does not have.
+func TestSavingANameAnswersWithWhatWasStored(t *testing.T) {
+	t.Parallel()
+
+	response := put(t, serve(t, workingIdentity()), "/api/v1/me/name",
+		`{"first_name":"  Ada  ","last_name":"Okafor"}`,
+		&http.Cookie{Name: api.SessionCookieName, Value: "ses_a_live_session"})
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body)
+	}
+
+	var stored struct {
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	}
+	decode(t, response, &stored)
+
+	if stored.FirstName != "Ada" {
+		t.Errorf("first_name = %q, want %q", stored.FirstName, "Ada")
+	}
+}
+
+// Clearing is a thing a person is entitled to do, and it is the empty string
+// rather than an absent field: a partial update would make "clear my surname"
+// indistinguishable from "leave it alone".
+func TestANameCanBeCleared(t *testing.T) {
+	t.Parallel()
+
+	identity := workingIdentity()
+	response := put(t, serve(t, identity), "/api/v1/me/name",
+		`{"first_name":"","last_name":""}`,
+		&http.Cookie{Name: api.SessionCookieName, Value: "ses_a_live_session"})
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body)
+	}
+	if len(identity.namedUsers) != 1 {
+		t.Fatalf("the service was called %d times, want 1", len(identity.namedUsers))
 	}
 }

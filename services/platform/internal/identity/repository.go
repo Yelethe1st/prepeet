@@ -73,7 +73,12 @@ func (r *PostgresRepository) FindUserByID(ctx context.Context, userID string) (U
 	case err != nil:
 		return User{}, fmt.Errorf("identity: reading user: %w", err)
 	}
-	return User{ID: row.ID, Email: row.Email, EmailVerified: row.EmailVerified}, nil
+	return User{
+		ID:            row.ID,
+		Email:         row.Email,
+		Name:          Name{First: row.FirstName, Last: row.LastName},
+		EmailVerified: row.EmailVerified,
+	}, nil
 }
 
 // SetActiveTenant verifies the membership, records the selection and writes the
@@ -266,7 +271,9 @@ func (r *PostgresRepository) FindMembershipsByUser(ctx context.Context, userID s
 
 // CreateUserWithCredentials creates a user and their password in one
 // transaction, so a user can never exist without a way to authenticate.
-func (r *PostgresRepository) CreateUserWithCredentials(ctx context.Context, userID, email, passwordHash string) error {
+func (r *PostgresRepository) CreateUserWithCredentials(
+	ctx context.Context, userID, email, passwordHash string, name Name,
+) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("identity: beginning transaction: %w", err)
@@ -274,7 +281,9 @@ func (r *PostgresRepository) CreateUserWithCredentials(ctx context.Context, user
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 
-	if err := q.InsertUser(ctx, db.InsertUserParams{ID: userID, Email: email}); err != nil {
+	if err := q.InsertUser(ctx, db.InsertUserParams{
+		ID: userID, Email: email, FirstName: name.First, LastName: name.Last,
+	}); err != nil {
 		return fmt.Errorf("identity: inserting user: %w", err)
 	}
 	if err := q.InsertCredentials(ctx, db.InsertCredentialsParams{
@@ -299,7 +308,7 @@ func (r *PostgresRepository) CreateUserWithCredentials(ctx context.Context, user
 // This is the same argument CreateOrganisationAccount makes, and IAM-08's own
 // notes named the risk before this existed to answer it.
 func (r *PostgresRepository) CreateUserWithOAuthIdentity(
-	ctx context.Context, userID, email, provider, subject string,
+	ctx context.Context, userID, email, provider, subject string, name Name,
 ) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -308,7 +317,9 @@ func (r *PostgresRepository) CreateUserWithOAuthIdentity(
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 
-	if err := q.InsertUser(ctx, db.InsertUserParams{ID: userID, Email: email}); err != nil {
+	if err := q.InsertUser(ctx, db.InsertUserParams{
+		ID: userID, Email: email, FirstName: name.First, LastName: name.Last,
+	}); err != nil {
 		return fmt.Errorf("identity: inserting user: %w", err)
 	}
 	// An empty hash, deliberately: this account has no password. Authenticate
@@ -383,6 +394,9 @@ func (r *PostgresRepository) createPasswordlessCandidate(ctx context.Context, us
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 
+	// No name: this creates a candidate before anybody has asked them
+	// anything. The empty strings are written as nulls, so the column keeps
+	// meaning "nobody has said" rather than "their name is blank".
 	if err := q.InsertUser(ctx, db.InsertUserParams{ID: userID, Email: email}); err != nil {
 		return fmt.Errorf("identity: inserting candidate: %w", err)
 	}
@@ -437,7 +451,12 @@ func (r *PostgresRepository) CreateOrganisationAccount(ctx context.Context, acco
 	}
 	q := db.New(tx)
 
-	if err := q.InsertUser(ctx, db.InsertUserParams{ID: account.UserID, Email: account.Email}); err != nil {
+	if err := q.InsertUser(ctx, db.InsertUserParams{
+		ID:        account.UserID,
+		Email:     account.Email,
+		FirstName: account.Name.First,
+		LastName:  account.Name.Last,
+	}); err != nil {
 		return "", fmt.Errorf("identity: creating user: %w", err)
 	}
 
@@ -770,4 +789,20 @@ func (r *PostgresRepository) RecordSensitiveRead(ctx context.Context, read Sensi
 		return fmt.Errorf("identity: recording a sensitive read: %w", err)
 	}
 	return tx.Commit(ctx)
+}
+
+// UpdateUserName writes what somebody is called.
+//
+// An empty half is stored as null rather than as an empty string, so the column
+// keeps one meaning: nobody has said. "Cleared" and "never given" are the same
+// fact to every reader, which is to fall back to the address.
+func (r *PostgresRepository) UpdateUserName(ctx context.Context, userID string, name Name) error {
+	if err := db.New(r.pool).UpdateUserName(ctx, db.UpdateUserNameParams{
+		UserID:    userID,
+		FirstName: name.First,
+		LastName:  name.Last,
+	}); err != nil {
+		return fmt.Errorf("identity: updating the name: %w", err)
+	}
+	return nil
 }

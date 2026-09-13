@@ -112,6 +112,8 @@ func byName() map[string]error {
 		"ErrOAuthProviderUnknown": identity.ErrOAuthProviderUnknown,
 		"ErrOAuthStateExpired":    identity.ErrOAuthStateExpired,
 		"ErrOAuthStateInvalid":    identity.ErrOAuthStateInvalid,
+		"ErrNameInvalid":          identity.ErrNameInvalid,
+		"ErrNameTooLong":          identity.ErrNameTooLong,
 		"ErrOrganisationName":     identity.ErrOrganisationName,
 		"ErrPasswordTooLong":      identity.ErrPasswordTooLong,
 		"ErrPasswordTooShort":     identity.ErrPasswordTooShort,

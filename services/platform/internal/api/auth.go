@@ -48,6 +48,8 @@ func (a *authentication) Register(ctx context.Context, request prepeetapi.Regist
 		Password:         body.Password,
 		AccountType:      string(body.AccountType),
 		OrganisationName: organisation,
+		FirstName:        deref(body.FirstName),
+		LastName:         deref(body.LastName),
 	})
 	if err != nil {
 		return a.failed(ctx, err), nil
@@ -297,6 +299,15 @@ func currentUserBody(user User) (prepeetapi.CurrentUser, error) {
 	if user.Email != "" {
 		email := openapi_types.Email(user.Email)
 		body.Email = &email
+	}
+	// Absent rather than empty when nobody has said. An interface greeting
+	// somebody has to tell "no name" from a name, and falls back to the
+	// address; an empty string would make it greet nobody by nothing.
+	if user.FirstName != "" {
+		body.FirstName = &user.FirstName
+	}
+	if user.LastName != "" {
+		body.LastName = &user.LastName
 	}
 	if user.ActiveTenantID != "" {
 		active, err := parseUUID(user.ActiveTenantID, "active tenant")
@@ -607,7 +618,7 @@ func (a *authentication) ListOAuthProviders(ctx context.Context, _ prepeetapi.Li
 		}{ID: id, Label: label})
 	}
 	return prepeetapi.ListOAuthProviders200JSONResponse{
-		Body:    prepeetapi.OAuthProviders{Providers: providers},
+		Body: prepeetapi.OAuthProviders{Providers: providers},
 		// Cacheable, which is the difference between a sign-in screen that
 		// shows its options immediately and one that shows them a round trip
 		// later. Nothing here is about the caller: it is the deployment's own
@@ -676,4 +687,41 @@ func (a *authentication) CompleteOAuth(ctx context.Context, request prepeetapi.C
 	// when it was stored, at the start of the round trip, because an open
 	// redirect stored is an open redirect; here it is only handed on.
 	return oauthSessionIssued{sessionIssued: issued, redirectTo: redirectTo}, nil
+}
+
+// SaveMyName sets what the caller is called.
+//
+// On the identity rather than on the candidate profile, because the profile is
+// structurally unreachable from any tenant and a name is most wanted exactly
+// where that isolation bites: a member roster and a re-review queue both read
+// the identity and neither can see a profile.
+//
+// A whole-record replace, like the candidate profile is. Either half may be
+// empty, which clears it: a person who does not want to be named here is
+// entitled to that, and every interface that shows a name falls back to the
+// address rather than to a blank.
+func (a *authentication) SaveMyName(
+	ctx context.Context, request prepeetapi.SaveMyNameRequestObject,
+) (prepeetapi.SaveMyNameResponseObject, error) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		return a.rejectedSession(ctx), nil
+	}
+
+	principal, err := a.identity.Lookup(ctx, presented)
+	if err != nil {
+		return a.failed(ctx, err), nil
+	}
+
+	first, last, err := a.identity.SaveName(
+		ctx, principal.UserID, request.Body.FirstName, request.Body.LastName,
+	)
+	if err != nil {
+		return a.failed(ctx, err), nil
+	}
+
+	return prepeetapi.SaveMyName200JSONResponse{
+		Body:    prepeetapi.PersonName{FirstName: first, LastName: last},
+		Headers: prepeetapi.SaveMyName200ResponseHeaders{CacheControl: NoStore},
+	}, nil
 }

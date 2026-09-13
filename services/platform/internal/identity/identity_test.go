@@ -1,6 +1,7 @@
 package identity_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -143,5 +144,68 @@ func TestValidateAccountType(t *testing.T) {
 	}
 	if err := identity.ValidateAccountType(identity.AccountType("platform"), ""); err == nil {
 		t.Error("an unknown account type was accepted")
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────── names
+
+// A name is what its holder says it is. Trimming the surrounding whitespace is
+// storage hygiene; anything past that is a service deciding it knows better,
+// and it gets de Beer, van Dijk and O'Neill wrong on the way to fixing nothing.
+func TestNormaliseNameTrimsAndNothingElse(t *testing.T) {
+	t.Parallel()
+
+	got := identity.NormaliseName(identity.Name{First: "  ada  ", Last: " van der Berg "})
+
+	if got.First != "ada" {
+		t.Errorf("first = %q, want %q", got.First, "ada")
+	}
+	if got.Last != "van der Berg" {
+		t.Errorf("last = %q, want %q", got.Last, "van der Berg")
+	}
+}
+
+// Both halves are optional, which is the whole shape of this: two of the four
+// paths that create a user have no name to give, and a person may clear theirs.
+func TestValidateNameAcceptsNoNameAtAll(t *testing.T) {
+	t.Parallel()
+
+	if err := identity.ValidateName(identity.Name{}); err != nil {
+		t.Errorf("an empty name was refused: %v", err)
+	}
+}
+
+// The same injection ValidateEmail refuses, for the same reason: a name reaches
+// an email subject line, and a newline in one is a header injection.
+func TestValidateNameRefusesControlCharacters(t *testing.T) {
+	t.Parallel()
+
+	err := identity.ValidateName(identity.Name{First: "Ada\nBcc: attacker@example.com"})
+
+	if !errors.Is(err, identity.ErrNameInvalid) {
+		t.Errorf("error = %v, want ErrNameInvalid", err)
+	}
+}
+
+func TestValidateNameRefusesOneTooLongToStore(t *testing.T) {
+	t.Parallel()
+
+	err := identity.ValidateName(identity.Name{Last: strings.Repeat("a", 81)})
+
+	if !errors.Is(err, identity.ErrNameTooLong) {
+		t.Errorf("error = %v, want ErrNameTooLong", err)
+	}
+}
+
+// Empty means nobody has said, which every interface reads as "fall back to the
+// address". A half-filled name is a name.
+func TestNameIsEmptyOnlyWhenBothHalvesAre(t *testing.T) {
+	t.Parallel()
+
+	if !(identity.Name{}).Empty() {
+		t.Error("a name with neither half is not reported as empty")
+	}
+	if (identity.Name{First: "Ada"}).Empty() {
+		t.Error("a name with a first half is reported as empty")
 	}
 }

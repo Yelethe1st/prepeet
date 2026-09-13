@@ -10,15 +10,19 @@ import { useSession } from "@/lib/auth/session";
  * signed-in candidate had no home at all and landed on whichever list they were
  * sent to. No ticket owned it either; WEB-06's parity sweep does now.
  *
- * The greeting name comes from the session because nothing else has one. There
- * is no display name on an account, so this uses the local part of the address
- * rather than inventing a first name, and the screen greets somebody by the
- * thing they typed to get in.
+ * The greeting is the person's first name, which identities now carry. It used
+ * to be the local part of their address, so the product opened by calling
+ * somebody "ui-review" or "daniel.okonkwo". Where nobody has given a name it
+ * falls back to the address rather than to a blank, because an empty greeting
+ * is worse than an awkward one.
  */
 export default function DashboardPage() {
   const session = useSession();
-  const email = session.user?.email ?? "";
-  const name = email.split("@")[0] || "there";
+  const user = session.user;
+  const name =
+    user === null || user === undefined
+      ? "there"
+      : user.firstName.trim() || user.email || "there";
 
   return <DashboardScreen greetingName={name} />;
 }

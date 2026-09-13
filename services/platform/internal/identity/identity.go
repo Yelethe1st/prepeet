@@ -43,6 +43,7 @@ const (
 	minPasswordLength = 12
 	maxPasswordLength = 1024
 	maxOrgNameLength  = 200
+	maxNameLength     = 80
 )
 
 // AccountType distinguishes the two registration paths.
@@ -64,6 +65,8 @@ var (
 	ErrPasswordTooLong  = fmt.Errorf("identity: a password cannot be longer than %d characters", maxPasswordLength)
 	ErrAccountType      = errors.New("identity: account type must be candidate or organisation")
 	ErrOrganisationName = errors.New("identity: an organisation registration needs an organisation name")
+	ErrNameTooLong      = fmt.Errorf("identity: a name cannot be longer than %d characters", maxNameLength)
+	ErrNameInvalid      = errors.New("identity: a name cannot contain control characters")
 )
 
 // NormaliseEmail prepares an address for storage and comparison.
@@ -144,4 +147,53 @@ func ValidateAccountType(accountType AccountType, organisationName string) error
 	default:
 		return ErrAccountType
 	}
+}
+
+// Name is what a person is called, as they gave it.
+//
+// A pair rather than one string, because the two halves are used separately:
+// a greeting wants the first, a roster sorts by the last, and a monogram wants
+// one letter of each. Splitting a single field on a space to recover them is
+// where "Van der Berg" becomes "Der".
+type Name struct {
+	First string
+	Last  string
+}
+
+// Empty reports whether nobody has said what this person is called.
+func (n Name) Empty() bool {
+	return n.First == "" && n.Last == ""
+}
+
+// NormaliseName trims the surrounding whitespace and nothing else.
+//
+// Deliberately not title-casing. A name is what its holder says it is, and a
+// service that capitalises one gets de Beer, van Dijk and O'Neill wrong on the
+// way to fixing nothing. Internal whitespace is left alone for the same reason:
+// "Ana Maria" as a first name is a first name.
+func NormaliseName(raw Name) Name {
+	return Name{
+		First: strings.TrimSpace(raw.First),
+		Last:  strings.TrimSpace(raw.Last),
+	}
+}
+
+// ValidateName checks a name is one we could store and show.
+//
+// Both halves are optional, which is the whole shape of this: an account can
+// exist without a name and a person may clear theirs. What is refused is a name
+// too long to store and one carrying control characters, which is the same
+// injection ValidateEmail refuses, since a name reaches an email subject line.
+func ValidateName(name Name) error {
+	for _, part := range []string{name.First, name.Last} {
+		if len(part) > maxNameLength {
+			return ErrNameTooLong
+		}
+		for _, r := range part {
+			if unicode.IsControl(r) {
+				return ErrNameInvalid
+			}
+		}
+	}
+	return nil
 }

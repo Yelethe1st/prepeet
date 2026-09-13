@@ -55,6 +55,10 @@ type Identity interface {
 	// point: confirming it would let anyone enumerate who practises for
 	// interviews.
 	Register(ctx context.Context, input Registration) error
+	// SaveName sets what the caller is called. Both halves together, because
+	// they are one answer and a partial update would make clearing a surname
+	// indistinguishable from leaving it alone.
+	SaveName(ctx context.Context, userID, firstName, lastName string) (string, string, error)
 
 	// Authenticate exchanges credentials for a session. It returns
 	// ErrCredentialsRejected for both a wrong password and an unknown address,
@@ -177,14 +181,19 @@ type Registration struct {
 	Password         string
 	AccountType      string
 	OrganisationName string
+	// FirstName and LastName are optional. An account can exist without a
+	// name, and two of the four creation paths never have one to give.
+	FirstName string
+	LastName  string
 }
 
 // String redacts the password. A struct printed with %v is the ordinary way a
 // live credential reaches a log, and a registration body is a plausible thing
 // to log while debugging a validation failure.
 func (r Registration) String() string {
-	return fmt.Sprintf("api.Registration{Email:%s Password:[redacted] AccountType:%s OrganisationName:%s}",
-		r.Email, r.AccountType, r.OrganisationName)
+	return fmt.Sprintf(
+		"api.Registration{Email:%s Password:[redacted] AccountType:%s OrganisationName:%s FirstName:%s LastName:%s}",
+		r.Email, r.AccountType, r.OrganisationName, r.FirstName, r.LastName)
 }
 
 // Session is a newly issued session, with the tokens that go into cookies.
@@ -217,6 +226,10 @@ type Principal struct {
 
 // User is what /me reports.
 type User struct {
+	// FirstName and LastName are empty when nobody has said what this person
+	// is called, which is different from their name being blank.
+	FirstName      string
+	LastName       string
 	ID             string
 	Email          string
 	EmailVerified  bool

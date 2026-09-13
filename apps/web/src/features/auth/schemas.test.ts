@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAXIMUM_NAME_LENGTH,
   MINIMUM_PASSWORD_LENGTH,
   forgotPasswordSchema,
   otpSchema,
@@ -64,6 +65,8 @@ describe("registering", () => {
   it("accepts a candidate with a long enough password", () => {
     const result = registerSchema.safeParse({
       email: "daniel.okonkwo@example.com",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       confirm: "a-long-enough-password",
       accountType: "candidate",
@@ -75,6 +78,8 @@ describe("registering", () => {
   it("refuses a password shorter than the server accepts", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "x".repeat(MINIMUM_PASSWORD_LENGTH - 1),
       confirm: "x".repeat(MINIMUM_PASSWORD_LENGTH - 1),
       accountType: "candidate",
@@ -86,6 +91,8 @@ describe("registering", () => {
   it("accepts one exactly at the minimum, so the boundary is not off by one", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "x".repeat(MINIMUM_PASSWORD_LENGTH),
       confirm: "x".repeat(MINIMUM_PASSWORD_LENGTH),
       accountType: "candidate",
@@ -97,6 +104,8 @@ describe("registering", () => {
   it("does not ask a candidate for an organisation name", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       confirm: "a-long-enough-password",
       accountType: "candidate",
@@ -109,6 +118,8 @@ describe("registering", () => {
   it("requires one from an organisation", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       confirm: "a-long-enough-password",
       accountType: "organisation",
@@ -126,6 +137,8 @@ describe("registering", () => {
   it("reports a missing organisation name against that field", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       confirm: "a-long-enough-password",
       accountType: "organisation",
@@ -141,6 +154,8 @@ describe("registering", () => {
   it("refuses an account type the contract does not define", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       confirm: "a-long-enough-password",
       accountType: "administrator",
@@ -158,6 +173,8 @@ describe("registering", () => {
   it("refuses two passwords that are not the same", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       confirm: "a-long-enough-passwort",
       accountType: "candidate",
@@ -169,6 +186,8 @@ describe("registering", () => {
   it("reports a mismatch against the confirmation rather than the password", () => {
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       confirm: "something-else-entirely",
       accountType: "candidate",
@@ -185,6 +204,8 @@ describe("registering", () => {
     // A rule that only compared what was present would pass the first.
     const result = registerSchema.safeParse({
       email: "a@b.co",
+      firstName: "Daniel",
+      lastName: "Okonkwo",
       password: "a-long-enough-password",
       accountType: "candidate",
     });
@@ -277,5 +298,55 @@ describe("otpSchema", () => {
 
   it.each(["12345", "1234567", "12345a", ""])("refuses %j", (code) => {
     expect(otpSchema.safeParse({ code }).success).toBe(false);
+  });
+});
+
+/**
+ * The name is asked for at registration because that is the one moment
+ * somebody is present to be asked. An account that starts without one greets
+ * its holder by their email address until they think to change it.
+ */
+describe("the name a registration asks for", () => {
+  const valid = {
+    email: "ada@example.com",
+    firstName: "Ada",
+    lastName: "Okafor",
+    password: "a-long-enough-password",
+    confirm: "a-long-enough-password",
+    accountType: "candidate" as const,
+  };
+
+  it("accepts an ordinary name", () => {
+    expect(registerSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("asks for a first name that was left blank", () => {
+    const result = registerSchema.safeParse({ ...valid, firstName: "   " });
+
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result)).toMatch(/enter your first name/i);
+  });
+
+  /**
+   * Length, and nothing else. Every pattern anybody writes for a name refuses
+   * somebody's real one, so the only rule is the one the server also holds.
+   */
+  it("accepts a name a stricter rule would refuse", () => {
+    const result = registerSchema.safeParse({
+      ...valid,
+      firstName: "Ana Maria",
+      lastName: "van der Berg-O'Neill",
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses one longer than the server would store", () => {
+    const result = registerSchema.safeParse({
+      ...valid,
+      lastName: "a".repeat(MAXIMUM_NAME_LENGTH + 1),
+    });
+
+    expect(result.success).toBe(false);
   });
 });

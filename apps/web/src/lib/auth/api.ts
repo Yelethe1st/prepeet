@@ -198,3 +198,20 @@ export async function completeOAuth(
     body: { state, code },
   });
 }
+
+/** What somebody is called, as the contract describes it. */
+export type PersonName = components["schemas"]["PersonName"];
+
+/**
+ * Set what the caller is called, and answer with what was stored.
+ *
+ * Here rather than beside the profile feature, because the name is on the
+ * identity and not on the candidate profile: a recruiter has a name too, and
+ * the profile is a candidate's own record that no tenant can see.
+ *
+ * Both halves together, because they are one answer to one question. A partial
+ * update would make "clear my surname" indistinguishable from "leave it alone".
+ */
+export async function saveName(name: PersonName): Promise<PersonName> {
+  return apiFetch<PersonName>("/me/name", { method: "PUT", body: name });
+}

@@ -35,6 +35,8 @@ describe("RegisterPage", () => {
     register.mockResolvedValue(undefined);
     render(<RegisterPage />);
 
+    await userEvent.type(screen.getByLabelText(/first name/i), "Daniel");
+    await userEvent.type(screen.getByLabelText(/last name/i), "Okonkwo");
     await userEvent.type(
       screen.getByLabelText(/email/i),
       "daniel.okonkwo@example.com",
@@ -51,6 +53,8 @@ describe("RegisterPage", () => {
 
     expect(register).toHaveBeenCalledWith({
       email: "daniel.okonkwo@example.com",
+      first_name: "Daniel",
+      last_name: "Okonkwo",
       password: "a-long-enough-password",
       account_type: "candidate",
     });
@@ -60,6 +64,8 @@ describe("RegisterPage", () => {
     register.mockResolvedValue(undefined);
     render(<RegisterPage />);
 
+    await userEvent.type(screen.getByLabelText(/first name/i), "Daniel");
+    await userEvent.type(screen.getByLabelText(/last name/i), "Okonkwo");
     await userEvent.type(
       screen.getByLabelText(/email/i),
       "daniel.okonkwo@example.com",

@@ -3856,6 +3856,44 @@ paths:
                 $ref: "#/components/schemas/CurrentUser"
         "401": { $ref: "#/components/responses/Unauthenticated" }
 
+  /me/name:
+    put:
+      tags: [authentication]
+      operationId: saveMyName
+      x-prepeet-capability: authenticated
+      summary: Set what the caller is called
+      description: |
+        A whole-record replace, like the candidate profile: both names are sent
+        together because they are one answer to one question, and a partial
+        update would make "clear my surname" indistinguishable from "leave it
+        alone".
+
+        Either may be empty, which clears it. A person who does not want to be
+        named here is entitled to that, and the interfaces that show a name fall
+        back to the address rather than to a blank.
+
+        Nothing else about the identity is settable from this endpoint. An
+        address change is a different flow with a verification step in it, and a
+        status is not the holder's to write.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonName"
+      responses:
+        "200":
+          description: The name as stored.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonName"
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
   /me/memberships:
     get:
       tags: [authentication]
@@ -6998,6 +7036,22 @@ components:
           description: |
             A candidate registers for themselves. An organisation registration
             additionally creates a tenant and an owning membership.
+        first_name:
+          type: string
+          maxLength: 80
+          description: |
+            What the person is called. Optional, because an account can be
+            created without one: a provider that returns no name, and an
+            invitation that provisions a candidate before anybody has asked
+            them anything, both reach the same insert.
+
+            Stored on the identity rather than on the candidate profile.
+            The profile is owner-scoped and structurally unreachable from a
+            tenant, which is right for practice data and wrong for a name: a
+            member list and a re-review queue both need to say who somebody is.
+        last_name:
+          type: string
+          maxLength: 80
         organisation_name:
           type: string
           maxLength: 200
@@ -7102,6 +7156,22 @@ components:
           type: string
           enum: [invited, active, revoked]
 
+    PersonName:
+      type: object
+      required: [first_name, last_name]
+      properties:
+        first_name:
+          type: string
+          maxLength: 80
+          description: |
+            Trimmed and stored as given. No capitalisation is imposed: a name
+            is what its holder says it is, and a service that title-cases one
+            is a service that gets de Beer and O'Neill wrong on the way to
+            fixing nothing.
+        last_name:
+          type: string
+          maxLength: 80
+
     CurrentUser:
       type: object
       required: [user_id, email_verified, memberships, capabilities]
@@ -7112,6 +7182,14 @@ components:
         email:
           type: string
           format: email
+        first_name:
+          type: string
+          description: |
+            Absent rather than empty when nobody has given one. An interface
+            greeting somebody by name has to be able to tell "no name" from a
+            name that is the empty string, and falls back to the address.
+        last_name:
+          type: string
         email_verified:
           type: boolean
         active_tenant_id:

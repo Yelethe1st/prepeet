@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 import { QueryProvider } from "@/lib/api/QueryProvider";
+import { SessionProvider } from "@/lib/auth/session";
 
 import ProfilePage from "./page";
 import * as api from "@/features/profile/api";
@@ -16,9 +17,13 @@ vi.mock("@/features/profile/api");
 describe("ProfilePage", () => {
   function renderPage(): void {
     vi.mocked(api.listDocuments).mockReturnValue(new Promise(() => {}));
+    // The session too: the name section reads it, because the name is on the
+    // identity rather than on the candidate profile.
     render(<ProfilePage />, {
       wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <SessionProvider>{children}</SessionProvider>
+        </QueryProvider>
       ),
     });
   }

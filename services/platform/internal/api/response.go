@@ -196,6 +196,7 @@ func (f failure) VisitLogoutResponse(w http.ResponseWriter) error            { r
 func (f failure) VisitRefreshResponse(w http.ResponseWriter) error           { return f.write(w) }
 func (f failure) VisitReauthenticateResponse(w http.ResponseWriter) error    { return f.write(w) }
 func (f failure) VisitGetCurrentUserResponse(w http.ResponseWriter) error    { return f.write(w) }
+func (f failure) VisitSaveMyNameResponse(w http.ResponseWriter) error        { return f.write(w) }
 func (f failure) VisitListMembershipsResponse(w http.ResponseWriter) error   { return f.write(w) }
 func (f failure) VisitSetActiveTenantResponse(w http.ResponseWriter) error   { return f.write(w) }
 func (f failure) VisitRequestTokenEmailResponse(w http.ResponseWriter) error { return f.write(w) }

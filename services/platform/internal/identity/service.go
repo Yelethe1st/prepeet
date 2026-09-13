@@ -82,6 +82,9 @@ func (s Session) String() string {
 
 // RegisterInput is a registration request.
 type RegisterInput struct {
+	// Name is optional, because an account can exist without one and two of
+	// the four creation paths never have one to give.
+	Name             Name
 	Email            string
 	Password         string
 	AccountType      AccountType
@@ -110,7 +113,8 @@ type RegisterOutcome struct {
 // for lookups, does not require changing this file.
 type Repository interface {
 	FindCredentialsByEmail(ctx context.Context, email string) (userID, passwordHash string, err error)
-	CreateUserWithCredentials(ctx context.Context, userID, email, passwordHash string) error
+	CreateUserWithCredentials(ctx context.Context, userID, email, passwordHash string, name Name) error
+	UpdateUserName(ctx context.Context, userID string, name Name) error
 	// ProvisionCandidate resolves the address an invitation was sent to,
 	// creating a passwordless, verified account when none exists, and returning
 	// the same account whether it was found or made. SCR-05 and ADR-0003: this
@@ -191,6 +195,7 @@ type Repository interface {
 type OrganisationAccount struct {
 	UserID       string
 	Email        string
+	Name         Name
 	PasswordHash string
 
 	TenantID         string
@@ -332,6 +337,10 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (RegisterOu
 	if err := ValidateAccountType(input.AccountType, input.OrganisationName); err != nil {
 		return RegisterOutcome{}, err
 	}
+	name := NormaliseName(input.Name)
+	if err := ValidateName(name); err != nil {
+		return RegisterOutcome{}, err
+	}
 
 	existingID, _, err := s.repo.FindCredentialsByEmail(ctx, email)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -363,6 +372,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (RegisterOu
 		if _, err := s.repo.CreateOrganisationAccount(ctx, OrganisationAccount{
 			UserID:           userID,
 			Email:            email,
+			Name:             name,
 			PasswordHash:     hash,
 			TenantID:         tenantID,
 			OrganisationName: input.OrganisationName,
@@ -372,7 +382,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (RegisterOu
 		}); err != nil {
 			return RegisterOutcome{}, fmt.Errorf("identity: creating organisation account: %w", err)
 		}
-	} else if err := s.repo.CreateUserWithCredentials(ctx, userID, email, hash); err != nil {
+	} else if err := s.repo.CreateUserWithCredentials(ctx, userID, email, hash, name); err != nil {
 		return RegisterOutcome{}, fmt.Errorf("identity: creating user: %w", err)
 	}
 
@@ -818,6 +828,10 @@ func (s *Service) heldScopes(
 // interface has no use for, and a struct that carried them would eventually be
 // serialised somewhere that did not want them.
 type User struct {
+	// Name is what the holder is called, and is empty when nobody has said.
+	// An interface greeting somebody falls back to the address rather than
+	// showing a blank, which is why absence is representable here at all.
+	Name          Name
 	ID            string
 	Email         string
 	EmailVerified bool
@@ -854,6 +868,27 @@ func (s *Service) Describe(ctx context.Context, userID string) (User, error) {
 	}
 	user.Memberships = memberships
 	return user, nil
+}
+
+// SaveName sets what somebody is called, and answers with what was stored.
+//
+// Answers rather than returning nothing, because normalisation is visible: a
+// name given with trailing whitespace comes back without it, and an interface
+// that kept its own copy would show something the server does not have.
+//
+// Both halves together. They are one answer to one question, and a partial
+// update would make "clear my surname" indistinguishable from "leave it alone".
+// Either may be empty, which clears it: a person is entitled not to be named
+// here, and every interface that shows a name falls back to the address.
+func (s *Service) SaveName(ctx context.Context, userID string, name Name) (Name, error) {
+	normalised := NormaliseName(name)
+	if err := ValidateName(normalised); err != nil {
+		return Name{}, err
+	}
+	if err := s.repo.UpdateUserName(ctx, userID, normalised); err != nil {
+		return Name{}, fmt.Errorf("identity: saving the name: %w", err)
+	}
+	return normalised, nil
 }
 
 func (s *Service) issue(

@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -148,6 +148,29 @@ function contrast(a: string, b: string): number | null {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** Every component source, for the checks that are about usage rather than tokens. */
+function componentSources(): { name: string; text: string }[] {
+  const base = resolve(process.cwd(), "src");
+  const found: { name: string; text: string }[] = [];
+
+  const walk = (directory: string) => {
+    for (const entry of readdirSync(directory)) {
+      const path = join(directory, entry);
+      if (statSync(path).isDirectory()) {
+        walk(path);
+      } else if (/\.tsx?$/.test(entry) && !entry.includes(".test.")) {
+        found.push({
+          name: relative(base, path),
+          text: readFileSync(path, "utf8"),
+        });
+      }
+    }
+  };
+
+  walk(base);
+  return found;
+}
+
 describe("themes", () => {
   it("has semantic colours to check, so this is not vacuous", () => {
     expect(semanticColours.length).toBeGreaterThan(20);
@@ -194,6 +217,61 @@ describe("themes", () => {
         4.5,
       );
     }
+  });
+
+  /**
+   * `--fg-muted` is the one foreground in the palette that carries no meaning,
+   * and nothing said so.
+   *
+   * It measures 3.60:1 on the dark background and 2.71:1 on the light one.
+   * Both are under the 4.5 that text needs, and the light one is under the 3
+   * that a meaningful icon or a control boundary needs, so it is not a colour
+   * anything a person has to perceive may be drawn in. It is for hairlines,
+   * for a hover border that is not the only boundary, and for glyphs that
+   * repeat the word beside them.
+   *
+   * That is a real constraint and it had been broken: a text input drew its
+   * placeholder in it, which is text somebody reads while typing over it. This
+   * pins the token below the text threshold, so raising it into text range is a
+   * decision somebody comes here and makes rather than one that quietly stops
+   * the paragraph above being true.
+   */
+  it.each([
+    ["light", light],
+    ["dark", dark],
+  ])("keeps --fg-muted below what text needs in the %s theme", (_n, theme) => {
+    const ratio = contrast(colour(theme, "--fg-muted"), colour(theme, "--bg"));
+
+    expect(ratio).not.toBeNull();
+    expect(ratio as number).toBeLessThan(4.5);
+  });
+
+  /**
+   * The checkbox's tick, which is the part that silently went missing.
+   *
+   * It was first written as Tailwind utilities, where the data URI's spaces and
+   * quotes made the arbitrary value unparseable: the class was accepted, no CSS
+   * was emitted, and every checked box rendered as a solid fill. The class name
+   * in the component proves nothing on its own, so the rule is asserted here.
+   */
+  it("draws a tick on a checked checkbox", () => {
+    const theme = readFileSync(
+      resolve(process.cwd(), "src/shared/styles/theme.css"),
+      "utf8",
+    );
+    const rule = theme.slice(theme.indexOf(".checkbox:checked"));
+
+    expect(rule).toMatch(/background-image:\s*url\("data:image\/svg\+xml/);
+    expect(rule).toMatch(/background-size:\s*12px/);
+  });
+
+  /** And nothing draws a placeholder in it, which is where it had got to. */
+  it("is never the colour of a placeholder", () => {
+    const offences = componentSources()
+      .filter((source) => /placeholder:text-fg-muted/.test(source.text))
+      .map((source) => source.name);
+
+    expect(offences).toEqual([]);
   });
 
   /**

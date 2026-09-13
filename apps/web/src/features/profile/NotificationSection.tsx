@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { Button, Input } from "@/shared/components";
+import { Button, Checkbox, Input } from "@/shared/components";
 
 import { getProfile, saveProfile, type CandidateProfile } from "./api";
 
@@ -71,8 +71,7 @@ export function NotificationSection() {
           What we write to you about
         </legend>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={draft.notify_results ?? true}
             onChange={(event) =>
               update({ notify_results: event.target.checked })
@@ -82,8 +81,7 @@ export function NotificationSection() {
           Tell me when my own results are ready
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={draft.notify_practice_reminders}
             onChange={(event) =>
               update({ notify_practice_reminders: event.target.checked })
@@ -93,8 +91,7 @@ export function NotificationSection() {
           Remind me to practise
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={draft.notify_product_updates}
             onChange={(event) =>
               update({ notify_product_updates: event.target.checked })
@@ -117,8 +114,7 @@ export function NotificationSection() {
           in the morning.
         </p>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={Boolean(quiet)}
             onChange={(event) =>
               update({

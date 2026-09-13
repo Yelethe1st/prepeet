@@ -317,6 +317,50 @@
   }
 
   /*
+   * The checkbox, ported from `.check input` in the prototype's components.css.
+   *
+   * A class rather than utilities because the tick is a background image whose
+   * data URI is full of spaces and quotes, and Tailwind's arbitrary-value
+   * syntax cannot carry either: the class parsed, emitted nothing, and the box
+   * rendered as a solid fill with no tick in it. That failure is silent in
+   * exactly the way an unrecognised utility always is, which is why the
+   * unexpressible rules live here beside the skeleton and the skip link.
+   *
+   * The values are the prototype's: 18px, a 1.5px strong border, 5px radius,
+   * and `margin-top: 1px` so an 18px box sits on the cap line of the 14px text
+   * beside it. The tick is drawn in `--primary-fg` so it reads on the fill in
+   * both themes.
+   */
+  .checkbox {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    flex: 0 0 auto;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 5px;
+    background: var(--surface);
+    transition:
+      background-color var(--dur-fast),
+      border-color var(--dur-fast);
+    cursor: pointer;
+  }
+
+  .checkbox:checked {
+    background-color: var(--primary);
+    border-color: var(--primary);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230B2523' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+    background-size: 12px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  .checkbox:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /*
    * The skeleton, ported whole from the prototype's components.css. A class
    * rather than utilities because the shimmer needs a pseudo-element, and
    * because the shimmer is decoration: under prefers-reduced-motion it stops

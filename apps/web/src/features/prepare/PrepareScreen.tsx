@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ApiError } from "@/lib/api/client";
-import { Button } from "@/shared/components";
+import { Button, Checkbox } from "@/shared/components";
 import {
   DelayedState,
   ErrorState,
@@ -406,12 +406,10 @@ function Prepared({
         </p>
         <div className="mt-3 space-y-3">
           <label className="flex cursor-pointer items-start gap-3">
-            <input
+            <Checkbox
               ref={consentBox}
-              type="checkbox"
               checked={requiredConsent}
               onChange={(event) => setRequiredConsent(event.target.checked)}
-              className="mt-1"
               aria-describedby="consent-required-hint"
             />
             <span>
@@ -430,11 +428,9 @@ function Prepared({
             </span>
           </label>
           <label className="flex cursor-pointer items-start gap-3">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={improveConsent}
               onChange={(event) => setImproveConsent(event.target.checked)}
-              className="mt-1"
               aria-describedby="consent-improve-hint"
             />
             <span>
@@ -566,11 +562,9 @@ function Toggle({
 }) {
   return (
     <label className="flex cursor-pointer items-start gap-3">
-      <input
-        type="checkbox"
+      <Checkbox
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-1"
       />
       <span>
         <span className="block text-sm font-semibold">{label}</span>

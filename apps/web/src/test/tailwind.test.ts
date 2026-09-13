@@ -195,6 +195,34 @@ describe("colour utilities resolve to mapped tokens", () => {
       "2",
       "4",
       "8", // border widths
+      // background-repeat, -size, -attachment and -origin, which share the
+      // `bg-` prefix with the colours. `bg-no-repeat` was reported as a colour
+      // called "no-repeat" that generates no CSS, which it very much does.
+      "no-repeat",
+      "repeat",
+      "repeat-x",
+      "repeat-y",
+      "repeat-round",
+      "repeat-space",
+      "cover",
+      "contain",
+      "auto",
+      "bottom",
+      "top",
+      "fixed",
+      "local",
+      "scroll",
+      "origin-border",
+      "origin-padding",
+      "origin-content",
+      "blend-normal",
+      "blend-multiply",
+      "blend-screen",
+      "blend-overlay",
+      "clip-border",
+      "clip-padding",
+      "clip-content",
+      "clip-text",
     ]);
 
     const offences: string[] = [];

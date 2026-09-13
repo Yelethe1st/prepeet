@@ -24,6 +24,7 @@ export {
   type CardProps,
   type CardTone,
 } from "./Card";
+export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { Field, type FieldControlProps, type FieldProps } from "./Field";
 export { Icon, type IconProps, type IconSize } from "./Icon";
 export { Input, type InputProps } from "./Input";

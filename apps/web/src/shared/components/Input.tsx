@@ -50,7 +50,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         // the weaker border, which made every field in the product two pixels
         // larger and one step fainter than the design it came from.
         "min-h-10 w-full rounded-md border border-border-strong bg-surface px-3 py-2 " +
-          "text-sm text-fg transition-colors placeholder:text-fg-muted " +
+          // fg-3, not fg-muted. The muted foreground measures 3.60:1 on the
+          // dark surface and 2.97:1 on the light one, both under the 4.5 text
+          // needs, and a placeholder is text somebody reads while typing over
+          // it. fg-3 is 6.13:1 and 5.06:1.
+          "text-sm text-fg transition-colors placeholder:text-fg-3 " +
           "hover:border-fg-muted focus:border-primary disabled:cursor-not-allowed " +
           "disabled:bg-surface-3 disabled:text-fg-3 aria-invalid:border-danger",
         icon === undefined ? "" : "pl-9",

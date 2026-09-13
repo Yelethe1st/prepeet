@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { SkillHistory } from "./api";
+import type { SkillHistory } from "@/lib/api/skills";
 import { SkillsScreen } from "./SkillsScreen";
 
 /**

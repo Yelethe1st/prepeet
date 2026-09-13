@@ -11,7 +11,7 @@ import {
   SkeletonText,
 } from "@/shared/states";
 
-import { getSkills } from "./api";
+import { getSkills } from "@/lib/api/skills";
 import { SkillsScreen } from "./SkillsScreen";
 
 /**

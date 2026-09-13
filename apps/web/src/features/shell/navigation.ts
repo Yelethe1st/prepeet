@@ -7,6 +7,7 @@ import {
   MailPlus,
   Settings,
   Target,
+  TrendingUp,
   History,
   UserRound,
   UsersRound,
@@ -105,6 +106,12 @@ export const NAVIGATION: readonly NavigationGroup[] = [
         label: "Skills",
         href: "/skills",
         icon: Target,
+        capability: "candidate.practice.read_own",
+      },
+      {
+        label: "Progression",
+        href: "/progression",
+        icon: TrendingUp,
         capability: "candidate.practice.read_own",
       },
       {

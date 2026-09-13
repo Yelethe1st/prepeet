@@ -15,7 +15,11 @@ import {
 } from "@/shared/components";
 import { EmptyState } from "@/shared/states";
 
-import type { SkillEvidence, SkillHistory, SkillStanding } from "./api";
+import type {
+  SkillEvidence,
+  SkillHistory,
+  SkillStanding,
+} from "@/lib/api/skills";
 
 /**
  * The candidate's competencies, and the evidence behind each one.

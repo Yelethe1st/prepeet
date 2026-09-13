@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
+
+import { Flag } from "lucide-react";
 
 import { listGoals, setGoalStatus, type GoalProgress } from "@/lib/api/goals";
-import { Button } from "@/shared/components";
+import { Button, ButtonLink } from "@/shared/components";
 import {
   EmptyState,
   ErrorState,
@@ -65,10 +66,15 @@ export function GoalsScreen() {
     return (
       <EmptyState
         title="You have not set a goal yet"
+        icon={Flag}
         action={
-          <Link className="underline" href="/workspace">
+          // /practice, not /workspace. The latter is not a route: there is
+          // /workspace/members and /workspace/settings and nothing above
+          // either, so the single action on this screen was a 404. The copy
+          // below says a goal comes from a session, which is where it goes.
+          <ButtonLink variant="secondary" href="/practice">
             Back to your sessions
-          </Link>
+          </ButtonLink>
         }
       >
         <p>

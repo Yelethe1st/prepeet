@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { SurfaceState } from "./SurfaceState";
@@ -21,15 +22,22 @@ import { SurfaceState } from "./SurfaceState";
  */
 export function EmptyState({
   title,
+  icon,
   children,
   action,
 }: {
   title: string;
+  /**
+   * The glyph over the heading. Optional, and worth passing: an empty screen
+   * with nothing but centred text reads as one that failed to load, and this
+   * is the state a new account meets on every destination it opens.
+   */
+  icon?: LucideIcon;
   children: ReactNode;
   action: ReactNode;
 }) {
   return (
-    <SurfaceState heading={title} actions={action}>
+    <SurfaceState heading={title} icon={icon} actions={action}>
       {children}
     </SurfaceState>
   );

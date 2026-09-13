@@ -292,6 +292,21 @@ describe("GoalsScreen", () => {
     ).toBeInTheDocument();
   });
 
+  /**
+   * The way out of the empty state pointed at /workspace, which is not a route
+   * in this application: there is /workspace/members and /workspace/settings
+   * and nothing at the root of either. So the one action on the screen a person
+   * sees when they have no goals was a 404, and the copy beside it says a goal
+   * comes from a session, which is where it should have gone all along.
+   */
+  it("sends somebody with no goals to the sessions a goal would come from", async () => {
+    renderGoals([]);
+
+    expect(
+      await screen.findByRole("link", { name: /sessions/i }),
+    ).toHaveAttribute("href", "/practice");
+  });
+
   it("says the goals are unchanged when the list cannot be loaded", async () => {
     vi.mocked(api.listGoals).mockRejectedValue(new Error("offline"));
     render(<GoalsScreen />, {

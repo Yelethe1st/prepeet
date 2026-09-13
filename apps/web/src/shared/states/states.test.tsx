@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { Flag } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -312,6 +313,65 @@ describe("every state, together", () => {
         <ConnectionState phase="reconnecting" what="the session" />
         <DegradedState what="A capability" stillWorks="The rest." />
       </div>,
+    );
+
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * What a state looks like, which until now was: centred text in the middle of
+ * an otherwise empty page.
+ *
+ * The prototype never draws a bare state. It draws one on a card, with a 56px
+ * tile holding a glyph above the heading, and that tile is most of what stops
+ * an empty screen reading as a screen that failed to load. A new account sees
+ * an empty state on every destination it visits, so this is the first thing the
+ * product shows almost everybody.
+ */
+describe("the surface a state is drawn on", () => {
+  it("gives the state a surface of its own rather than floating in the page", () => {
+    const { container } = render(
+      <EmptyState title="No practice sessions yet" action={null}>
+        <p>Your history lives here.</p>
+      </EmptyState>,
+    );
+
+    expect(container.firstElementChild?.className).toMatch(/border/);
+    expect(container.firstElementChild?.className).toMatch(/rounded/);
+  });
+
+  it("draws the glyph a screen gives it, and hides it from the reader", () => {
+    const { container } = render(
+      <EmptyState title="No goals yet" icon={Flag} action={null}>
+        <p>A goal is a target and a date.</p>
+      </EmptyState>,
+    );
+
+    const glyph = container.querySelector("svg");
+    expect(glyph).not.toBeNull();
+    expect(glyph).toHaveAttribute("aria-hidden", "true");
+  });
+
+  /**
+   * The heading and the copy already say everything. A state with no glyph is
+   * a state that has not chosen one, not a state with a hole in it.
+   */
+  it("draws no glyph when a screen gives none", () => {
+    const { container } = render(
+      <EmptyState title="No campaigns yet" action={null}>
+        <p>Nothing here yet.</p>
+      </EmptyState>,
+    );
+
+    expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("has no accessibility violations with a glyph", async () => {
+    const { container } = render(
+      <EmptyState title="No goals yet" icon={Flag} action={null}>
+        <p>A goal is a target and a date.</p>
+      </EmptyState>,
     );
 
     expect(await axe(container)).toHaveNoViolations();

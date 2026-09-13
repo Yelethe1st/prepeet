@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 
+import { Target } from "lucide-react";
+
+import { ButtonLink } from "@/shared/components";
+import { EmptyState } from "@/shared/states";
+
 import type { SkillEvidence, SkillHistory, SkillStanding } from "./api";
 
 /**
@@ -48,13 +53,23 @@ export function SkillsScreen({ history }: { history: SkillHistory }) {
 
   if (history.competencies.length === 0) {
     return (
-      <section>
-        <h1>Skills</h1>
+      // No heading of its own. This sits under the page's own `<h1>Skills</h1>`
+      // and used to repeat it word for word, which is an outline claiming the
+      // page is two pages and, on screen, a title rendered twice.
+      <EmptyState
+        title="Nothing measured yet"
+        icon={Target}
+        action={
+          <ButtonLink variant="primary" href="/practice/new">
+            Start a practice interview
+          </ButtonLink>
+        }
+      >
         <p>
           Once you have practised, your competencies appear here with the
           evidence behind each one.
         </p>
-      </section>
+      </EmptyState>
     );
   }
 

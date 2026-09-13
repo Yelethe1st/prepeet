@@ -159,4 +159,26 @@ describe("SkillsScreen", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  /**
+   * The empty state opened with its own `<h1>Skills</h1>`, directly under the
+   * page's `<h1>Skills</h1>`. Two top-level headings with the same words is a
+   * document outline that says the page is two pages, and on screen it read as
+   * the title having been rendered twice.
+   */
+  it("does not repeat the page's own heading", () => {
+    render(<SkillsScreen history={{ competencies: [] }} />);
+
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  });
+
+  /** The way onward, which absence with no next step does not have. */
+  it("offers the session that would fill it", () => {
+    render(<SkillsScreen history={{ competencies: [] }} />);
+
+    expect(screen.getByRole("link", { name: /practice/i })).toHaveAttribute(
+      "href",
+      "/practice/new",
+    );
+  });
 });

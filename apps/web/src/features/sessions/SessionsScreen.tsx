@@ -1,5 +1,6 @@
 "use client";
 
+import { History } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
@@ -79,6 +80,7 @@ export function SessionsScreen() {
     return (
       <EmptyState
         title="No practice sessions yet"
+        icon={History}
         action={
           <ButtonLink variant="primary" href="/practice/new">
             Start a practice interview

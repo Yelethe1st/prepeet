@@ -1,5 +1,6 @@
 "use client";
 
+import { FileText } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
@@ -78,6 +79,7 @@ export function CvSection() {
     return (
       <EmptyState
         title="No CV yet"
+        icon={FileText}
         action={<UploadControl label="Upload your CV" />}
       >
         Upload your CV and we will parse roles, dates, skills and achievements

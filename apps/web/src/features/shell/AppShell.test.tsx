@@ -102,7 +102,7 @@ describe("AppShell", () => {
   it("offers a candidate their own practice", () => {
     renderShell();
 
-    expect(screen.getByRole("link", { name: "Practice" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sessions" })).toBeInTheDocument();
   });
 
   it("does not offer a candidate a recruiter's destinations", () => {
@@ -143,7 +143,7 @@ describe("AppShell", () => {
   it("marks the destination currently open", () => {
     renderShell();
 
-    expect(screen.getByRole("link", { name: "Practice" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Sessions" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -251,7 +251,7 @@ describe("AppShell", () => {
       // Named exactly: the brand link now carries the workspace line beneath
       // the wordmark, which for a candidate reads "Practice workspace", so a
       // loose match finds two links and neither is the destination.
-      await userEvent.click(screen.getByRole("link", { name: "Practice" }));
+      await userEvent.click(screen.getByRole("link", { name: "Sessions" }));
 
       expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute(
         "aria-expanded",
@@ -312,7 +312,8 @@ describe("what the shell shows", () => {
 
     // usePathname is mocked to /practice, which is in the Practice group.
     const where = screen.getByTestId("shell-location");
-    expect(where).toHaveTextContent("Practice");
+    expect(where).toHaveTextContent("Your practice");
+    expect(where).toHaveTextContent("Sessions");
   });
 
   it("carries the theme control, which no signed-in screen had", () => {

@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  CirclePlay,
   Flag,
   LayoutDashboard,
   Layers,
@@ -67,7 +68,12 @@ export interface NavigationGroup {
  */
 export const NAVIGATION: readonly NavigationGroup[] = [
   {
-    label: "Practice",
+    // The prototype's three candidate groups, in its own words: Prepare, Your
+    // practice, Account. One group called "Practice" holding an item also
+    // called "Practice" is what made the topbar read "Practice / Practice", and
+    // it also put a CV and notification settings under the heading for practice
+    // history.
+    label: "Prepare",
     items: [
       {
         label: "Dashboard",
@@ -76,7 +82,21 @@ export const NAVIGATION: readonly NavigationGroup[] = [
         capability: "candidate.practice.read_own",
       },
       {
-        label: "Practice",
+        // The prototype puts this in the sidebar as well as in every page
+        // header, because starting a session is the thing the product is for
+        // and it should never be more than one click away.
+        label: "Start an interview",
+        href: "/practice/new",
+        icon: CirclePlay,
+        capability: "session.create_practice",
+      },
+    ],
+  },
+  {
+    label: "Your practice",
+    items: [
+      {
+        label: "Sessions",
         href: "/practice",
         icon: History,
         capability: "candidate.practice.read_own",
@@ -93,8 +113,13 @@ export const NAVIGATION: readonly NavigationGroup[] = [
         icon: Flag,
         capability: "candidate.practice.read_own",
       },
+    ],
+  },
+  {
+    label: "Account",
+    items: [
       {
-        label: "Profile",
+        label: "Profile and CV",
         href: "/profile",
         icon: UserRound,
         capability: "candidate.profile.read_own",

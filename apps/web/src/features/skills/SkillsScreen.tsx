@@ -2,9 +2,17 @@
 
 import { useState } from "react";
 
-import { Target } from "lucide-react";
+import { ChevronDown, ChevronUp, Target } from "lucide-react";
 
-import { ButtonLink } from "@/shared/components";
+import {
+  Band,
+  ButtonLink,
+  Card,
+  CardBody,
+  CardHeader,
+  Icon,
+  SectionHead,
+} from "@/shared/components";
 import { EmptyState } from "@/shared/states";
 
 import type { SkillEvidence, SkillHistory, SkillStanding } from "./api";
@@ -74,30 +82,49 @@ export function SkillsScreen({ history }: { history: SkillHistory }) {
   }
 
   return (
-    <section>
-      <h1>Skills</h1>
-      <ChartSummary competencies={history.competencies} />
-      <StandingsTable competencies={history.competencies} />
+    // No heading of its own. The page's PageHeader owns the `h1`, and this
+    // used to emit a second one with the same word directly beneath it.
+    <div className="flex flex-col gap-6">
+      <Card>
+        <CardHeader>
+          <h2>At a glance</h2>
+        </CardHeader>
+        <CardBody>
+          <ChartSummary competencies={history.competencies} />
+          <StandingsTable competencies={history.competencies} />
+        </CardBody>
+      </Card>
 
-      <h2>Competencies</h2>
-      <p>Open a row to read the evidence behind its standing.</p>
-      <ul>
-        {history.competencies.map((competency) => (
-          <CompetencyRow
-            key={competency.competency_id}
-            competency={competency}
-            expanded={open === competency.competency_id}
-            onToggle={() =>
-              setOpen(
-                open === competency.competency_id
-                  ? null
-                  : competency.competency_id,
-              )
-            }
-          />
-        ))}
-      </ul>
-    </section>
+      <section aria-labelledby="competencies-heading">
+        <SectionHead
+          id="competencies-heading"
+          title="Competencies"
+          count={`${history.competencies.length}`}
+        />
+        <p className="mb-3 text-sm text-fg-2">
+          Open a row to read the evidence behind its standing.
+        </p>
+
+        {/* `.accordion`: one surface, the rows divided rather than separated. */}
+        <ul className="overflow-hidden rounded-lg border border-border bg-surface">
+          {history.competencies.map((competency, index) => (
+            <CompetencyRow
+              key={competency.competency_id}
+              competency={competency}
+              first={index === 0}
+              expanded={open === competency.competency_id}
+              onToggle={() =>
+                setOpen(
+                  open === competency.competency_id
+                    ? null
+                    : competency.competency_id,
+                )
+              }
+            />
+          ))}
+        </ul>
+      </section>
+    </div>
   );
 }
 
@@ -118,72 +145,124 @@ function ChartSummary({ competencies }: { competencies: SkillStanding[] }) {
     )
     .join(", ");
 
-  return <p>{described}.</p>;
+  return <p className="text-sm leading-[1.55] text-fg-2">{described}.</p>;
 }
 
 /** The same reading as a table, for anyone the chart does not serve. */
 function StandingsTable({ competencies }: { competencies: SkillStanding[] }) {
   return (
-    <table aria-label="Competency standings">
-      <thead>
-        <tr>
-          <th scope="col">Competency</th>
-          <th scope="col">Standing</th>
-          <th scope="col">Evidence</th>
-        </tr>
-      </thead>
-      <tbody>
-        {competencies.map((competency) => (
-          <tr key={competency.competency_id}>
-            <th scope="row">{competency.name}</th>
-            <td>{standingLabel[competency.standing]}</td>
-            {/* An em dash would be the wrong character and a zero would be the
-                wrong claim, so the count of readings is given as a count. */}
-            <td>{competency.evidence.length}</td>
+    // `.table-wrap`: the table scrolls inside its own box rather than making
+    // the page scroll sideways, which is what a narrow screen would otherwise
+    // do to a three-column table.
+    <div className="mt-4 overflow-x-auto rounded-md border border-border">
+      <table className="w-full text-sm" aria-label="Competency standings">
+        <thead>
+          <tr>
+            {["Competency", "Standing", "Readings"].map((heading) => (
+              <th
+                key={heading}
+                scope="col"
+                className={
+                  "border-b border-border bg-surface-2 px-3.5 py-2.5 text-2xs " +
+                  "font-bold tracking-[0.06em] whitespace-nowrap text-fg-3 uppercase " +
+                  (heading === "Readings" ? "text-right" : "text-left")
+                }
+              >
+                {heading}
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {competencies.map((competency, index) => (
+            <tr key={competency.competency_id}>
+              <th
+                scope="row"
+                className={
+                  "px-3.5 py-3 text-left font-medium text-fg " +
+                  (index === 0 ? "" : "border-t border-border-subtle")
+                }
+              >
+                {competency.name}
+              </th>
+              <td
+                className={
+                  "px-3.5 py-3 text-fg-2 " +
+                  (index === 0 ? "" : "border-t border-border-subtle")
+                }
+              >
+                {standingLabel[competency.standing]}
+              </td>
+              {/* An em dash would be the wrong character and a zero would be the
+                  wrong claim, so the count of readings is given as a count. */}
+              <td
+                className={
+                  "px-3.5 py-3 text-right tabular-nums text-fg-2 " +
+                  (index === 0 ? "" : "border-t border-border-subtle")
+                }
+              >
+                {competency.evidence.length}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function CompetencyRow({
   competency,
+  first,
   expanded,
   onToggle,
 }: {
   competency: SkillStanding;
+  /** The first row carries no divider above it. */
+  first: boolean;
   expanded: boolean;
   onToggle: () => void;
 }) {
   const regionId = `evidence-${competency.competency_id}`;
 
   return (
-    <li>
+    <li className={first ? "" : "border-t border-border"}>
+      {/* `.accordion-trigger`: the whole row is the target, not the word. */}
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={regionId}
+        className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-4 text-left text-sm font-semibold hover:bg-surface-2"
       >
-        <span>{competency.name}</span>
-        {/* The band, but only where there is one. An unassessed competency
-            shows its standing instead, which says no session has covered it
-            rather than implying a low answer. */}
-        {competency.band !== undefined && <span>{competency.band}</span>}
-        <span>{standingLabel[competency.standing]}</span>
+        <span className="min-w-0">{competency.name}</span>
+        <span className="flex items-center gap-3">
+          {/* The band, but only where there is one. An unassessed competency
+              shows its standing instead, which says no session has covered it
+              rather than implying a low answer. */}
+          {competency.band !== undefined && <Band band={competency.band} />}
+          <span className="text-xs font-medium text-fg-3">
+            {standingLabel[competency.standing]}
+          </span>
+          <Icon
+            glyph={expanded ? ChevronUp : ChevronDown}
+            size="sm"
+            tone="text-fg-3"
+          />
+        </span>
       </button>
       {expanded && (
         <div
           id={regionId}
           role="region"
           aria-label={`${competency.name} evidence`}
+          className="px-5 pb-[18px] text-sm leading-[1.6] text-fg-2"
         >
           <p>{standingMeaning[competency.standing]}</p>
           {competency.evidence.length === 0 ? (
-            <p>No sessions have covered this yet.</p>
+            <p className="mt-2">No sessions have covered this yet.</p>
           ) : (
-            <ol>
+            <ol className="mt-3 flex flex-col gap-2">
               {competency.evidence.map((reading) => (
                 <EvidenceItem
                   key={`${reading.observed_at}-${reading.rubric_version}`}
@@ -207,11 +286,17 @@ function CompetencyRow({
  */
 function EvidenceItem({ reading }: { reading: SkillEvidence }) {
   return (
-    <li>
-      <span>{formatObserved(reading.observed_at)}</span>
-      <span>{reading.band}</span>
-      <span>{standingLabel[reading.standing]}</span>
-      <span>Rubric {reading.rubric_version}</span>
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-surface-2 px-3 py-2">
+      <span className="text-xs font-medium text-fg">
+        {formatObserved(reading.observed_at)}
+      </span>
+      <Band band={reading.band} />
+      <span className="text-xs text-fg-3">
+        {standingLabel[reading.standing]}
+      </span>
+      <span className="ml-auto font-mono text-2xs text-fg-3">
+        Rubric {reading.rubric_version}
+      </span>
     </li>
   );
 }

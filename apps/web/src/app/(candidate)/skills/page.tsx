@@ -1,5 +1,5 @@
 import { SkillsSection } from "@/features/skills/SkillsSection";
-import { PageHeader } from "@/shared/components";
+import { ButtonLink, PageHeader } from "@/shared/components";
 
 /**
  * The candidate's competencies over time, and the evidence behind each.
@@ -12,8 +12,12 @@ export default function SkillsPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Your practice"
         title="Skills"
         description="What your practice sessions have shown, competency by competency. Open any row to read the evidence behind it, with the date it was measured and the rubric that judged it."
+        actions={
+          <ButtonLink href="/practice/new">Start an interview</ButtonLink>
+        }
       />
       <section aria-label="Your competencies" className="mt-6">
         <SkillsSection />

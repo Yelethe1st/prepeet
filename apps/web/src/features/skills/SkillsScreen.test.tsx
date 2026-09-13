@@ -182,3 +182,46 @@ describe("SkillsScreen", () => {
     );
   });
 });
+
+/**
+ * The populated branch, which had never been ported.
+ *
+ * The screen an account with data sees was bare markup: no class on any element
+ * in the subtree, a second `<h1>Skills</h1>` under the page's own, a browser
+ * default table and browser default buttons. It survived the sweep that fixed
+ * nineteen pages because it carries no class names at all rather than dead
+ * ones, and it survived every test here because every test asserts words.
+ */
+describe("the screen somebody with practice behind them sees", () => {
+  it("does not repeat the page's heading", () => {
+    render(<SkillsScreen history={history} />);
+
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  });
+
+  /** tokens.css: never colour-only, every band drawn with its name beside it. */
+  it("draws a band with its own word, from the score scale", () => {
+    const { container } = render(<SkillsScreen history={history} />);
+
+    expect(screen.getAllByText("solid").length).toBeGreaterThan(0);
+    expect(container.innerHTML).toMatch(/score-solid/);
+  });
+
+  /**
+   * A three-column table at 320px either scrolls inside its own box or makes
+   * the document scroll sideways, which WCAG 1.4.4 counts as a loss of content.
+   */
+  it("lets the standings table scroll inside itself", () => {
+    const { container } = render(<SkillsScreen history={history} />);
+
+    const table = container.querySelector("table");
+    expect(table?.parentElement?.className).toMatch(/overflow-x-auto/);
+  });
+
+  it("makes the whole competency row the control, not the word", () => {
+    render(<SkillsScreen history={history} />);
+
+    const trigger = screen.getByRole("button", { name: /systems design/i });
+    expect(trigger.className).toMatch(/w-full/);
+  });
+});

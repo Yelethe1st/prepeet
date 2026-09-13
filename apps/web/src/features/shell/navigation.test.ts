@@ -28,7 +28,7 @@ describe("visibleNavigation", () => {
     const labels = groups.flatMap((group) =>
       group.items.map((item) => item.label),
     );
-    expect(labels).toContain("Practice");
+    expect(labels).toContain("Sessions");
   });
 
   it("does not show an item whose capability is not held", () => {
@@ -143,7 +143,10 @@ describe("the navigation configuration", () => {
  */
 describe("locate", () => {
   it("names the group and the item for a destination", () => {
-    expect(locate("/skills")).toEqual({ group: "Practice", item: "Skills" });
+    expect(locate("/skills")).toEqual({
+      group: "Your practice",
+      item: "Skills",
+    });
   });
 
   it("names the section a nested route belongs to", () => {

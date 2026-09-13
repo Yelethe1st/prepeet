@@ -7,6 +7,7 @@
  * finds until the first screen.
  */
 export { Badge, type BadgeProps, type BadgeTone } from "./Badge";
+export { Band } from "./Band";
 export { Banner, type BannerProps, type BannerTone } from "./Banner";
 export {
   Button,

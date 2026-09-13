@@ -8,6 +8,7 @@ import { OAuthButtons } from "@/features/auth/OAuthButtons";
 import { SignInForm } from "@/features/auth/SignInForm";
 import { SignInOptions } from "@/features/auth/SignInOptions";
 import { signIn } from "@/lib/auth/api";
+import { HOME } from "@/lib/routes";
 
 /**
  * The sign-in route, ported from screens/login.html.
@@ -34,7 +35,7 @@ export default function LoginPage() {
           signIn={async (credentials) => {
             await signIn(credentials);
           }}
-          onSignedIn={() => router.push("/practice")}
+          onSignedIn={() => router.push(HOME)}
         />
         <SignInOptions />
       </AuthCard>

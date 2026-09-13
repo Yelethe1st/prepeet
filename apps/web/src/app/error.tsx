@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { ErrorScreen } from "@/features/errors/ErrorScreen";
 import { Button } from "@/shared/components";
+import { HOME } from "@/lib/routes";
 
 /**
  * 500, from error-500.html. Next mounts this boundary when rendering throws,
@@ -31,7 +32,7 @@ export default function ErrorBoundary({
           <Button type="button" variant="primary" onClick={reset}>
             Retry
           </Button>
-          <Link className="text-sm" href="/practice">
+          <Link className="text-sm" href={HOME}>
             Go to your dashboard
           </Link>
         </>

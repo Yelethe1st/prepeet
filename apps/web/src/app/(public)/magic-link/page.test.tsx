@@ -42,7 +42,11 @@ describe("MagicLinkPage", () => {
     expect(consumeMagicLink).toHaveBeenCalledWith("mgc_x");
     expect(
       screen.getByRole("link", { name: /go to your dashboard/i }),
-    ).toHaveAttribute("href", "/practice");
+      // The dashboard, not the session history. Every one of these decided the
+      // post-sign-in destination independently and all of them said /practice,
+      // which is a list of what somebody had already done; the information
+      // architecture has always called the dashboard home, and it now exists.
+    ).toHaveAttribute("href", "/dashboard");
   });
 
   it("says the link is spent, which is why forwarding the email is useless", async () => {

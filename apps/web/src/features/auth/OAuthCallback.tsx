@@ -10,6 +10,7 @@ import { completeOAuth } from "@/lib/auth/api";
 import { Banner, ButtonLink, Icon, TextLink } from "@/shared/components";
 
 import { ProviderMark } from "./ProviderMark";
+import { HOME } from "@/lib/routes";
 
 /** After this long with no answer, say so rather than spin silently. */
 export const SLOW_AFTER_MS = 6000;
@@ -140,7 +141,7 @@ export function OAuthCallback({
       // Where the sign-in was started from, which the server validated when
       // it stored it. Empty when none was given or the one given was refused,
       // and the practice list is the default a candidate expects to land on.
-      onSignedIn(completed.redirect_to || "/practice");
+      onSignedIn(completed.redirect_to || HOME);
     },
   });
 

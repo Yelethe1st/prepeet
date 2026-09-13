@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Flag,
+  LayoutDashboard,
   Layers,
   MailPlus,
   Settings,
@@ -68,6 +69,12 @@ export const NAVIGATION: readonly NavigationGroup[] = [
   {
     label: "Practice",
     items: [
+      {
+        label: "Dashboard",
+        href: "/dashboard",
+        icon: LayoutDashboard,
+        capability: "candidate.practice.read_own",
+      },
       {
         label: "Practice",
         href: "/practice",

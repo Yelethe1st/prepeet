@@ -12,6 +12,7 @@ import { RequestEmailForm } from "./RequestEmailForm";
 import { forgetSentEmail, rememberSentEmail, useSentEmail } from "./sentEmail";
 import { TokenTrouble } from "./TokenTrouble";
 import type { TokenTroubleCode } from "./TokenTrouble";
+import { HOME } from "@/lib/routes";
 
 /**
  * The one-time-code screen, from screens/otp.html.
@@ -103,7 +104,7 @@ export function OtpScreen() {
               await consumeOtp(email, code);
             }}
             resend={(address) => requestTokenEmail("otp", address)}
-            onSignedIn={() => router.push("/practice")}
+            onSignedIn={() => router.push(HOME)}
             onTokenTrouble={(code) => setPhase({ state: "trouble", code })}
             onUseAnotherAddress={() => {
               // Forgotten as well as left, or the next visit resumes the

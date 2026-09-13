@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { ErrorScreen } from "@/features/errors/ErrorScreen";
 import { ButtonLink } from "@/shared/components";
+import { HOME } from "@/lib/routes";
 
 /**
  * Authenticated, but no workspace: the account is fine and there is nowhere
@@ -27,7 +28,7 @@ export default function NoWorkspacePage() {
       title="You are signed in, with no workspace to open"
       actions={
         <>
-          <ButtonLink href="/practice" variant="primary">
+          <ButtonLink href={HOME} variant="primary">
             Practise for yourself
           </ButtonLink>
           <Link className="text-sm" href="/register">

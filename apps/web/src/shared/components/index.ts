@@ -27,6 +27,7 @@ export { Field, type FieldControlProps, type FieldProps } from "./Field";
 export { Icon, type IconProps, type IconSize } from "./Icon";
 export { Input, type InputProps } from "./Input";
 export { PageHeader, type PageHeaderProps } from "./PageHeader";
+export { SectionHead, type SectionHeadProps } from "./SectionHead";
 export { TextLink } from "./TextLink";
 export { ThemeToggle } from "./ThemeToggle";
 export { Wordmark } from "./Wordmark";

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 
 import { ErrorScreen } from "@/features/errors/ErrorScreen";
 import { ButtonLink, TextLink } from "@/shared/components";
+import { HOME } from "@/lib/routes";
 
 /**
  * 404, from error-404.html. Next renders this for any route that does not
@@ -23,7 +24,7 @@ export default function NotFound() {
       title="We could not find that page"
       actions={
         <>
-          <ButtonLink href="/practice" variant="primary">
+          <ButtonLink href={HOME} variant="primary">
             Go to your dashboard
           </ButtonLink>
           <TextLink href="/login">Sign in</TextLink>

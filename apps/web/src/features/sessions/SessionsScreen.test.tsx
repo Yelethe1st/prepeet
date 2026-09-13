@@ -8,8 +8,8 @@ import { ApiError } from "@/lib/api/client";
 
 import { SessionsScreen } from "./SessionsScreen";
 import { MACHINE_STATES, STATE_ROWS } from "./states";
-import * as api from "./api";
-import type { InterviewSession } from "./api";
+import * as api from "@/lib/api/sessions";
+import type { InterviewSession } from "@/lib/api/sessions";
 
 const replace = vi.fn();
 let search = "";
@@ -19,7 +19,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/practice",
 }));
 
-vi.mock("./api");
+vi.mock("@/lib/api/sessions");
 
 /**
  * SES-07 from the outside: every state the machine can reach renders with

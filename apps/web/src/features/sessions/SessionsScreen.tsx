@@ -13,7 +13,7 @@ import {
   SkeletonText,
 } from "@/shared/states";
 
-import { listSessions, type InterviewSession } from "./api";
+import { listSessions, type InterviewSession } from "@/lib/api/sessions";
 import { STATE_ROWS, type FilterGroup, type MachineState } from "./states";
 import { Button, ButtonLink } from "@/shared/components";
 

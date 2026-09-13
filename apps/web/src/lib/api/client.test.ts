@@ -302,7 +302,9 @@ describe("trace propagation on the wire", () => {
 describe("refreshing a session that has expired", () => {
   it("rotates once and replays the request", async () => {
     fetchMock
-      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
+      .mockResolvedValueOnce(
+        jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+      )
       .mockResolvedValueOnce(jsonResponse(200, {}))
       .mockResolvedValueOnce(jsonResponse(200, { user_id: "u" }));
 
@@ -342,8 +344,12 @@ describe("refreshing a session that has expired", () => {
 
   it("gives up rather than looping when the refresh itself is refused", async () => {
     fetchMock
-      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
-      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+      .mockResolvedValueOnce(
+        jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+      );
 
     await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError);
 
@@ -353,9 +359,13 @@ describe("refreshing a session that has expired", () => {
   });
 
   it("does not try to refresh the refresh call itself", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+    fetchMock.mockResolvedValue(
+      jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+    );
 
-    await expect(apiFetch("/auth/refresh", { method: "POST" })).rejects.toBeInstanceOf(ApiError);
+    await expect(
+      apiFetch("/auth/refresh", { method: "POST" }),
+    ).rejects.toBeInstanceOf(ApiError);
 
     expect(fetchMock.mock.calls).toHaveLength(1);
   });
@@ -385,7 +395,10 @@ describe("refreshing a session that has expired", () => {
     );
 
     await expect(
-      apiFetch("/auth/login", { method: "POST", body: { email: "a@b.c", password: "x" } }),
+      apiFetch("/auth/login", {
+        method: "POST",
+        body: { email: "a@b.c", password: "x" },
+      }),
     ).rejects.toBeInstanceOf(ApiError);
 
     expect(fetchMock.mock.calls).toHaveLength(1);
@@ -394,7 +407,9 @@ describe("refreshing a session that has expired", () => {
   it("leaves a forbidden response alone", async () => {
     // 403 is an answer about authority and not about freshness. Refreshing
     // would spend a rotation to be told the same thing.
-    fetchMock.mockResolvedValue(jsonResponse(403, { error: { code: "FORBIDDEN" } }));
+    fetchMock.mockResolvedValue(
+      jsonResponse(403, { error: { code: "FORBIDDEN" } }),
+    );
 
     await expect(apiFetch("/me")).rejects.toBeInstanceOf(ApiError);
 

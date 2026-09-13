@@ -74,7 +74,11 @@ describe("OtpPage", () => {
       screen.getByRole("button", { name: /verify and sign in/i }),
     );
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/practice"));
+    // The dashboard, not the session history. Every one of these decided the
+    // post-sign-in destination independently and all of them said /practice,
+    // which is a list of what somebody had already done; the information
+    // architecture has always called the dashboard home, and it now exists.
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
   });
 
   it("shows the exhausted screen once the code is guessed dead", async () => {

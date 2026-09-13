@@ -34,8 +34,7 @@ export async function setGoalStatus(
 
 /** The practice drills the catalogue offers. */
 export async function listDrills(): Promise<Drill[]> {
-  const body = await apiFetch<components["schemas"]["DrillList"]>(
-    "/catalog/drills",
-  );
+  const body =
+    await apiFetch<components["schemas"]["DrillList"]>("/catalog/drills");
   return body.drills;
 }

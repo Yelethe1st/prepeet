@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api/client";
 
-import { listSessions } from "./api";
+import { listSessions } from "./sessions";
 
 vi.mock("@/lib/api/client", () => ({ apiFetch: vi.fn() }));
 

@@ -10,6 +10,7 @@ import { rememberSentEmail } from "@/features/auth/sentEmail";
 import { TokenConsumer } from "@/features/auth/TokenConsumer";
 import { Banner, ButtonLink } from "@/shared/components";
 import { consumeMagicLink, requestTokenEmail } from "@/lib/auth/api";
+import { HOME } from "@/lib/routes";
 
 /**
  * The magic-link route, from screens/magic-link.html.
@@ -58,7 +59,7 @@ function MagicLink() {
             again.
           </Banner>
           <div className="mt-5">
-            <ButtonLink href="/practice" variant="primary">
+            <ButtonLink href={HOME} variant="primary">
               Go to your dashboard
             </ButtonLink>
           </div>

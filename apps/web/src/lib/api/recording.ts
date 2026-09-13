@@ -11,8 +11,6 @@ export type RecordingView = components["schemas"]["RecordingView"];
  * Never cached by the client: the links expire, and a cached one is a
  * link that will stop working rather than a permission that will not.
  */
-export async function getRecording(
-  sessionId: string,
-): Promise<RecordingView> {
+export async function getRecording(sessionId: string): Promise<RecordingView> {
   return apiFetch<RecordingView>(`/interviews/${sessionId}/recording`);
 }

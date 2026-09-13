@@ -72,7 +72,7 @@ describe("the OAuth callback", () => {
         "the-code",
       ),
     );
-    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith("/practice"));
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith("/dashboard"));
     // Nothing to press: the provider has already redirected.
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
@@ -300,7 +300,7 @@ describe("where the callback sends somebody", () => {
   });
 
   /** No destination falls back rather than navigating to an empty string. */
-  it("falls back to the practice list when there was none", async () => {
+  it("falls back to the home screen when there was none", async () => {
     vi.mocked(api.completeOAuth).mockResolvedValue({
       session: {} as never,
       redirect_to: "",
@@ -308,6 +308,6 @@ describe("where the callback sends somebody", () => {
 
     const { onSignedIn } = renderCallback();
 
-    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith("/practice"));
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith("/dashboard"));
   });
 });

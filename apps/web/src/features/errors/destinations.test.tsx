@@ -124,7 +124,11 @@ describe("the five destinations", () => {
     expect(screen.getByText(/your account is fine/i)).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /practise for yourself/i }),
-    ).toHaveAttribute("href", "/practice");
+      // The dashboard, not the session history. Every one of these decided the
+      // post-sign-in destination independently and all of them said /practice,
+      // which is a list of what somebody had already done; the information
+      // architecture has always called the dashboard home, and it now exists.
+    ).toHaveAttribute("href", "/dashboard");
     // The separation, stated where somebody just lost a workspace and may
     // wonder what else went with it.
     expect(screen.getByText(/no employer can see it/i)).toBeInTheDocument();

@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { ErrorScreen } from "@/features/errors/ErrorScreen";
 import { SessionProvider, useSession } from "@/lib/auth/session";
 import { ButtonLink, TextLink } from "@/shared/components";
+import { HOME } from "@/lib/routes";
 
 /**
  * 403, from error-403.html: the destination a refused request sends someone
@@ -62,7 +63,7 @@ function AccessDenied() {
       title="You cannot open this page"
       actions={
         <>
-          <ButtonLink href="/practice" variant="primary">
+          <ButtonLink href={HOME} variant="primary">
             Back to your dashboard
           </ButtonLink>
           <TextLink href="/login">Sign in as someone else</TextLink>

@@ -115,6 +115,22 @@ per step, preserving entered data when validation fails.
 - [x] Failed validation moves focus to the first problem and preserves everything already entered.
 - [x] The wizard refuses to compose a screening interview, which only a recruiter can create.
 
+**It was structurally right and looked unfinished.** The steps, the addressable URL, the validation
+and the selection that survives a refusal were all there; none of what the prototype puts around them
+was. The stepper was an inline run of text, so a finished step looked exactly like an unreached one
+and the only way back to change a role was pressing Back four times. The options were bordered rows
+with a native radio in them, which is a 13px target beside a two-line description where the prototype
+makes the whole card the target. There was no search, so finding a role meant scrolling the library.
+And nothing showed what had been chosen, so the sixth step was the first time anybody saw their own
+answers.
+
+All four are ported. The stepper offers a reached step and disables an unreached one, because forward
+is the direction it must not offer: step four has not been validated while you are on step one. The
+option card hides its radio rather than removing it, so arrow keys still move within the group. The
+search matches titles, organisations and competencies, filters what is shown and decides nothing, so
+a chosen role it has hidden stays chosen. The summary shows a row once its question is answered and
+not before.
+
 **Done, wizard to workflow.** /practice/new walks the prototype's five steps - role, shape,
 interviewer, length, review - with every option fetched from the catalogue endpoints; nothing in
 the frontend knows a discipline's name either. The URL carries the step and every choice, so a

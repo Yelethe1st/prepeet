@@ -20,15 +20,35 @@ exercises — buttons, cards, tables that become cards, dialogs, drawers, banner
 - [x] Every component ships with keyboard behaviour, focus states and a documented accessible name.
 - [x] Light and dark themes are both verified for contrast.
 
-**In progress, and deliberately narrow.** Three components exist: `Field`, `Button` and `Banner`. Each
-was added because the screen being ported needed it, rather than by working through
-`screens/design-system.html` up front. A component library built ahead of any screen using it is wrong
-in ways nobody finds until the first screen, and this one is 3,643 lines of prototype.
+**In progress, and deliberately narrow.** Components are added because the screen being ported needed
+one, rather than by working through `screens/design-system.html` up front. A component library built
+ahead of any screen using it is wrong in ways nobody finds until the first screen, and this one is 3,643
+lines of prototype. `Field`, `Button`, `Banner`, `Input`, `Icon`, `TextLink`, `ThemeToggle` and
+`Wordmark` came that way, and `PageHeader`, `Card` and `Badge` arrived with the sweep described below.
 
-The stylesheets are ported whole from `screens/assets/css`, so the class names, the cascade and the
-values are the prototype's. A test asserts that they reference only properties something defines, which
-catches the failure that renders as an unstyled element rather than as an error, and pins the count of
-hard-coded colours so that adding one is a decision rather than a side effect.
+**The paragraph that used to sit here was false, and the falsehood cost nineteen screens.** It said the
+stylesheets were ported whole from `screens/assets/css`, so the class names, the cascade and the values
+were the prototype's. They are not ported and have not been for some time: the styling is Tailwind
+utilities over the tokens, and `shared/styles` defines exactly four class names — `.skip-link`,
+`.sr-only`, `.skeleton` and `.waveform-bar`.
+
+Screens were then written from the prototype's markup with the prototype's class names on it, which is
+what this document told anybody reading it to expect. Tailwind emits nothing for a class it does not
+recognise and warns about nothing, so `className="page-header"` rendered a page title at body size and
+`className="btn btn-primary"` rendered a bare browser button, while the page still said the right words
+in the right order and every test passed. Eighty-one dead names across twenty-six files, including every
+page title in the signed-in product.
+
+`src/test/dead-classes.test.ts` now makes that mechanical: take the names the prototype's stylesheets
+define, subtract the four this application defines, and fail on any that survive in a `className`. It is
+the only kind of check that finds this, because there is nothing to see in a diff and nothing to catch at
+runtime. It cannot catch a mistyped utility, which has no closed set to check against; the browser suite
+is what catches those, since an unstyled element fails contrast or the screenshot or both.
+
+Two existing guards were themselves fixed on the way. Both read whole files rather than class
+attributes, so a comment explaining why a card transitions its border colour was reported as a utility
+that generates no CSS: right that the string generates nothing, wrong that it was ever a utility, and
+the only way to satisfy it was to stop writing the explanation down.
 
 What the components add beyond styling is the part markup repeats and gets wrong: `Field` owns the id,
 the label association, `aria-describedby` and `aria-invalid`, and keeps the hint visible when an error
@@ -108,7 +128,32 @@ menu would have to reimplement. It refuses a second change while one is in fligh
 switches can settle in either order and the interface would then show one workspace's authority while the
 session is in another. A refused switch returns to what the session actually is.
 
-**Remaining.** The rest of the component set, and the screens themselves.
+**The shell was correct and looked unfinished**, which matters because it frames every page behind a
+session. The sidebar was a column of unadorned text links over a raw email address, and the topbar was a
+60px rule holding nothing but the workspace switcher.
+
+Every destination now carries the glyph the prototype gives it. The field is required rather than
+optional: an optional one is what gets left off the item added last, and a column of icons with a single
+gap in it reads as a broken image rather than as a deliberate omission. The wordmark has the workspace
+under it, which is the answer to "whose data am I looking at", and the foot draws a monogram from the
+address beside it, because a session carries no name and an honestly derived monogram beats a placeholder
+that pretends to know who somebody is.
+
+The topbar's breadcrumb — the third box's word, and the part of this ticket that had never been built —
+is derived from the path against the navigation configuration rather than passed down by each page, so a
+screen cannot disagree with the menu about where it is and a page added tomorrow does not have to
+remember to say. A route the sidebar does not offer says nothing at all, which is why the session screens
+have none: a crumb there would name a destination that is not in the menu it appears to come from.
+
+The theme control is in the topbar. It was on the marketing and sign-in screens only, so somebody who
+signed in could not change the theme again from inside the product.
+
+Left out deliberately, and each for the same reason: the prototype's topbar search, its notifications
+menu and its practice/screen mode switch are controls for features this build does not have. Chrome that
+does nothing is worse than chrome that is missing. The mode switch is WEB-03's.
+
+**Remaining.** The mobile bottom navigation, the desktop sidebar collapse, and nav badges. The rest of
+the component set, and the screens themselves.
 
 **Spec** [information-architecture.md](../../product/information-architecture.md)
 
@@ -155,9 +200,22 @@ Skeletons are the prototype's vocabulary - text lines in its width steps, block,
 ported whole with a reduced-motion stop - composed per surface into the shape of what they replace,
 which is the only honest reading of the second box since the shape is each surface's own.
 `LoadingSurface` owns the half every screen gets wrong alone: announced once by name, shapes hidden
-from assistive technology. Icons are deliberately absent, as they are from ErrorScreen, until a
-screen needs one. The colour-utility guard learned the theme's own font sizes along the way,
+from assistive technology. The colour-utility guard learned the theme's own font sizes along the way,
 because `text-md` generates CSS and the guard said it did not.
+
+**A screen needed the icon.** This said icons were deliberately absent until one did, and a new account
+meets an empty state on every destination it opens, which makes this the first thing the product shows
+almost everybody. What it showed was two lines of centred text floating in a blank page, which reads as a
+screen that failed to load rather than as one with nothing in it yet. The prototype never draws a bare
+state: it draws one on a card with a 56px tile above the heading, and `SurfaceState` now does both. The
+glyph stays optional, because a state that passes none has not chosen a glyph, which is different from
+having a hole where one should be, and the heading and the copy carry the meaning either way.
+
+Giving the candidate states theirs surfaced two faults the states themselves had hidden. The goals empty
+state offered one action and it was a 404: it linked to `/workspace`, which is not a route, only
+`/workspace/members` and `/workspace/settings` are. And the skills empty state opened with its own
+`<h1>Skills</h1>` immediately under the page's `<h1>Skills</h1>`, an outline claiming the page was two
+pages, which on screen read as the title having been rendered twice.
 
 **Spec** [user-journeys.md](../../product/user-journeys.md)
 

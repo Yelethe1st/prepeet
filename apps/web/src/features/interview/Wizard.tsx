@@ -4,8 +4,17 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { Check, Mic, Search, SearchX } from "lucide-react";
+
 import { ApiError } from "@/lib/api/client";
-import { Button } from "@/shared/components";
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Icon,
+  Input,
+} from "@/shared/components";
 import {
   ErrorState,
   LoadingSurface,
@@ -14,6 +23,7 @@ import {
 } from "@/shared/states";
 
 import { createInterview, fetchCatalogue, fetchPracticeConsent } from "./api";
+import { Stepper } from "./Stepper";
 import type { CreateInterviewRequest, PracticeConsent } from "./api";
 import {
   STEPS,
@@ -58,6 +68,13 @@ export function Wizard({
   });
 
   const [step, setStep] = useState(boundStep(initialStep));
+  /*
+   * The furthest step reached, which is what makes the stepper navigable
+   * backwards and only backwards. It rises with `step` and never falls, so
+   * returning to step one to change a role does not un-answer steps two and
+   * three: they were answered, and the selection still holds them.
+   */
+  const [furthest, setFurthest] = useState(boundStep(initialStep));
   const [selection, setSelection] = useState<Selection>(() => ({
     role: initialSelection?.role,
     shape: initialSelection?.shape,
@@ -187,7 +204,11 @@ export function Wizard({
       return;
     }
     setProblem(null);
-    setStep((previous) => Math.min(previous + 1, STEPS.length));
+    setStep((previous) => {
+      const next = Math.min(previous + 1, STEPS.length);
+      setFurthest((reached) => Math.max(reached, next));
+      return next;
+    });
   };
 
   const submit = () => {
@@ -214,86 +235,115 @@ export function Wizard({
   };
 
   return (
-    <div className="max-w-[720px]">
-      <nav aria-label="Wizard steps">
-        <ol className="flex flex-wrap gap-2 text-2xs text-fg-3">
-          {STEPS.map((label, index) => (
-            <li
-              key={label}
-              aria-current={index + 1 === step ? "step" : undefined}
-              className={index + 1 === step ? "font-semibold text-fg" : ""}
-            >
-              {index + 1}. {label}
-            </li>
-          ))}
-        </ol>
-      </nav>
+    <div>
+      <Stepper
+        steps={STEPS}
+        current={step}
+        furthest={furthest}
+        onGoTo={(destination) => {
+          setProblem(null);
+          setStep(destination);
+        }}
+      />
 
-      <h2 className="mt-4 text-lg font-semibold">{STEPS[step - 1]}</h2>
+      {/*
+        `grid-main-aside`: the step being answered, and the summary beside it.
+        One column below the breakpoint, with the summary after the step rather
+        than before it, because on a phone the thing to answer comes first.
+      */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0">
+          <Card>
+            <CardBody>
+              <h2 className="text-md font-semibold">{STEPS[step - 1]}</h2>
 
-      <div className="mt-4">
-        {step === 1 ? (
-          <RoleStep catalogue={data} selection={selection} choose={choose} />
-        ) : null}
-        {step === 2 ? (
-          <ShapeStep catalogue={data} selection={selection} choose={choose} />
-        ) : null}
-        {step === 3 ? (
-          <PersonaStep catalogue={data} selection={selection} choose={choose} />
-        ) : null}
-        {step === 4 ? (
-          <LengthStep catalogue={data} selection={selection} choose={choose} />
-        ) : null}
-        {step === 5 ? <JobStep selection={selection} choose={choose} /> : null}
-        {step === 6 ? (
-          <ReviewStep
-            catalogue={data}
-            selection={selection}
-            consent={consentDocument}
-            recording={recording}
-            onRecording={setRecording}
-          />
-        ) : null}
-      </div>
+              <div className="mt-4">
+                {step === 1 ? (
+                  <RoleStep
+                    catalogue={data}
+                    selection={selection}
+                    choose={choose}
+                  />
+                ) : null}
+                {step === 2 ? (
+                  <ShapeStep
+                    catalogue={data}
+                    selection={selection}
+                    choose={choose}
+                  />
+                ) : null}
+                {step === 3 ? (
+                  <PersonaStep
+                    catalogue={data}
+                    selection={selection}
+                    choose={choose}
+                  />
+                ) : null}
+                {step === 4 ? (
+                  <LengthStep
+                    catalogue={data}
+                    selection={selection}
+                    choose={choose}
+                  />
+                ) : null}
+                {step === 5 ? (
+                  <JobStep selection={selection} choose={choose} />
+                ) : null}
+                {step === 6 ? (
+                  <ReviewStep
+                    catalogue={data}
+                    selection={selection}
+                    consent={consentDocument}
+                    recording={recording}
+                    onRecording={setRecording}
+                  />
+                ) : null}
+              </div>
 
-      {problem ? (
-        <p
-          ref={problemRef}
-          tabIndex={-1}
-          role="alert"
-          className="mt-4 text-sm font-semibold text-danger"
-        >
-          {problem}
-        </p>
-      ) : null}
+              {problem ? (
+                <p
+                  ref={problemRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="mt-4 text-sm font-semibold text-danger"
+                >
+                  {problem}
+                </p>
+              ) : null}
+            </CardBody>
+          </Card>
 
-      <div className="mt-6 flex gap-2">
-        {step > 1 ? (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setProblem(null);
-              setStep((previous) => Math.max(previous - 1, 1));
-            }}
-          >
-            Back
-          </Button>
-        ) : null}
-        {step < STEPS.length ? (
-          <Button type="button" onClick={advance}>
-            Continue
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            size="lg"
-            onClick={submit}
-            busy={create.isPending}
-          >
-            Start composing
-          </Button>
-        )}
+          <div className="mt-6 flex gap-2">
+            {step > 1 ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setProblem(null);
+                  setStep((previous) => Math.max(previous - 1, 1));
+                }}
+              >
+                Back
+              </Button>
+            ) : null}
+            {step < STEPS.length ? (
+              <Button type="button" onClick={advance}>
+                Continue
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="lg"
+                onClick={submit}
+                busy={create.isPending}
+              >
+                Start composing
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <SetupSummary catalogue={data} selection={selection} step={step} />
       </div>
     </div>
   );
@@ -307,6 +357,114 @@ function boundStep(step: number | undefined): number {
 }
 
 /** One radio card group, labelled by the step. */
+/**
+ * What has been chosen so far, beside the step being answered.
+ *
+ * The prototype keeps it in a sticky rail and the reason is the sixth step: a
+ * person reviewing their setup should not have to remember what they picked
+ * four screens ago, and a wizard that only shows the answer at the end is one
+ * people walk backwards through to check.
+ *
+ * A row appears when its question has been answered and not before. "Interviewer
+ * — none" is a row claiming a question was answered with nothing, and there are
+ * six of them on the first step, which is a panel of blanks where a summary
+ * should be.
+ */
+function SetupSummary({
+  catalogue,
+  selection,
+  step,
+}: {
+  catalogue: Catalogue;
+  selection: Selection;
+  step: number;
+}) {
+  const role = catalogue.roles.find((item) => item.id === selection.role);
+  const shape = catalogue.shapes.find((item) => item.id === selection.shape);
+  const persona = catalogue.personas.find(
+    (item) => item.id === selection.persona,
+  );
+
+  const rows: { label: string; value: string }[] = [];
+  if (role) rows.push({ label: "Role", value: role.title });
+  if (shape) rows.push({ label: "Shape", value: shape.name });
+  if (persona) rows.push({ label: "Interviewer", value: persona.name });
+  if (selection.minutes !== undefined) {
+    rows.push({ label: "Length", value: `${selection.minutes} minutes` });
+  }
+
+  return (
+    <aside
+      className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-[76px]"
+      aria-label="Setup summary"
+    >
+      <Card>
+        <CardHeader>
+          <h2 className="text-sm">Your setup</h2>
+        </CardHeader>
+        <CardBody>
+          {rows.length === 0 ? (
+            <p className="text-sm text-fg-2" data-testid="setup-summary">
+              Nothing chosen yet. What you pick appears here as you go.
+            </p>
+          ) : (
+            <dl
+              className="flex flex-col gap-2 text-sm"
+              data-testid="setup-summary"
+            >
+              {rows.map((row) => (
+                <div key={row.label} className="flex flex-col">
+                  <dt className="text-xs text-fg-3">{row.label}</dt>
+                  <dd className="font-medium text-fg">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          <div className="mt-4 border-t border-border-subtle pt-4">
+            {/*
+              A progress bar and the count beside it. The bar is decoration
+              with no role of its own, because the sentence under it is the
+              reading: a bar announced as a meter would say "20 percent" where
+              a person needs "step 1 of 6".
+            */}
+            <div
+              className="h-2 overflow-hidden rounded-pill bg-surface-3"
+              aria-hidden="true"
+            >
+              <span
+                className="block h-full rounded-pill bg-primary transition-[width]"
+                style={{ width: `${Math.round((step / STEPS.length) * 100)}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-xs text-fg-3">
+              Step {step} of {STEPS.length}
+            </p>
+          </div>
+        </CardBody>
+      </Card>
+
+      {/*
+        The prototype's "Before you start" card. It belongs here rather than on
+        the device check, because the useful moment to learn that headphones
+        help is while you are still deciding, not once the microphone is live.
+      */}
+      <Card tone="subtle">
+        <CardBody>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Icon glyph={Mic} size="sm" tone="text-primary" />
+            Before you start
+          </h2>
+          <p className="mt-2 text-sm leading-[1.55] text-fg-2">
+            The next screen checks your microphone, speaker and connection.
+            Headphones help: the interviewer stops talking when it hears you.
+          </p>
+        </CardBody>
+      </Card>
+    </aside>
+  );
+}
+
 function Options({
   legend,
   children,
@@ -322,6 +480,24 @@ function Options({
   );
 }
 
+/**
+ * One choosable option, ported from `.option-card` in components.css.
+ *
+ * The radio is visually hidden rather than removed, which is the whole trick:
+ * the control is a real radio, so arrow keys move within the group, the group
+ * is one tab stop, and the label is its accessible name. What is drawn is the
+ * card, and the tick in its corner appears from `:checked` on the input it
+ * contains rather than from any state this component holds.
+ *
+ * The port had the native radio visible beside the text, which is not the
+ * prototype's design and is not a small difference: a 13px dot next to a
+ * two-line description is a target people miss, where the whole card is a
+ * target they cannot.
+ *
+ * Checked is a border, a ring and a soft fill, and never only a fill. The tick
+ * is the redundant signal, which is what keeps the choice visible at increased
+ * contrast and in greyscale.
+ */
 function OptionCard({
   name,
   value,
@@ -338,25 +514,62 @@ function OptionCard({
   children?: ReactNode;
 }) {
   return (
-    <label className="flex cursor-pointer gap-3 rounded-md border border-border bg-surface px-4 py-3 has-[:checked]:border-primary">
+    <label
+      className={[
+        "relative block cursor-pointer rounded-lg border bg-surface p-4",
+        "transition hover:border-border-strong hover:shadow-sm",
+        "has-[:focus-visible]:outline has-[:focus-visible]:outline-2",
+        "has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+        checked
+          ? "border-primary bg-primary-soft shadow-sm ring-1 ring-primary"
+          : "border-border",
+      ].join(" ")}
+    >
       <input
         type="radio"
         name={name}
         value={value}
         checked={checked}
         onChange={onChoose}
-        className="mt-1"
+        // Visually hidden, not `hidden`: a hidden input is not focusable and
+        // not reachable by the arrow keys that move within a radio group.
+        className="absolute size-px opacity-0"
       />
-      <span>
-        <span className="block text-sm font-semibold">{title}</span>
-        {children ? (
-          <span className="block text-sm text-fg-2">{children}</span>
-        ) : null}
+      <span
+        aria-hidden="true"
+        className={[
+          "absolute top-3 right-3 grid size-5 place-items-center rounded-full border-[1.5px]",
+          checked
+            ? "border-primary bg-primary text-primary-fg"
+            : "border-border-strong bg-surface text-transparent",
+        ].join(" ")}
+      >
+        <Check size={12} strokeWidth={3} />
       </span>
+      <span className="block pr-8 text-sm font-semibold">{title}</span>
+      {children ? (
+        <span className="mt-1 block text-xs leading-[1.45] text-fg-2">
+          {children}
+        </span>
+      ) : null}
     </label>
   );
 }
 
+/**
+ * Step one: the role every question is drawn from.
+ *
+ * The search is here because the library grows. Eight roles fit on a screen and
+ * forty do not, and a person who knows they want the nursing one should not
+ * have to scroll past software engineering to find it. It matches the title,
+ * the organisation and the competencies, because those are the words somebody
+ * actually searches by: "clinical" finds the nurse, and nobody types a
+ * discipline id.
+ *
+ * It filters what is shown and decides nothing. A chosen role that the search
+ * has hidden stays chosen, which is the behaviour a person expects and the
+ * opposite of what a filter that also cleared the selection would do.
+ */
 function RoleStep({
   catalogue,
   selection,
@@ -366,35 +579,101 @@ function RoleStep({
   selection: Selection;
   choose: (change: Partial<Selection>) => void;
 }) {
+  const [search, setSearch] = useState("");
+
+  const terms = search.trim().toLowerCase();
+  const matches = (role: Catalogue["roles"][number]) =>
+    terms === "" ||
+    [role.title, role.organisation, ...role.competencies]
+      .join(" ")
+      .toLowerCase()
+      .includes(terms);
+
+  const shown = catalogue.roles.filter(matches);
+  const domains = new Set(shown.map((role) => role.discipline));
+
   return (
     <Options legend="Role">
-      {catalogue.disciplines.map((discipline) => {
-        const roles = catalogue.roles.filter(
-          (role) => role.discipline === discipline.id,
-        );
-        if (roles.length === 0) {
-          return null;
-        }
-        return (
-          <div key={discipline.id}>
-            <h3 className="mt-3 mb-2 text-2xs font-semibold tracking-wide text-fg-3 uppercase">
-              {discipline.name}
-            </h3>
-            {roles.map((role) => (
-              <OptionCard
-                key={role.id}
-                name="role"
-                value={role.id}
-                checked={selection.role === role.id}
-                onChoose={() => choose({ role: role.id })}
-                title={role.title}
-              >
-                {role.organisation} · {role.competencies.join(", ")}
-              </OptionCard>
-            ))}
+      <div className="mb-4">
+        <label
+          className="mb-1.5 block text-sm font-semibold"
+          htmlFor="role-search"
+        >
+          Search the role library
+        </label>
+        <Input
+          id="role-search"
+          type="search"
+          icon={Search}
+          value={search}
+          autoComplete="off"
+          placeholder="Try nurse, product, finance, teaching…"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {/*
+          A count rather than a list length: it says what is on offer before
+          anybody types, and what a search has narrowed it to afterwards.
+          Announced politely, because it changes under a person's hands.
+        */}
+        <p className="mt-1.5 text-xs text-fg-3" role="status">
+          {shown.length} {shown.length === 1 ? "role" : "roles"} across{" "}
+          {domains.size} {domains.size === 1 ? "domain" : "domains"}.
+        </p>
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="rounded-lg border border-border bg-surface px-6 py-8 text-center">
+          <div className="mx-auto mb-2 grid size-14 place-items-center rounded-lg bg-surface-3 text-fg-3">
+            <Icon glyph={SearchX} size="lg" />
           </div>
-        );
-      })}
+          <h3 className="text-md font-semibold">No roles match that search</h3>
+          <p className="mx-auto mt-1 max-w-[420px] text-sm leading-[1.55] text-fg-2">
+            Clear the search to see the whole library. You can also paste the
+            job description on a later step, and the questions will be drawn
+            from it.
+          </p>
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setSearch("")}
+            >
+              Clear search
+            </Button>
+          </div>
+        </div>
+      ) : (
+        catalogue.disciplines.map((discipline) => {
+          const roles = shown.filter(
+            (role) => role.discipline === discipline.id,
+          );
+          if (roles.length === 0) {
+            return null;
+          }
+          return (
+            <div key={discipline.id}>
+              <h3 className="mt-3 mb-2 text-2xs font-semibold tracking-wide text-fg-3 uppercase">
+                {discipline.name}
+              </h3>
+              <div className="space-y-2">
+                {roles.map((role) => (
+                  <OptionCard
+                    key={role.id}
+                    name="role"
+                    value={role.id}
+                    checked={selection.role === role.id}
+                    onChoose={() => choose({ role: role.id })}
+                    title={role.title}
+                  >
+                    {role.organisation} · {role.competencies.join(", ")}
+                  </OptionCard>
+                ))}
+              </div>
+            </div>
+          );
+        })
+      )}
     </Options>
   );
 }

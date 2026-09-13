@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { ApiError } from "@/lib/api/client";
 
 import { Wizard } from "./Wizard";
 import * as api from "./api";
-import type { Catalogue } from "./rules";
+import { STEPS, type Catalogue } from "./rules";
 
 vi.mock("./api");
 
@@ -247,7 +247,12 @@ describe("review and creation", () => {
     const user = userEvent.setup();
 
     await walkToReview(user);
-    expect(screen.getByText(/senior backend engineer/i)).toBeInTheDocument();
+    // getAllBy: the setup summary beside the step names the role too, which is
+    // the point of it. What matters here is that the review states the choice,
+    // not that it is stated exactly once on the page.
+    expect(
+      screen.getAllByText(/senior backend engineer/i).length,
+    ).toBeGreaterThan(0);
     const submit = screen.getByRole("button", { name: /start composing/i });
     // A11Y-01: the journey's terminal control is the prototype's btn-lg, a
     // 44px-plus target, not the 40px default.
@@ -404,9 +409,10 @@ describe("the job description", () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
-    // Review, reached without typing anything.
+    // Review, reached without typing anything. Named exactly: the stepper's
+    // last step is "Review and start", so a loose match finds that too.
     expect(
-      await screen.findByRole("button", { name: /start/i }),
+      await screen.findByRole("button", { name: /start composing/i }),
     ).toBeInTheDocument();
   });
 
@@ -430,6 +436,177 @@ describe("the job description", () => {
     expect(await screen.findByText(/optional/i)).toBeInTheDocument();
     expect(
       screen.getByText(/does not change which competencies are covered/i),
+    ).toBeInTheDocument();
+  });
+});
+
+/**
+ * The prototype's wizard, which this was only structurally.
+ *
+ * It had the six steps, the addressable URL and the validation; what it did not
+ * have was any of the things that make a six-step form tolerable. The stepper
+ * was an inline run of text, the options were bordered rows with a native radio
+ * in them, there was no way to find a role among a growing library, and nothing
+ * showed what had been chosen so far without walking back through it.
+ */
+describe("the stepper", () => {
+  it("numbers the steps and marks where you are", async () => {
+    renderWizard();
+    await screen.findByRole("heading", { name: /role/i });
+
+    const steps = within(
+      screen.getByRole("navigation", { name: /setup progress/i }),
+    ).getAllByRole("listitem");
+
+    expect(steps).toHaveLength(STEPS.length);
+    expect(steps[0]).toHaveAttribute("aria-current", "step");
+    expect(steps[1]).not.toHaveAttribute("aria-current");
+  });
+
+  /**
+   * A step already answered is a step somebody may go back to. Walking back
+   * through "Back" four times to change a role is the reason a stepper is
+   * clickable in the prototype.
+   */
+  it("lets somebody go back to a step they have already passed", async () => {
+    renderWizard({
+      step: 3,
+      selection: { role: "rl_swe", shape: "shape_technical" },
+    });
+    await screen.findByRole("heading", { name: /interviewer/i });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /step 1: role/i }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: /^role$/i }),
+    ).toBeInTheDocument();
+  });
+
+  /**
+   * Forward is the one direction a stepper must not offer. Step four has not
+   * been validated when you are on step one, and jumping there would skip the
+   * check that step three exists to make.
+   */
+  it("does not offer a step that has not been reached", async () => {
+    renderWizard();
+    await screen.findByRole("heading", { name: /^role$/i });
+
+    expect(
+      screen.getByRole("button", { name: /step 4: length/i }),
+    ).toBeDisabled();
+  });
+});
+
+describe("finding a role", () => {
+  it("filters the library as somebody types", async () => {
+    renderWizard();
+    await screen.findByText("Senior Backend Engineer");
+
+    await userEvent.type(screen.getByRole("searchbox"), "nurse");
+
+    expect(screen.getByText("Registered Nurse")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Senior Backend Engineer"),
+    ).not.toBeInTheDocument();
+  });
+
+  /** Matching on the words a person would actually search by. */
+  it("matches a competency as well as a title", async () => {
+    renderWizard();
+    await screen.findByText("Senior Backend Engineer");
+
+    await userEvent.type(screen.getByRole("searchbox"), "clinical");
+
+    expect(screen.getByText("Registered Nurse")).toBeInTheDocument();
+  });
+
+  it("says how many roles are on offer", async () => {
+    renderWizard();
+
+    expect(await screen.findByText(/2 roles across 2 domains/i)).toBeVisible();
+  });
+
+  /**
+   * A search with no results is a state, not an empty page: the way out is the
+   * thing that clears it.
+   */
+  it("offers a way out of a search that matches nothing", async () => {
+    renderWizard();
+    await screen.findByText("Senior Backend Engineer");
+
+    await userEvent.type(screen.getByRole("searchbox"), "astronaut");
+    expect(screen.getByText(/no roles match that search/i)).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /clear search/i }),
+    );
+
+    expect(screen.getByText("Senior Backend Engineer")).toBeInTheDocument();
+  });
+
+  /**
+   * A filtered-out role stays chosen. The search narrows what is shown and
+   * decides nothing, and a selection silently dropped by typing would be a
+   * wizard that forgets what it was told.
+   */
+  it("keeps a chosen role that the search has filtered away", async () => {
+    renderWizard({ selection: { role: "rl_swe" } });
+    // The role is already chosen, so the summary names it too. Wait on the
+    // option in the list rather than on the words anywhere on the page.
+    const list = await screen.findByRole("group", { name: /role/i });
+    await within(list).findByText("Senior Backend Engineer");
+
+    await userEvent.type(screen.getByRole("searchbox"), "nurse");
+
+    // Gone from the list it was chosen in, and still the chosen role: the
+    // summary still names it, and the wizard still advances.
+    expect(
+      within(screen.getByRole("group", { name: /role/i })).queryByText(
+        "Senior Backend Engineer",
+      ),
+    ).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    expect(
+      await screen.findByRole("heading", { name: /interview shape/i }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the setup summary", () => {
+  it("shows what has been chosen so far", async () => {
+    renderWizard({
+      step: 3,
+      selection: { role: "rl_swe", shape: "shape_technical" },
+    });
+    await screen.findByRole("heading", { name: /interviewer/i });
+
+    const summary = screen.getByTestId("setup-summary");
+    expect(summary).toHaveTextContent("Senior Backend Engineer");
+    expect(summary).toHaveTextContent("Technical deep-dive");
+  });
+
+  /**
+   * Absent rather than blank. A row reading "Interviewer: —" is a row claiming
+   * a question has been answered with nothing.
+   */
+  it("leaves out what has not been chosen", async () => {
+    renderWizard();
+    await screen.findByRole("heading", { name: /^role$/i });
+
+    expect(screen.getByTestId("setup-summary")).not.toHaveTextContent(
+      /interviewer/i,
+    );
+  });
+
+  it("says how far through the setup somebody is", async () => {
+    renderWizard({ step: 2, selection: { role: "rl_swe" } });
+
+    expect(
+      await screen.findByText(`Step 2 of ${STEPS.length}`),
     ).toBeInTheDocument();
   });
 });

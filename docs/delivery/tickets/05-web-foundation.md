@@ -265,7 +265,39 @@ a screen is not ported until its states are reachable, not merely its default vi
 - [ ] Deviations from the prototype are recorded with a reason, and a research finding is the only thing that overrides it.
 - [ ] Ported screens carry the component and accessibility tests required by PLT-10 before they are considered done.
 
-**In progress.** The front page is ported, `screens/index.html` whole: ten sections in the
+**The candidate surface, this pass.** Four destinations were added or finished, and the deviations are
+recorded here because each one is a refusal rather than an omission.
+
+`/dashboard` did not exist. The information architecture has called it home since the beginning and
+the prototype opens on it; no ticket owned it, and a signed-in candidate landed on the session
+history instead. The prototype builds it around a dial: a 72 in a ring labelled "Ready-ish", with a
+confidence bracket under every competency bar. Neither is portable. No endpoint returns a readiness
+figure, and the readiness schema says in its own comment that a list is returned rather than reduced
+because a backend engineer's readiness and a nurse's are not comparable quantities. ADR-0015 forbids
+the figure directly. Computing a 72 from the bands would invent exactly what both documents exist to
+prevent, on the screen a candidate opens most often, so the dial is bands and the bracket is the
+evidence standing the server already serves.
+
+`/progression` is PRG-04's second screen and had never been built, which is why that ticket's own
+prose contradicts itself about whether it is done. Its centrepiece is a line chart of readiness over
+time with a target line at 80, not portable for the same two reasons. The change over time is the
+readings in the order they were taken with the direction in words: "moved up" is a claim the bands
+support and "up eleven points" is not. The prototype's third state is the reason it was worth
+building carefully, and it is ported whole: a candidate with two readings is told that two points
+make a straight line whatever the numbers are, and the readings are still shown while only the
+direction is withheld.
+
+`/skills` had been ported for empty accounts only. The populated branch carried no class names at
+all, so the dead-class sweep found nothing to report, and every test on it passed because every test
+asserts words. It rendered a second `<h1>Skills</h1>` under the page's own, a browser default table
+and browser default buttons.
+
+The sidebar is the prototype's three groups, Prepare / Your practice / Account, with "Start an
+interview" in the first because the prototype puts it there. One group called "Practice" holding an
+item also called "Practice" made the topbar read "Practice / Practice" and filed a CV under the
+heading for practice history.
+
+**The front page** is ported, `screens/index.html` whole: ten sections in the
 prototype's order, its copy, the live-interview still, the practice-versus-screen visibility table,
 the worked evidence cards and the eight questions. It lives in `features/marketing`, composed by a
 route thin enough to be nothing but composition, with its copy in one content module so a change to

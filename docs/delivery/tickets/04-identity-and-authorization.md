@@ -21,6 +21,36 @@ Built against [ADR-0003](../../architecture/decisions/0003-identity-built-in-go.
 were exercised end to end: two cookies on login and refresh, identical responses for a new and a known
 address, and a session that a still-valid cookie cannot reach once logout has revoked it.
 
+**Identities carry a name**, added after the product spent months addressing people by their email
+address: the dashboard opened with "Good to see you, ui-review", the sidebar drew a monogram from the
+local part, and a member roster showed an address where a name belongs.
+
+It is on `identity.users` rather than on `candidate_profiles`, and that was the one real decision.
+The profile table is owner-scoped and structurally unreachable from any tenant, by an RLS policy and
+a trigger that refuses a tenant context outright. That is right for practice data and wrong for a
+name, because the places a name is most wanted are a member roster and a re-review queue, both of
+which read `identity.users` and neither of which can see a profile.
+
+Nullable, because four paths create a user and two of them have no name to give: a provider that
+sends no name claim, and invitation provisioning, which creates a candidate before anybody has asked
+them anything. An empty half is stored as null rather than as an empty string so the column keeps one
+meaning, and `CurrentUser` omits the field rather than reporting an empty one, because an interface
+has to tell "no name" from a name to know when to fall back to the address.
+
+Migration 0081 names the accounts that predate it rather than leaving them null. It runs against
+databases whose users cannot be asked, and a null would be honest and would also mean every account
+created before it renders as an address forever. The name is a pure function of the user id, so a
+restored snapshot produces the same names and nobody chases a difference that is only noise.
+
+Length and control characters are the only rules. Every pattern anybody writes for a name refuses
+somebody's real one, and no capitalisation is imposed: a service that title-cases gets de Beer, van
+Dijk and O'Neill wrong on the way to fixing nothing. The control-character rule is the same injection
+`ValidateEmail` refuses, because a name reaches an email subject line.
+
+`PUT /me/name` is a whole-record replace like the candidate profile, and either half may be cleared.
+A partial update would make "clear my surname" indistinguishable from "leave it alone", and a person
+who does not want to be named here is entitled to that.
+
 Two things were settled while building it.
 
 **The generated response types cannot express two cookies.** oapi-codegen models a response header as one
@@ -341,6 +371,15 @@ the flows built in Go. IAM-01 delivered the first item on that list and IAM-02 d
 three. OAuth sat in the middle of the same sentence and was never written down as work, so nothing
 scheduled it and nothing gated on its absence. There is no OAuth code in `internal/identity` and no
 provider endpoint in the OpenAPI document.
+
+**The provider had been telling us the name all along.** The profile scope has been requested since
+this landed, and both configured providers return `given_name` and `family_name`, but the userinfo
+struct decoded neither: the claims arrived on every sign-in and were dropped. Three struct tags. The
+single `name` claim is the fallback rather than the source and is cut on the first space only,
+because splitting a display name from the right is where "Ada van der Berg" becomes "Ada van" and
+"der Berg". A provider's name is taken only when the account is created; a later sign-in never
+overwrites one, because by then the holder may have set their own and a provider's copy is not more
+authoritative than the person.
 
 Enterprise federation is **not** in scope and is not what this is. ADR-0003 defers SSO and SCIM
 deliberately, to be adopted for tenant members only, behind an adapter, and priced against the buyer

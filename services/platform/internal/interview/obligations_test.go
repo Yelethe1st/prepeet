@@ -312,3 +312,58 @@ func TestAFollowUpPastTheStagesLimitIsRefused(t *testing.T) {
 		t.Fatalf("code = %q detail=%q", outcome.ReasonCode, outcome.Detail)
 	}
 }
+
+// A disclosure names the obligation it discharges, and that is what decides
+// whether it may be given. Judging it against the stage the interview is in
+// as well deadlocked a live practice interview: the candidate's first answer
+// landed, the stage still owed its disclosure, and from there
+//
+//	ask_question             refused OBLIGATION_OWED
+//	give_obliged_disclosure  refused WRONG_STAGE
+//
+// repeated until the session was sealed. The question could not be asked
+// until the disclosure was given and the disclosure could not be given at
+// all, so the interviewer simply stopped speaking.
+//
+// checkObligations already proves the obligation is owed here and carries its
+// approved words, which is the whole of what makes a disclosure admissible.
+// The stage on the proposal adds nothing to that and is the half that could
+// refuse it, which is why the two now disagree here and not in production.
+func TestADisclosureIsJudgedByItsObligationRatherThanItsStage(t *testing.T) {
+	validation, state := validationAt(t, nil)
+	plan := runtimePlan(t)
+
+	// The closing stage's disclosure, offered while the interview is still
+	// in the opening. ObligationsOwed says exactly this one "may be given at
+	// any point but must be given before the interview ends", so a refusal
+	// here contradicts the rule the projection reports to the agent.
+	early := proposalIn(state, interview.ActionGiveObligedDisclosure, "close",
+		plan.ObligationText("completion-explanation"))
+	early.ObligationID = "completion-explanation"
+
+	outcome := validation.Validate(early)
+
+	if outcome.ReasonCode == interview.RefusalWrongStage {
+		t.Fatalf("the closing disclosure was refused %q in stage %q, so an "+
+			"obligation the interview owes cannot be discharged where it stands",
+			outcome.ReasonCode, state.Stage.ID)
+	}
+	if outcome.Result != interview.ProposalAccepted {
+		t.Fatalf("result = %s (%s: %s)", outcome.Result, outcome.ReasonCode, outcome.Detail)
+	}
+}
+
+// The exemption is for disclosures and nothing else: a question still belongs
+// to the stage it would enter, which is what stops a model asking its way
+// into a stage the plan has not reached.
+func TestAQuestionIsStillBoundToItsStage(t *testing.T) {
+	validation, state := validationAt(t, nil)
+
+	wandering := proposalIn(state, interview.ActionAskQuestion, "close",
+		"What would you like to ask me?")
+
+	if outcome := validation.Validate(wandering); outcome.ReasonCode != interview.RefusalWrongStage {
+		t.Fatalf("a question into the closing stage was answered %q, want %q",
+			outcome.ReasonCode, interview.RefusalWrongStage)
+	}
+}

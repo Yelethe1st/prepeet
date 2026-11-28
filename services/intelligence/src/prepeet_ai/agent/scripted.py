@@ -33,3 +33,11 @@ class ScriptedInterviewer:
         question = self._questions[self._asked]
         self._asked += 1
         return Turn(text=question, latency_ms=0)
+
+    def context_changed(self, context: dict[str, object]) -> None:
+        """Nothing to take: a fixed script does not read the projection.
+
+        Present so the conversation can tell every interviewer the same thing
+        without asking which kind it has.
+        """
+        return None

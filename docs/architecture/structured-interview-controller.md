@@ -93,15 +93,19 @@ but it must not display or publish a candidate score during the interview.
 
 ### What runs today
 
-The controller in this document is implemented and tested, end to end, on
-the code path a session actually takes. Whether a given session runs under it
-is decided by the rollout stage (`PREPEET_CONTROLLER_STAGE`, default
-`current-only`), and by whether the session's pinned plan parses at the
-current schema. Neither condition holds in any deployment yet, so every
-interview today still runs the alternating loop; the controller is complete
-enough to run and nothing runs it. The state of each criterion, kept as four
-separate counts, is in
-[the criterion matrix](../delivery/structured-controller-criterion-matrix.md).
+Whether a session uses the controller is decided by the rollout stage
+(`PREPEET_CONTROLLER_STAGE`, default `current-only`) and whether its pinned plan
+parses at the current schema. Schema-2.0 plans are published in the repository,
+and local deployments can select `structured-practice`; do not assume all
+sessions run the older alternating loop.
+
+The [2026-09-28 implementation review](../delivery/practice-implementation-review-2026-09-28.md)
+found cross-component defects despite passing component tests. It records the
+runtime fixes and remaining gaps in recovery, proposal execution, provider
+failure handling and personalization. The implementation below describes the
+components and intended guarantees; it is not a claim of complete live-product
+conformance. The [criterion matrix](../delivery/structured-controller-criterion-matrix.md)
+must be read alongside that review.
 
 Under the controller, the Python `Conversation` still composes the same
 ports, and the loop is now:
@@ -2408,7 +2412,7 @@ it was settled or what was provisionally decided and where that is recorded.
 - **Production ownership and capacity for local inference.** Open, and a
   production item: nothing runs locally until somebody owns the hardware.
 
-The controller is implemented. The alternating loop remains what every
-deployment runs until a schema-current plan is published and the rollout
-stage admits a session, and the decisions above that are still open are
-named with their owners under "What is still open, and whose it is".
+The rollout stage and pinned plan determine which path a session runs. See the
+[implementation review](../delivery/practice-implementation-review-2026-09-28.md)
+for the currently identified conformance gaps; component implementation alone
+does not establish a complete, qualified practice experience.

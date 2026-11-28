@@ -118,6 +118,26 @@ describe("the network check", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     await expect(realRunners.net()).resolves.toBe("fail");
   });
+
+  it("times the API's own health endpoint, which the same-origin rewrite reaches", async () => {
+    // The check once asked for /livez, which neither the web app nor the API
+    // serves, so it failed for every candidate on every connection. The path
+    // has to be one the API answers, through the /api rewrite.
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await realRunners.net();
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/healthz", {
+      cache: "no-store",
+    });
+  });
+
+  it("fails a response that arrives after the budget", async () => {
+    const clock = vi.spyOn(performance, "now");
+    clock.mockReturnValueOnce(0).mockReturnValueOnce(1501);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
+    await expect(realRunners.net()).resolves.toBe("fail");
+    clock.mockRestore();
+  });
 });
 
 describe("the browser check", () => {

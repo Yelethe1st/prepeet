@@ -14,7 +14,8 @@ class FakeRoom implements RoomLike {
   connected = false;
   micEnabled = false;
   disconnects = 0;
-  handlers = new Map<string, Set<() => void>>();
+  handlers = new Map<string, Set<(...args: unknown[]) => void>>();
+  audioStarted = 0;
 
   connectError: Error | null = null;
   micError: Error | null = null;
@@ -43,6 +44,10 @@ class FakeRoom implements RoomLike {
     },
   };
 
+  async startAudio(): Promise<void> {
+    this.audioStarted++;
+  }
+
   on(event: string, handler: () => void): this {
     const set = this.handlers.get(event) ?? new Set();
     set.add(handler);
@@ -55,9 +60,9 @@ class FakeRoom implements RoomLike {
     return this;
   }
 
-  emit(event: string): void {
+  emit(event: string, ...args: unknown[]): void {
     for (const handler of this.handlers.get(event) ?? []) {
-      handler();
+      handler(...args);
     }
   }
 }
@@ -199,5 +204,82 @@ describe("teardown always releases the microphone", () => {
 
     expect(ended).toHaveBeenCalledTimes(1);
     expect(dropped).not.toHaveBeenCalled();
+  });
+});
+
+/** A remote track with livekit-client's attach/detach surface. */
+class FakeTrack {
+  readonly kind: string;
+  attached: HTMLMediaElement[] = [];
+  detached = 0;
+
+  constructor(kind: string) {
+    this.kind = kind;
+  }
+
+  attach(): HTMLMediaElement {
+    const element = document.createElement("audio");
+    this.attached.push(element);
+    return element;
+  }
+
+  detach(): HTMLMediaElement[] {
+    this.detached++;
+    const were = this.attached;
+    this.attached = [];
+    return were;
+  }
+}
+
+describe("hearing the interviewer", () => {
+  /**
+   * The SFU delivering audio is not the candidate hearing it. livekit-client
+   * never plays a remote track by itself: something has to attach it to a
+   * media element. Nothing did, so Ama published audio into the room, the
+   * browser received it, and the candidate sat in silence watching a caption
+   * of words they could not hear.
+   */
+  it("plays a subscribed audio track", async () => {
+    const room = new FakeRoom();
+    const live = await connectLive(grant, { createRoom: () => room });
+    const track = new FakeTrack("audio");
+
+    room.emit("trackSubscribed", track);
+
+    expect(track.attached).toHaveLength(1);
+    expect(document.body.contains(track.attached[0] ?? null)).toBe(true);
+    await live.end();
+  });
+
+  it("lifts the browser's autoplay block rather than waiting to be asked", async () => {
+    const room = new FakeRoom();
+    const live = await connectLive(grant, { createRoom: () => room });
+
+    expect(room.audioStarted).toBeGreaterThan(0);
+    await live.end();
+  });
+
+  it("leaves no audio element behind when the interview ends", async () => {
+    const room = new FakeRoom();
+    const live = await connectLive(grant, { createRoom: () => room });
+    const track = new FakeTrack("audio");
+    room.emit("trackSubscribed", track);
+    const element = track.attached[0];
+
+    await live.end();
+
+    expect(track.detached).toBe(1);
+    expect(document.body.contains(element ?? null)).toBe(false);
+  });
+
+  it("ignores a video track, which this product never plays", async () => {
+    const room = new FakeRoom();
+    const live = await connectLive(grant, { createRoom: () => room });
+    const track = new FakeTrack("video");
+
+    room.emit("trackSubscribed", track);
+
+    expect(track.attached).toHaveLength(0);
+    await live.end();
   });
 });

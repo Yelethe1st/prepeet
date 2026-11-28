@@ -24,6 +24,7 @@ from typing import cast
 
 from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.ports import (
+    ACTION_GIVE_DISCLOSURE,
     ControllerTimeline,
     Interviewer,
     SpeechToText,
@@ -100,7 +101,6 @@ Actionable without a model: the projection carries the words, and the
 controller holds the disclosure to them verbatim, so the agent delivers it
 itself and then retries what it was going to say."""
 
-ACTION_GIVE_DISCLOSURE = "give_obliged_disclosure"
 
 RESULT_STALE = "refused_stale_recompute"
 """The one refusal that asks the agent to do something rather than to stop.
@@ -267,6 +267,51 @@ class Conversation:
         fetched = await self._controller.context()
         if fetched:
             self._context = dict(fetched)
+            # Told, rather than left to share a dictionary. This used to
+            # rebind only here, so an interviewer constructed with the same
+            # object at room-join silently stopped tracking the session at
+            # the first refresh and was prompted with a stage it had left.
+            self._interviewer.context_changed(self._context)
+
+    def _stage_for(self, turn: Turn) -> str:
+        """The stage this proposal is judged against.
+
+        The projection's stage_id is where a next *question* belongs, resolved
+        through the same function the validator uses; context.go says the two
+        differ at every stage boundary. The validator judges a question against
+        that stage and everything else against the stage the interview is in.
+
+        Sending the projection's stage_id for a disclosure deadlocked a live
+        interview at exactly that boundary: the question was refused
+        OBLIGATION_OWED because the stage still owed one, and the disclosure
+        that would have discharged it was refused WRONG_STAGE for naming the
+        stage the interview was moving to. Neither move was legal and the
+        interviewer went silent.
+
+        Each owed obligation carries the stage that owes it, so a disclosure
+        is proposed for that. An obligation the projection does not list is
+        left alone, to be refused by name rather than given a guessed stage.
+        """
+        if turn.action != ACTION_GIVE_DISCLOSURE or not turn.obligation_id:
+            if turn.action not in {
+                "ask_question",
+                "follow_up",
+                "clarify_transcript",
+                "transition_topic",
+            }:
+                return str(self._context.get("current_stage_id", self._context.get("stage_id", "")))
+            return str(self._context.get("stage_id", ""))
+        owed = self._context.get("obligations_owed")
+        if isinstance(owed, list):
+            for obligation in owed:
+                if not isinstance(obligation, dict):
+                    continue
+                if obligation.get("id") != turn.obligation_id:
+                    continue
+                stage = str(obligation.get("stage_id", ""))
+                if stage:
+                    return stage
+        return str(self._context.get("stage_id", ""))
 
     def _proposal(self, turn: Turn) -> dict[str, object]:
         """The typed proposal for this turn, bound to the current projection."""
@@ -277,10 +322,14 @@ class Conversation:
             "based_on_cursor": self._context.get("based_on_cursor", 0),
             "expected_state_digest": self._context.get("expected_state_digest", ""),
             "action": turn.action,
-            "stage_id": self._context.get("stage_id", ""),
+            "stage_id": self._stage_for(turn),
             "content": turn.text,
             "reason_code": turn.reason_code,
             "source_segment_ids": list(turn.source_segment_ids),
+            "topic_id": turn.topic_id,
+            "coverage_targets": list(turn.coverage_targets),
+            "coverage_updates": list(turn.coverage_updates),
+            "requested_wait_ms": turn.requested_wait_ms,
             **({"obligation_id": turn.obligation_id} if turn.obligation_id else {}),
             # The reading that justified this question travels with it.
             # A proposal arriving without the interpretation behind it is
@@ -375,8 +424,13 @@ class Conversation:
     async def _offer(self, turn: Turn) -> None:
         """Say one turn, through the controller when there is one."""
         if not self._controlled:
-            await self._say(turn)
+            if turn.action == "end_session":
+                await self._end_once()
+            elif turn.action != "wait":
+                await self._say(turn)
             return
+        if turn.action == "end_session":
+            await self._give_owed_disclosures(due_now_only=False)
         directive = await self._authorize(turn)
         if directive is None:
             # Refused. Silence is the correct outcome: the fallback for a
@@ -400,6 +454,16 @@ class Conversation:
                 # hears the same question twice.
                 return
 
+        action = str(directive.get("action", turn.action)) if directive else turn.action
+        if action in {"wait", "end_session"}:
+            # These actions have no audio or transcript. Complete the durable
+            # directive so it cannot block the next question or replay as speech.
+            if directive_id:
+                await self._controller.report_speech(directive_id, "completed")
+            if action == "end_session":
+                await self._end_once()
+            return
+
         start_ms = self._clock.now_ms()
         spoken = await self._tts.speak(turn.text)
         # ICT-11: the transcript carries what the candidate heard, not what
@@ -409,7 +473,14 @@ class Conversation:
         segment = spoken_segment(heard, start_ms, duration_ms)
         await self._timeline.post(
             [
-                _event("transcript.segment.final", segment_payload(segment)),
+                _event(
+                    "transcript.segment.final",
+                    {
+                        **segment_payload(segment),
+                        "action": action,
+                        **({"obligation_id": turn.obligation_id} if turn.obligation_id else {}),
+                    },
+                ),
                 # The measured decision latency rides the boundary: the
                 # budget in ADR-0012 is checked against stored numbers.
                 _event(
@@ -622,9 +693,11 @@ class Conversation:
         try:
             await self._note_reconstruction()
             if not await self._resume_owed_speech():
+                if self._controlled:
+                    await self._give_owed_disclosures()
                 opening = await self._interviewer.opening()
                 await self._offer(opening)
-            if self._ran_out_of_time():
+            if self._ended or self._ran_out_of_time():
                 await self._end_once()
                 return
 
@@ -639,11 +712,13 @@ class Conversation:
                 else:
                     answers = await self._hear(heard)
                 for answer in answers:
+                    if self._controlled:
+                        await self._refresh_context()
                     turn = await self._interviewer.next_question(answer.text)
                     if turn is None:
                         return
                     await self._offer(turn)
-                    if self._ran_out_of_time():
+                    if self._ended or self._ran_out_of_time():
                         return
 
             # The audio ended. Whatever was still open is the last thing they
@@ -674,12 +749,12 @@ class Conversation:
             # would have assessed somebody without telling them so, and the
             # platform's own timer, which seals without proposing, cannot say
             # the words for us.
-            await self._give_owed_disclosures()
+            await self._give_owed_disclosures(due_now_only=False)
         self._ended = True
         await self._timeline.end("deadline" if self._out_of_time else self._ending)
 
-    async def _give_owed_disclosures(self) -> bool:
-        """Deliver every disclosure the projection says is owed, verbatim.
+    async def _give_owed_disclosures(self, *, due_now_only: bool = True) -> bool:
+        """Deliver the disclosures owed at this moment, verbatim.
 
         Answers whether anything was given. Each is proposed as its own
         action with the pinned words and the obligation's id, so the
@@ -688,6 +763,21 @@ class Conversation:
         path as everything else: a disclosure is authorized, claimed and
         recorded like any utterance, which is what makes "the candidate was
         told" a fact in the record and not a prompt's intention.
+
+        Obligations say when they are due and that is honoured here. The
+        stage the interview is in owes its disclosure now, and a question
+        refused OBLIGATION_OWED is waiting on exactly that one. The closing
+        stage's is due before the ending, which is a promise about the whole
+        interview rather than permission to give it at the start.
+
+        Giving everything at the first opportunity read "may be given at any
+        point" as "give now" and proposed the closing disclosure in the
+        opening. A candidate mid-answer is PhaseListening, which admits
+        nothing but waiting, so it was refused, and the refusal landed on the
+        retry that a real disclosure had just unblocked. The interview said
+        one thing and then stopped.
+
+        The ending passes due_now_only=False, because there the rest are due.
         """
         await self._refresh_context()
         owed = self._context.get("obligations_owed")
@@ -696,6 +786,8 @@ class Conversation:
         given = False
         for obligation in owed:
             if not isinstance(obligation, dict):
+                continue
+            if due_now_only and obligation.get("due", "now") != "now":
                 continue
             text = str(obligation.get("text", ""))
             identifier = str(obligation.get("id", ""))

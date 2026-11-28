@@ -1,5 +1,15 @@
 # What shapes a plan, and what does not
 
+**Status note — 2026-09-28:** This is the historical plan-publication review.
+Its discussion of campaign requirements concerns screening. Practice now has
+`groundingFor` / `BuildGrounding` / `_grounding_lines`, which pass optional job
+text and candidate profile facts to the interviewer. They can shape question
+wording and examples without changing the pinned coverage obligations. The
+claim below that nothing else affects what is asked is therefore too broad
+for current practice. See the
+[current implementation review](../delivery/practice-implementation-review-2026-09-28.md)
+for implemented behaviour and remaining gaps.
+
 A question raised at the plan schema 2.0 publication review: how do the job
 description and the interviewer's persona affect the plan a candidate sits?
 

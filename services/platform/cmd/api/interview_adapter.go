@@ -750,13 +750,26 @@ func (l ledgerPort) ReserveStart(ctx context.Context, tenantID, sessionID, mode 
 	return err
 }
 
+// interviewerAgent is the name the voice worker registers under, and so the
+// name a room has to ask for by. The two spellings are one string in two
+// repositories, which is why a mismatch shows up as a silent empty room
+// rather than an error: the SFU has no opinion about a name nobody claims.
+const interviewerAgent = "interviewer"
+
 // grantsPort narrows the realtime signer to the port interview declares.
+//
+// Asking for the interviewer lives here rather than in the interview package
+// because which worker serves a room is a property of the realtime plane, not
+// of the session: the domain decides that an interview happens, and this
+// decides who the SFU sends to conduct it.
 type grantsPort struct {
 	grants *realtime.Grants
 }
 
 func (g grantsPort) MintJoin(room, identity string, ttl time.Duration) (interview.RoomGrant, error) {
-	grant, err := g.grants.MintJoin(realtime.JoinRequest{Room: room, Identity: identity, TTL: ttl})
+	grant, err := g.grants.MintJoin(realtime.JoinRequest{
+		Room: room, Identity: identity, TTL: ttl, Agent: interviewerAgent,
+	})
 	if err != nil {
 		return interview.RoomGrant{}, err
 	}
@@ -1348,13 +1361,8 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	if facts := coverageFacts(outcome.Normalized, ledger, candidateSegmentIDs(events)); len(facts) > 0 {
 		a.recordCoverage(ctx, session, facts)
 	}
-	// A delivered disclosure is a durable fact the fold reads, so a resumed
-	// worker owes exactly what a replayed one owes and the validator's
-	// "may not end while owed" cannot be satisfied by a model asserting it
-	// already said the words.
-	if outcome.Normalized.Action == interview.ActionGiveObligedDisclosure {
-		a.recordObligationGiven(ctx, session, outcome.Normalized)
-	}
+	// Acceptance is not delivery. The fold records the obligation only from
+	// a final segment containing its complete pinned words and obligation id.
 
 	// The snapshot is written here rather than on a timer, because an
 	// accepted directive is the boundary the spec names: it is the moment the
@@ -2054,23 +2062,6 @@ func coverageFacts(proposal interview.ActionProposal, ledger *interview.Coverage
 		})
 	}
 	return facts
-}
-
-// recordObligationGiven lands the fact that a required disclosure was
-// delivered. Not fatal, for the reason recordCoverage is not: the directive
-// is already authorized and the candidate is waiting to hear it.
-func (a interviewAdapter) recordObligationGiven(ctx context.Context, session interview.Session, proposal interview.ActionProposal) {
-	payload, err := json.Marshal(map[string]string{
-		"obligation_id": proposal.ObligationID, "stage_id": proposal.StageID,
-	})
-	if err != nil {
-		return
-	}
-	_, _ = a.events.IngestAsService(ctx, session.ID, session.Mode,
-		session.CandidateID, session.TenantID, []interview.ControlEvent{{
-			EventID: id.New().String(), Type: "runtime.obligation.given",
-			Payload: payload, OccurredAt: time.Now().UTC(),
-		}})
 }
 
 // candidateSegmentIDs is the set of segments the candidate authored.

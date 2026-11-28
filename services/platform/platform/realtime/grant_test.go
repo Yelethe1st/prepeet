@@ -144,3 +144,47 @@ func TestARequestMissingItsScopeIsRefused(t *testing.T) {
 		t.Error("a day-long join window is not short-lived under any reading")
 	}
 }
+
+// The interviewer reaches the room through the grant, so these two tests are
+// the difference between an interview and a candidate talking to an empty
+// room. LiveKit dispatches a named agent when the token that creates the room
+// asks for one; ours asked for nothing, so nobody was ever sent.
+
+func TestTheGrantAsksForTheInterviewer(t *testing.T) {
+	grant, err := minter(t).MintJoin(realtime.JoinRequest{
+		Room: "ses_1", Identity: "usr_1", TTL: time.Minute, Agent: "interviewer",
+	})
+	if err != nil {
+		t.Fatalf("MintJoin: %v", err)
+	}
+
+	claims, _, _ := decode(t, grant.Token)
+	config, ok := claims["roomConfig"].(map[string]any)
+	if !ok {
+		t.Fatalf("no roomConfig in %v; the SFU dispatches nobody and the room stays empty", claims)
+	}
+	agents, ok := config["agents"].([]any)
+	if !ok || len(agents) != 1 {
+		t.Fatalf("agents = %v, want exactly one", config["agents"])
+	}
+	agent, ok := agents[0].(map[string]any)
+	if !ok || agent["agentName"] != "interviewer" {
+		t.Fatalf("agent = %v, want agentName interviewer", agents[0])
+	}
+}
+
+func TestAGrantThatNamesNoAgentDispatchesNobody(t *testing.T) {
+	// Silence is the default on purpose: a room gets an interviewer because
+	// something decided it should, never because the token shape leaked one in.
+	grant, err := minter(t).MintJoin(realtime.JoinRequest{
+		Room: "ses_1", Identity: "usr_1", TTL: time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("MintJoin: %v", err)
+	}
+
+	claims, _, _ := decode(t, grant.Token)
+	if _, present := claims["roomConfig"]; present {
+		t.Fatalf("roomConfig = %v, want absent when no agent was asked for", claims["roomConfig"])
+	}
+}

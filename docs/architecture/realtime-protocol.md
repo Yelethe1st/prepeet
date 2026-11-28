@@ -75,6 +75,14 @@ Durability rules:
 - accepted sequence cursor is persisted often enough to recover without relying on browser memory;
 - client may resend unacknowledged durable events, and Go must deduplicate.
 
+Interviewer final-segment payloads also carry the authorized `action`, and
+`obligation_id` when giving a required disclosure. The runtime uses these to
+distinguish questions from statements: disclosures do not spend question
+budget or hand over the floor. A disclosure is delivered only when the final
+contains its complete pinned words; accepting a directive alone is insufficient.
+Legacy finals without action metadata retain their historical question meaning.
+Transcript corrections update the record without advancing live question counts.
+
 ## Python proposal
 
 ```json

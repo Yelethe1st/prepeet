@@ -50,6 +50,13 @@ type JoinRequest struct {
 	// Metadata rides the participant, visible to the agent: attempt
 	// numbers, accommodation flags. Optional.
 	Metadata string
+	// Agent is the registered worker the SFU should dispatch into this room,
+	// "interviewer" for an interview. It rides the grant because the room
+	// exists only once this token creates it: a separate dispatch call would
+	// have to wait for that moment and retry around it, and every gap between
+	// the two is a candidate sitting in a room with nobody in it. Empty
+	// dispatches nobody, which is what a room with no interviewer means.
+	Agent string
 }
 
 // Grant is what the browser needs to join, and nothing more.
@@ -114,6 +121,14 @@ func (g *Grants) MintJoin(request JoinRequest) (Grant, error) {
 	}
 	if request.Metadata != "" {
 		claims["metadata"] = request.Metadata
+	}
+	// Named-agent dispatch, per LiveKit's room configuration. A worker that
+	// registers under a name is never sent a job automatically; it is sent one
+	// when a room asks for it by that name, and this claim is the asking.
+	if request.Agent != "" {
+		claims["roomConfig"] = map[string]any{
+			"agents": []map[string]any{{"agentName": request.Agent}},
+		}
 	}
 
 	signed, err := signHS256(header, claims, g.config.APISecret)

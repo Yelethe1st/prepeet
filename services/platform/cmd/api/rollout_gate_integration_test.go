@@ -712,6 +712,32 @@ func TestADisclosureOwedIsEnforcedByTheServerAndDischargedInTheRecord(t *testing
 	if err != nil || accepted.Directive == nil {
 		t.Fatalf("the pinned words were refused: %v %+v", err, accepted)
 	}
+	beforeSpeech, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stillOwed, _ := beforeSpeech["obligations_owed"].([]any)
+	if len(stillOwed) != 2 {
+		t.Fatal("acceptance incorrectly counted as delivered speech")
+	}
+	if _, err := adapter.ReportSpeech(ctx, session.ID, session.CandidateID, accepted.Directive.DirectiveID, "started", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"speaker": "interviewer", "text": pinned, "start_ms": 0, "end_ms": 1000,
+		"confidence": 1, "action": "give_obliged_disclosure", "obligation_id": "recording-reminder",
+		"words": []map[string]any{{"w": pinned, "start_ms": 0, "end_ms": 1000, "confidence": 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.events.IngestAsService(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID,
+		[]interview.ControlEvent{{EventID: id.New().String(), Type: "transcript.segment.final", Payload: payload, OccurredAt: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.ReportSpeech(ctx, session.ID, session.CandidateID, accepted.Directive.DirectiveID, "completed", pinned); err != nil {
+		t.Fatal(err)
+	}
 
 	// Discharged in the record: the next projection no longer owes it, from
 	// a fresh adapter, which is what a restarted worker sees.

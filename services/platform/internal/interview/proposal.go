@@ -327,7 +327,7 @@ func (v Validation) Validate(proposal ActionProposal) ProposalOutcome {
 	if outcome, refused := v.checkLifecycle(proposal); refused {
 		return outcome
 	}
-	if outcome, refused := v.checkInterpretation(proposal); refused {
+	if outcome, refused := v.checkInterpretation(&proposal); refused {
 		return outcome
 	}
 	if outcome, refused := v.checkTiming(proposal); refused {
@@ -445,14 +445,19 @@ func (v Validation) checkIdentity(proposal ActionProposal) (ProposalOutcome, boo
 //
 // Terminal rather than recomputable: the reading will not improve by asking
 // again with the same input, and the answer is a different action.
-func (v Validation) checkInterpretation(proposal ActionProposal) (ProposalOutcome, bool) {
+func (v Validation) checkInterpretation(proposal *ActionProposal) (ProposalOutcome, bool) {
 	if proposal.Interpretation == nil {
 		return ProposalOutcome{}, false
 	}
-	if _, err := ValidateInterpretation(*proposal.Interpretation, v.CandidateSegments); err != nil {
+	reading, err := ValidateInterpretation(*proposal.Interpretation, v.CandidateSegments)
+	if err != nil {
 		return terminal(RefusalUngroundedInterpretation, err.Error()), true
 	}
-	level := proposal.Interpretation.Uncertainty.Level
+	// Validation may remove unsupported claims or downgrade an unreadable
+	// answer. Both action eligibility and the persisted proposal must use that
+	// reading, not the model's original confidence assertion.
+	proposal.Interpretation = &reading
+	level := reading.Uncertainty.Level
 	if !UncertaintyPermits(level, proposal.Action) {
 		return terminal(RefusalUncertaintyForbidsAction, fmt.Sprintf(
 			"the model read this answer as %s, which does not support %s",
@@ -543,7 +548,21 @@ func (v Validation) checkPlan(proposal ActionProposal) (ProposalOutcome, bool) {
 		expected = next.ID
 		stage = next
 	}
-	if proposal.StageID != expected {
+	// A disclosure is judged by the obligation it names, not by where the
+	// interview happens to be standing. checkObligations has already proved
+	// this one is owed here and carries its approved words, which is the
+	// whole of what makes it admissible; the stage adds nothing to that and
+	// is the half that can refuse it.
+	//
+	// Enforcing both deadlocked a live interview. A stage that still owed a
+	// disclosure refused every question with OBLIGATION_OWED, and the
+	// disclosure that would have discharged it was refused WRONG_STAGE for
+	// naming the stage it belonged to rather than the one the interview was
+	// in. Neither move was legal and the interviewer stopped speaking. The
+	// closing stage's disclosures make it unavoidable rather than unlucky:
+	// ObligationsOwed says they may be given at any point and must be given
+	// before the end, and a stage check refuses them everywhere but the end.
+	if proposal.StageID != expected && proposal.Action != ActionGiveObligedDisclosure {
 		return terminal(RefusalWrongStage, fmt.Sprintf(
 			"the proposal is for stage %q and %s belongs to %q",
 			proposal.StageID, proposal.Action, expected)), true

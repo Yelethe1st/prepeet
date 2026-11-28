@@ -123,6 +123,22 @@ class Turn:
     # equivalent the fallback ladder permits. Provenance rather than
     # control, so a session's record says which route asked each question.
     route: str = "interviewer-primary"
+    # Preserve the model's plan references through to Go's coverage validator.
+    topic_id: str = ""
+    coverage_targets: tuple[dict[str, object], ...] = ()
+    coverage_updates: tuple[dict[str, object], ...] = ()
+    requested_wait_ms: int = 0
+
+
+ACTION_GIVE_DISCLOSURE = "give_obliged_disclosure"
+"""The one action the agent speaks itself, never the model.
+
+Here rather than in either module that needs it because both do: the
+conversation proposes it from the projection's pinned text, and the prompt has
+to leave it out of what it offers the model. A disclosure is approved words,
+so a model composing or paraphrasing one is the failure the pinning exists to
+prevent.
+"""
 
 
 class Interviewer(Protocol):
@@ -134,6 +150,22 @@ class Interviewer(Protocol):
 
     async def next_question(self, candidate_said: str) -> Turn | None:
         """The next question, or None when the interview is over."""
+        ...
+
+    def context_changed(self, context: dict[str, object]) -> None:
+        """Take the projection as it now stands, after the session folded.
+
+        The conversation re-reads the projection after every boundary, since
+        a proposal bound to a state the session has left is refused stale. An
+        interviewer that is not told goes on being prompted with the state it
+        joined with: the right stage for exactly one turn, and thereafter a
+        stage the session has finished, with none of the candidate's own
+        evidence available to cite.
+
+        Declared on the port rather than checked for at the call site, so an
+        interviewer that needs no context says so once, in a no-op, instead of
+        every caller having to ask whether this one wants telling.
+        """
         ...
 
 

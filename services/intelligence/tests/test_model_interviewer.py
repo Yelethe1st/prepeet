@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import ClassVar
 
 from prepeet_ai.agent.model import (
     END_MARKER,
+    MAX_QUESTION_TOKENS,
+    Completion,
     ModelConfig,
     ModelConfigError,
     ModelInterviewer,
@@ -581,3 +584,182 @@ class TestARetakeAsksExactlyTheOriginalQuestion:
         assert "Tell me about a migration you led." in first
         assert second is None
         assert model.calls == []
+
+
+class TestAnEmptyReplyIsAFailureRatherThanAnEnding:
+    """Silence from a provider is not the interviewer deciding it is finished.
+
+    An empty completion was read as an ending, so a provider returning
+    nothing sealed the session. The two are indistinguishable to the
+    conversation loop, which gets None for both, and the candidate is told
+    the interview is over either way. Only one of them is true.
+    """
+
+    def test_an_empty_reply_asks_a_fallback_question(self) -> None:
+        """Nothing said is a route that failed, so the candidate still gets a question."""
+        interviewer = ModelInterviewer(brief=BRIEF, complete=FakeModel([""]))
+
+        turn = asyncio.run(interviewer.next_question("I led the payments migration."))
+
+        assert turn is not None, "an empty completion ended the interview"
+        assert turn.text
+
+    def test_a_reply_of_only_whitespace_is_the_same_failure(self) -> None:
+        """Whitespace is emptiness with extra characters."""
+        interviewer = ModelInterviewer(brief=BRIEF, complete=FakeModel(["   \n  "]))
+
+        turn = asyncio.run(interviewer.next_question("I led the payments migration."))
+
+        assert turn is not None
+
+    def test_the_end_marker_still_ends_the_interview(self) -> None:
+        """The deliberate ending is unaffected."""
+        # The deliberate ending has to keep working: this change is about
+        # telling silence apart from a decision, not about refusing to stop.
+        interviewer = ModelInterviewer(brief=BRIEF, complete=FakeModel([END_MARKER]))
+
+        assert asyncio.run(interviewer.next_question("I led the migration.")) is None
+
+
+class TestAReplyTruncatedBeforeItStartedSaysSo:
+    """A reasoning model can spend its whole budget before writing anything.
+
+    max_completion_tokens counts reasoning tokens, so a cap sized for the
+    length of a question is spent on thinking and the reply comes back empty
+    with finish_reason "length". Every question in a live session was a
+    fallback for this reason, and nothing said so: the interview read as an
+    interviewer with no memory asking from a list, which is exactly what a
+    plan-template fallback is.
+    """
+
+    def test_the_cap_leaves_room_to_answer_after_reasoning(self) -> None:
+        """A budget spent entirely on thinking produces no question."""
+        # Measured, not guessed: the structured reply the prompt asks for ran
+        # to 221 completion tokens including 72 of reasoning, and reasoning
+        # varies upwards. A cap under that cannot produce a question at all.
+        assert MAX_QUESTION_TOKENS >= 1000
+
+    def test_a_truncated_reply_is_reported_as_one(self) -> None:
+        """Cut off is a configuration fault, not a provider having a bad minute."""
+        truncated = Completion(text="", finish_reason="length")
+        interviewer = ModelInterviewer(brief=BRIEF, complete=FakeModel([truncated]))
+
+        turn = asyncio.run(interviewer.next_question("I led the payments migration."))
+
+        # It still degrades to a fallback question rather than silence, but
+        # the route is named so the cause is visible in the record.
+        assert turn is not None
+        assert interviewer.truncated_replies == 1
+
+    def test_a_complete_reply_is_not_counted_as_truncated(self) -> None:
+        """A reply that finished normally is not a truncation."""
+        answered = Completion(
+            text='{"action":"ask_question","question":"What did you trade off?",'
+            '"reason_code":"NEXT_PLANNED_QUESTION"}',
+            finish_reason="stop",
+        )
+        interviewer = ModelInterviewer(brief=BRIEF, complete=FakeModel([answered]))
+
+        turn = asyncio.run(interviewer.next_question("I led the payments migration."))
+
+        assert turn is not None
+        assert interviewer.truncated_replies == 0
+
+
+class TestDisclosuresAreNotTheModelsToGive:
+    """The agent speaks pinned disclosures; the model is never asked to.
+
+    conversation.py says it plainly: when a question is refused because the
+    stage owes a disclosure, "the agent gives them without asking a model,
+    which is also what makes the disclosure survive a provider outage".
+
+    The prompt disagreed with that, telling the model to propose
+    give_obliged_disclosure itself, and the reply schema had no field for the
+    obligation id, so a model that did as it was told named no obligation and
+    was refused UNKNOWN_OBLIGATION. Nothing recovered it either: the retry
+    that gives owed disclosures deliberately skips a turn that is already a
+    disclosure, to avoid looping. The interviewer went silent from the first
+    question and stayed that way.
+
+    Invisible until the model could answer at all: while every reply came back
+    truncated and empty, the model never got to choose an action.
+    """
+
+    CONTEXT: ClassVar[dict[str, object]] = {
+        "stage_id": "intro",
+        "allowed_actions": ["ask_question", "give_obliged_disclosure", "end_session"],
+        "obligations_owed": [
+            {"id": "recording-reminder", "due": "now", "text": "This is recorded."}
+        ],
+    }
+
+    def test_the_model_is_not_offered_the_disclosure_action(self) -> None:
+        """An action the agent owns is not in the model's vocabulary."""
+        prompt = system_prompt(BRIEF, self.CONTEXT)
+
+        actions = [line for line in prompt.splitlines() if "Actions you may take now" in line]
+        assert actions, "the prompt stopped listing allowed actions"
+        assert "give_obliged_disclosure" not in actions[0]
+        assert "ask_question" in actions[0]
+
+    def test_the_model_is_not_told_to_speak_the_pinned_words(self) -> None:
+        """Nothing instructs the model to propose a disclosure."""
+        prompt = system_prompt(BRIEF, self.CONTEXT)
+
+        assert "give_obliged_disclosure" not in prompt
+
+    def test_the_model_is_still_told_what_the_interview_owes(self) -> None:
+        """It has to know one is outstanding, or it cannot plan around it."""
+        prompt = system_prompt(BRIEF, self.CONTEXT)
+
+        assert "recording-reminder" in prompt
+
+
+class TestTheModelIsToldWhichTopicsItMayName:
+    """Coverage targets are judged against the stage the question enters.
+
+    The ledger the projection carries spans the whole plan, so the model is
+    shown every topic the interview owes. Only the ones the next stage owns
+    may be named in a proposal, and naming any other is refused
+    UNKNOWN_COVERAGE_ITEM, terminally, with nothing retrying it.
+
+    A live interview opened, gave its disclosure, and then lost three
+    consecutive opening questions to exactly that: the opening stage owns no
+    coverage items, the model had no way to know which of the four it was
+    shown belonged there, and the candidate heard the recording notice and
+    then nothing at all.
+    """
+
+    LEDGER: ClassVar[list[dict[str, object]]] = [
+        {"id": "systems-design", "stage_id": "competency_questions", "status": "not_started"},
+        {"id": "collaboration", "stage_id": "competency_questions", "status": "not_started"},
+        {"id": "wrap-topic", "stage_id": "close", "status": "not_started"},
+    ]
+
+    def test_an_opening_question_is_told_to_name_no_topic(self) -> None:
+        """The opening stage owns none, so naming any is refused."""
+        prompt = system_prompt(
+            BRIEF,
+            {"stage_id": "intro", "coverage": self.LEDGER, "allowed_actions": ["ask_question"]},
+        )
+
+        line = [one for one in prompt.splitlines() if "coverage_targets" in one]
+        assert line, "the model is not told what it may name"
+        assert "name no topic" in line[0].lower() or "no coverage" in line[0].lower()
+
+    def test_a_coverage_stage_is_told_only_its_own_topics(self) -> None:
+        """The other stage's topic is not offered as a target."""
+        prompt = system_prompt(
+            BRIEF,
+            {
+                "stage_id": "competency_questions",
+                "coverage": self.LEDGER,
+                "allowed_actions": ["ask_question"],
+            },
+        )
+
+        line = [one for one in prompt.splitlines() if "coverage_targets" in one]
+        assert line, "the model is not told what it may name"
+        assert "systems-design" in line[0]
+        assert "collaboration" in line[0]
+        assert "wrap-topic" not in line[0], "a topic from another stage was offered as a target"

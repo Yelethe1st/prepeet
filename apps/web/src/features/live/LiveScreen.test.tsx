@@ -64,6 +64,7 @@ function refused(code: string): ApiError {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   sessionStorage.clear();
   resetGrantMemoryForTests();
   connectLive.mockReset();
@@ -72,6 +73,32 @@ afterEach(() => {
   vi.mocked(liveApi.sendEvents).mockReset();
   vi.mocked(liveApi.getInterview).mockReset();
   vi.mocked(liveApi.completeInterview).mockReset();
+});
+
+describe("server-owned endings", () => {
+  it("releases the microphone and opens the receipt when the agent seals the session", async () => {
+    freshGrant();
+    const { connection, endCalls } = liveConnection();
+    connectLive.mockResolvedValue(connection);
+    vi.mocked(liveApi.getInterview).mockResolvedValue({
+      id: "ses-1",
+      mode: "practice",
+      state: "in_progress",
+      config: { minutes: 15, role: "rl", shape: "sh", persona: "pe" },
+    } as Awaited<ReturnType<typeof liveApi.getInterview>>);
+    render(<LiveScreen sessionId="ses-1" />);
+    await screen.findByRole("timer");
+    vi.mocked(liveApi.getInterview).mockResolvedValue({
+      id: "ses-1",
+      state: "finalizing",
+    } as Awaited<ReturnType<typeof liveApi.getInterview>>);
+    await waitFor(
+      () => expect(push).toHaveBeenCalledWith("/session/ses-1/complete"),
+      { timeout: 4000 },
+    );
+    expect(endCalls()).toBeGreaterThan(0);
+    expect(liveApi.completeInterview).not.toHaveBeenCalled();
+  });
 });
 
 describe("joining", () => {

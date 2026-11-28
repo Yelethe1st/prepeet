@@ -28,8 +28,23 @@ export interface RoomLike {
       options?: { reliable?: boolean; topic?: string },
     ): Promise<void>;
   };
-  on(event: string, handler: () => void): unknown;
-  off(event: string, handler: () => void): unknown;
+  on(event: string, handler: (...args: never[]) => void): unknown;
+  off(event: string, handler: (...args: never[]) => void): unknown;
+  /**
+   * Lifts the browser's autoplay block. Optional because a room stub in a
+   * test has none, and because a browser that never blocked needs nothing.
+   */
+  startAudio?(): Promise<void>;
+}
+
+/**
+ * The part of livekit-client's Track this module touches: attach builds a
+ * media element wired to the track, detach takes every one of them back.
+ */
+interface RemoteTrackLike {
+  kind: string;
+  attach(): HTMLMediaElement;
+  detach(): HTMLMediaElement[];
 }
 
 /**
@@ -75,6 +90,40 @@ export async function connectLive(
 ): Promise<LiveConnection> {
   const room = options.createRoom?.() ?? (new Room() as unknown as RoomLike);
 
+  // Every element this connection put in the document, so teardown can take
+  // them all back. An interview that ended leaving an audio element attached
+  // to a dead track is the tab that keeps its recording indicator lit.
+  const playing = new Set<RemoteTrackLike>();
+  const stopPlaying = (): void => {
+    for (const track of playing) {
+      for (const element of track.detach()) {
+        element.remove();
+      }
+    }
+    playing.clear();
+  };
+
+  /**
+   * Play a remote audio track.
+   *
+   * livekit-client delivers a subscribed track but never plays it: attaching
+   * it to a media element is the caller's job. Without this the interviewer
+   * published audio, the browser received it, and the candidate sat in
+   * silence reading a caption of words nobody spoke aloud to them.
+   */
+  const onTrackSubscribed = (track: RemoteTrackLike): void => {
+    if (!track || track.kind !== "audio") {
+      return;
+    }
+    const element = track.attach();
+    element.autoplay = true;
+    // Audible but not visible: the page draws its own speaking state, and a
+    // default control strip under the transcript is not that design.
+    element.hidden = true;
+    document.body.append(element);
+    playing.add(track);
+  };
+
   let ended = false;
   const end = async (): Promise<void> => {
     if (ended) {
@@ -83,6 +132,8 @@ export async function connectLive(
     ended = true;
     window.removeEventListener("pagehide", onPageHide);
     room.off("disconnected", onServerDisconnect);
+    room.off("trackSubscribed", onTrackSubscribed as (...a: never[]) => void);
+    stopPlaying();
     try {
       // disconnect stops and releases every local track; the microphone
       // indicator goes off with it.
@@ -103,6 +154,8 @@ export async function connectLive(
       ended = true;
       window.removeEventListener("pagehide", onPageHide);
       room.off("disconnected", onServerDisconnect);
+      room.off("trackSubscribed", onTrackSubscribed as (...a: never[]) => void);
+      stopPlaying();
       if (options.onDropped) {
         options.onDropped();
       } else {
@@ -128,6 +181,18 @@ export async function connectLive(
 
   window.addEventListener("pagehide", onPageHide);
   room.on("disconnected", onServerDisconnect);
+  // Subscribed before any track arrives: the interviewer is dispatched when
+  // this grant creates the room, so its audio can land while we are still
+  // setting up, and a listener attached afterwards would miss the first
+  // question entirely.
+  room.on("trackSubscribed", onTrackSubscribed as (...a: never[]) => void);
+  // Autoplay is blocked until a gesture in most browsers. Pressing start was
+  // that gesture, so this resolves; if it does not, the candidate hears
+  // nothing and no error explains it, which is why the failure is logged
+  // rather than swallowed.
+  await room.startAudio?.().catch((cause: unknown) => {
+    console.error("the browser refused to start audio", cause);
+  });
 
   return { room, end };
 }

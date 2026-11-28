@@ -494,3 +494,44 @@ func TestTheProjectionHasNowhereToPutAJudgementAboutADocument(t *testing.T) {
 		}
 	}
 }
+
+// Every coverage item the model is shown says which stage owns it.
+//
+// The ledger spans the whole plan, and the validator accepts a coverage target
+// only if the stage the question enters owns that item. Without the owning
+// stage on each brief the model is shown four topics, told which ones are
+// still owed an opportunity, and given no way to tell that none of them may be
+// named in the stage it is asking into.
+//
+// That is not a refusal it can learn from. A live interview opened, gave its
+// disclosure, and then refused three consecutive opening questions with
+// UNKNOWN_COVERAGE_ITEM because the opening stage owns no coverage items at
+// all. The refusal is terminal and nothing retries it, so the candidate sat in
+// silence having heard only the recording notice.
+func TestEachCoverageItemSaysWhichStageOwnsIt(t *testing.T) {
+	context := projection(t)
+
+	if len(context.Coverage) == 0 {
+		t.Fatal("no coverage to check")
+	}
+	for _, item := range context.Coverage {
+		if item.StageID == "" {
+			t.Fatalf("%q does not say which stage owns it, so the model cannot "+
+				"tell whether it may name it in the stage it is asking into", item.ID)
+		}
+		var owned bool
+		for _, stage := range runtimePlan(t).Stages {
+			if stage.ID != item.StageID {
+				continue
+			}
+			for _, candidate := range stage.CoverageItems {
+				if candidate.ID == item.ID {
+					owned = true
+				}
+			}
+		}
+		if !owned {
+			t.Fatalf("stage %q does not own %q", item.StageID, item.ID)
+		}
+	}
+}

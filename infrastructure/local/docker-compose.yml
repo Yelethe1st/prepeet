@@ -166,13 +166,27 @@ services:
   # node-ip is loopback so ICE candidates point somewhere a local browser
   # can actually reach; without it the container advertises its Docker
   # network address and every connection times out mysteriously.
+  # The server version tracks apps/web's livekit-client rather than drifting
+  # behind it. v1.8 was old enough that the 2.22 client's signalling path and
+  # its _data_track datachannel were both unknown to the server: the client
+  # said "v1 RTC path not found. Consider upgrading your LiveKit server
+  # version", the server said "unsupported datachannel added", negotiation
+  # timed out, and the browser rejoined every fifteen seconds forever.
   livekit:
-    image: livekit/livekit-server:v1.8
+    image: livekit/livekit-server:v1.13.7
     command: >
       --bind 0.0.0.0
       --node-ip 127.0.0.1
     environment:
       LIVEKIT_KEYS: "devkey: devsecret-devsecret-devsecret"
+      # Media has to arrive on the one UDP port published below. Left alone,
+      # LiveKit picks from 50000-60000, none of which Docker forwards, so
+      # signalling succeeds, every ICE negotiation then times out, and the
+      # browser rejoins the room every fifteen seconds without ever holding it.
+      LIVEKIT_CONFIG: |
+        rtc:
+          udp_port: 7882
+          tcp_port: 7881
     ports:
       - "${PREPEET_LIVEKIT_PORT:-7880}:7880"
       - "${PREPEET_LIVEKIT_RTC_TCP_PORT:-7881}:7881"

@@ -76,7 +76,10 @@ export const realRunners: CheckRunners = {
   async net() {
     const started = performance.now();
     try {
-      const response = await fetch("/livez", { cache: "no-store" });
+      // The API's own health endpoint, reached through the same-origin /api
+      // path. Neither the web app nor the API serves /livez, so asking for it
+      // failed every candidate's check whatever their connection was.
+      const response = await fetch("/api/v1/healthz", { cache: "no-store" });
       if (!response.ok) {
         return "fail";
       }

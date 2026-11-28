@@ -281,6 +281,51 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
     };
   }, [sessionId]);
 
+  useEffect(() => {
+    if (phase.kind !== "live") return;
+    let cancelled = false;
+    let reading = false;
+    const poll = async (): Promise<void> => {
+      if (reading) return;
+      reading = true;
+      try {
+        const current = await getInterview(sessionId);
+        if (cancelled || !current) return;
+        const finished = [
+          "finalizing",
+          "evaluating",
+          "review_ready",
+          "archived",
+          "finalization_failed",
+          "evaluation_failed",
+        ].includes(current.state);
+        if (!finished) return;
+        // The agent and deadline timer can seal without a browser command.
+        // Observe that seal; sending another completion would misattribute it.
+        cancelled = true;
+        recovery.current?.cancel();
+        setRecovering(null);
+        const live = connection.current;
+        connection.current = null;
+        try {
+          await live?.end();
+        } finally {
+          setPhase({ kind: "ended" });
+          router.replace(`/session/${sessionId}/complete`);
+        }
+      } catch {
+        // A temporary status-read failure leaves the live conversation intact.
+      } finally {
+        reading = false;
+      }
+    };
+    const timer = setInterval(() => void poll(), 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [phase.kind, router, sessionId]);
+
   const endInterview = async (): Promise<void> => {
     recovery.current?.cancel();
     setRecovering(null);

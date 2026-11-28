@@ -10,10 +10,17 @@ Run with: uv run python -m prepeet_ai.agent.worker dev
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # Type checking only: the entrypoint's annotation names the SDK, but a
+    # runtime import here would be paid by every job subprocess re-importing
+    # this module, and by any test that merely reads the module.
+    from livekit import agents
 
 
 @dataclass(frozen=True)
@@ -33,6 +40,72 @@ logger = logging.getLogger(__name__)
 
 CONTROLLER_TOPIC = "controller"
 """The room data topic the browser's controls publish on."""
+
+INTERVIEWER_IDENTITY = "interviewer"
+"""The identity the agent joins under, which three other things depend on.
+
+The browser anchors the interviewer's audio element and speaking state on it,
+egress records one track per named identity, and this module's own reader of
+the data channel tells the interviewer's packets from the candidate's by it.
+LiveKit names an agent agent-<job id> unless the job is accepted with an
+identity, and under that name all three quietly find nobody.
+"""
+
+
+async def request_fnc(request: Any) -> None:
+    """Accept every dispatched job as the interviewer.
+
+    The worker is dispatched by name, so there is no job here it should
+    decline; what it must not do is accept anonymously and join under a name
+    nothing else in the product is looking for.
+    """
+    await request.accept(identity=INTERVIEWER_IDENTITY, name=INTERVIEWER_IDENTITY)
+
+
+async def await_audio_track(
+    participant: Any,
+    is_audio: Any,
+    *,
+    attempts: int = 100,
+    delay_s: float = 0.1,
+    sleep: Any = None,
+) -> Any:
+    """Wait for one of the participant's audio publications to be subscribed.
+
+    A publication exists the moment the candidate publishes, but its track is
+    set only once subscription completes, which is a further round trip. The
+    listening path used to read the publications once, the instant the
+    participant appeared, which is a race it usually lost: it saw no track,
+    returned, and the recogniser never started, so nothing the candidate said
+    was heard and no caption of their own ever appeared.
+
+    Answers None rather than waiting forever, because a candidate whose
+    microphone never arrives is an interview that should say so.
+    """
+    import asyncio
+
+    waiting = sleep or asyncio.sleep
+    for _ in range(attempts):
+        for publication in participant.track_publications.values():
+            if publication.track is not None and is_audio(publication):
+                return publication.track
+        await waiting(delay_s)
+    return None
+
+
+def deliberate_unmute(participant: Any, publication: Any, is_audio: Any) -> bool:
+    """Whether one unmute is the candidate's deliberate press.
+
+    The argument order is LiveKit's own: room.py emits this event as
+    (participant, publication). Taking them the other way round asks a
+    publication for an identity, and the AttributeError is raised inside the
+    SDK's event emitter, which logs and swallows it. Push-to-talk then does
+    nothing at all, silently, and the candidate whose accommodation switches
+    automatic interruption off is left with no way to interrupt.
+    """
+    if participant.identity == INTERVIEWER_IDENTITY:
+        return False
+    return bool(is_audio(publication))
 
 
 def qualified(config: Any) -> bool:
@@ -69,8 +142,18 @@ def speech_rate_of(context: dict[str, object]) -> float:
     return float(rate)
 
 
-def main() -> None:  # pragma: no cover - LiveKit process entrypoint
-    """Start the agent worker against the configured SFU."""
+async def entrypoint(ctx: agents.JobContext) -> None:
+    """Run one interview in one room, as its own job process.
+
+    Defined at module level because LiveKit pickles this function by
+    qualified name to hand it to the job subprocess. As a closure inside
+    main() it could not be pickled, so every dispatched job failed to spawn
+    and no interviewer ever joined.
+    """
+    # Imported here rather than at module scope because the job subprocess
+    # re-imports this module to find the entrypoint by name, and the SDK and
+    # provider packages are heavy enough that paying for them at import time
+    # would slow every spawn and every test collection that touches the module.
     from livekit import agents, rtc
 
     from prepeet_ai.agent.barge_in import BargeInPolicy
@@ -87,166 +170,178 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
         fetch_context,
     )
 
-    async def entrypoint(ctx: agents.JobContext) -> None:
-        await ctx.connect(auto_subscribe=agents.AutoSubscribe.AUDIO_ONLY)
-        clock = RoomClock()
-        room: rtc.Room = ctx.room
+    await ctx.connect(auto_subscribe=agents.AutoSubscribe.AUDIO_ONLY)
+    clock = RoomClock()
+    room: rtc.Room = ctx.room
 
-        # The candidate joined as their user id (SES-02's grant); the room
-        # name is the session id. Both are what the timeline needs.
-        candidate_id = next(
-            (p.identity for p in room.remote_participants.values() if p.identity != "interviewer"),
-            "",
+    # The candidate joined as their user id (SES-02's grant); the room
+    # name is the session id. Both are what the timeline needs.
+    candidate_id = next(
+        (
+            p.identity
+            for p in room.remote_participants.values()
+            if p.identity != INTERVIEWER_IDENTITY
+        ),
+        "",
+    )
+    if not candidate_id:
+        logger.warning("no candidate in room %s yet; waiting", room.name)
+        participant = await ctx.wait_for_participant()
+        candidate_id = participant.identity
+
+    timeline_target = TimelineTarget(
+        api_url=os.environ.get("PREPEET_API_URL", "http://localhost:8080"),
+        service_token=os.environ.get("PREPEET_AGENT_TOKEN", ""),
+        session_id=room.name,
+        candidate_id=candidate_id,
+    )
+    timeline = PlatformTimeline(timeline_target)
+
+    # The projection is fetched before the providers are built, because it
+    # carries the interaction policy the speaker enforces. It used to be
+    # fetched only when a model was configured, which made interruption
+    # behaviour depend on which interviewer was running: the same candidate
+    # with the same accommodation would have been interruptible or not
+    # according to whether an unrelated environment variable was set.
+    context: dict[str, object] = {}
+    try:
+        context = await fetch_context(timeline_target)
+    except Exception:
+        # An uncontrolled session, which is a less informed interview
+        # rather than a failed one. Interruption stays off: nobody decided
+        # this session's policy, and inventing one is the false-cutoff
+        # problem arriving through the back door.
+        logger.exception("no controller context; the interview runs uncontrolled")
+
+    barge_in = BargeInPolicy.from_context(context)
+    logger.info(
+        "interruption policy resolved",
+        extra={
+            "mode": barge_in.mode,
+            "from_accommodation": barge_in.from_accommodation,
+            "policy_version": barge_in.version,
+        },
+    )
+
+    providers = ProviderConfig.from_env()
+    if not providers.complete:
+        logger.error(
+            "providers not configured (PREPEET_DEEPGRAM_API_KEY, PREPEET_CARTESIA_API_KEY); "
+            "the interviewer will speak nothing and hear nothing"
         )
-        if not candidate_id:
-            logger.warning("no candidate in room %s yet; waiting", room.name)
-            participant = await ctx.wait_for_participant()
-            candidate_id = participant.identity
+        stt = NoSpeech()
+        tts = _SilentSpeaker()
+    else:
+        stt, tts = _live_providers(ctx, room, clock, providers, barge_in, speech_rate_of(context))
 
-        timeline_target = TimelineTarget(
-            api_url=os.environ.get("PREPEET_API_URL", "http://localhost:8080"),
-            service_token=os.environ.get("PREPEET_AGENT_TOKEN", ""),
-            session_id=room.name,
-            candidate_id=candidate_id,
-        )
-        timeline = PlatformTimeline(timeline_target)
+    interviewer: Interviewer = ScriptedInterviewer(
+        "Welcome to your practice interview. When you are ready, tell me about a piece "
+        "of work you led recently.",
+        [
+            "What was the hardest decision in that work, and what did you weigh?",
+            "What would you do differently next time?",
+        ],
+    )
+    # The brief is read whether or not a model runs, because it also says
+    # whether this is a retake. A retake's seal has to say so, and it
+    # used to say "interviewer" for every session because the only reader
+    # of the brief was the model branch.
+    brief = None
+    try:
+        brief = await fetch_brief(timeline_target)
+    except Exception:
+        logger.exception("no brief; the session ends as an interviewer ending")
 
-        # The projection is fetched before the providers are built, because it
-        # carries the interaction policy the speaker enforces. It used to be
-        # fetched only when a model was configured, which made interruption
-        # behaviour depend on which interviewer was running: the same candidate
-        # with the same accommodation would have been interruptible or not
-        # according to whether an unrelated environment variable was set.
-        context: dict[str, object] = {}
+    model_config = ModelConfig.from_env(os.environ)
+    if model_config is not None and brief is not None:
         try:
-            context = await fetch_context(timeline_target)
-        except Exception:
-            # An uncontrolled session, which is a less informed interview
-            # rather than a failed one. Interruption stays off: nobody decided
-            # this session's policy, and inventing one is the false-cutoff
-            # problem arriving through the back door.
-            logger.exception("no controller context; the interview runs uncontrolled")
-
-        barge_in = BargeInPolicy.from_context(context)
-        logger.info(
-            "interruption policy resolved",
-            extra={
-                "mode": barge_in.mode,
-                "from_accommodation": barge_in.from_accommodation,
-                "policy_version": barge_in.version,
-            },
-        )
-
-        providers = ProviderConfig.from_env()
-        if not providers.complete:
-            logger.error(
-                "providers not configured (PREPEET_DEEPGRAM_API_KEY, PREPEET_CARTESIA_API_KEY); "
-                "the interviewer will speak nothing and hear nothing"
+            # Capability enforcement at the dispatch point. A primary
+            # route with no verified qualification record is said out
+            # loud rather than refused, because the rollout stage is
+            # what decides whether an unqualified route may run practice
+            # interviews; the fallback route is refused outright, since
+            # equivalence that was not measured is not equivalence.
+            if not qualified(model_config):
+                logger.warning(
+                    "the primary route has no verified qualification record",
+                    extra={"model_version": model_config.version},
+                )
+            fallback = ModelConfig.fallback_from_env(os.environ)
+            complete_fallback = None
+            if fallback is not None and qualified(fallback):
+                complete_fallback = completer_from_config(fallback)
+            elif fallback is not None:
+                logger.warning(
+                    "a fallback route is named and has no verified qualification "
+                    "record; it will not be used",
+                    extra={"model_version": fallback.version},
+                )
+            interviewer = ModelInterviewer(
+                brief=brief,
+                complete=completer_from_config(model_config),
+                complete_fallback=complete_fallback,
+                fallback_version=fallback.version if fallback is not None else "",
+                context=context,
+                version=model_config.version,
+                timeout_seconds=model_config.timeout_seconds,
             )
-            stt = NoSpeech()
-            tts = _SilentSpeaker()
-        else:
-            stt, tts = _live_providers(
-                ctx, room, clock, providers, barge_in, speech_rate_of(context)
+        except Exception:  # the scripted floor is the fallback
+            logger.exception(
+                "model interviewer unavailable; falling back to the scripted interviewer"
             )
 
-        interviewer: Interviewer = ScriptedInterviewer(
-            "Welcome to your practice interview. When you are ready, tell me about a piece "
-            "of work you led recently.",
-            [
-                "What was the hardest decision in that work, and what did you weigh?",
-                "What would you do differently next time?",
-            ],
-        )
-        # The brief is read whether or not a model runs, because it also says
-        # whether this is a retake. A retake's seal has to say so, and it
-        # used to say "interviewer" for every session because the only reader
-        # of the brief was the model branch.
-        brief = None
+    conversation = Conversation(
+        interviewer=interviewer,
+        stt=stt,
+        tts=tts,
+        timeline=timeline,
+        clock=clock,
+        # With a projection every utterance goes through validation and a
+        # durable directive before it is spoken. Without one the loop runs
+        # exactly as it did, which is what makes the rollout in ICT-14 a
+        # per-boundary switch rather than a flag day.
+        context=context,
+        ending="retake" if brief is not None and brief.redo_question else "interviewer",
+    )
+
+    @room.on("data_received")
+    def _on_data(packet: Any) -> None:
+        """The candidate's explicit done, over the room's data channel.
+
+        The browser's button publishes a small packet on the controller
+        topic. It is the only ending available to somebody whose turn
+        mode does not close on silence, and the one the specification
+        names as the accessible ending: a control they can reach, rather
+        than a threshold over their audio.
+        """
         try:
-            brief = await fetch_brief(timeline_target)
-        except Exception:
-            logger.exception("no brief; the session ends as an interviewer ending")
-
-        model_config = ModelConfig.from_env(os.environ)
-        if model_config is not None and brief is not None:
-            try:
-                # Capability enforcement at the dispatch point. A primary
-                # route with no verified qualification record is said out
-                # loud rather than refused, because the rollout stage is
-                # what decides whether an unqualified route may run practice
-                # interviews; the fallback route is refused outright, since
-                # equivalence that was not measured is not equivalence.
-                if not qualified(model_config):
-                    logger.warning(
-                        "the primary route has no verified qualification record",
-                        extra={"model_version": model_config.version},
-                    )
-                fallback = ModelConfig.fallback_from_env(os.environ)
-                complete_fallback = None
-                if fallback is not None and qualified(fallback):
-                    complete_fallback = completer_from_config(fallback)
-                elif fallback is not None:
-                    logger.warning(
-                        "a fallback route is named and has no verified qualification "
-                        "record; it will not be used",
-                        extra={"model_version": fallback.version},
-                    )
-                interviewer = ModelInterviewer(
-                    brief=brief,
-                    complete=completer_from_config(model_config),
-                    complete_fallback=complete_fallback,
-                    fallback_version=fallback.version if fallback is not None else "",
-                    context=context,
-                    version=model_config.version,
-                    timeout_seconds=model_config.timeout_seconds,
-                )
-            except Exception:  # the scripted floor is the fallback
-                logger.exception(
-                    "model interviewer unavailable; falling back to the scripted interviewer"
-                )
-
-        conversation = Conversation(
-            interviewer=interviewer,
-            stt=stt,
-            tts=tts,
-            timeline=timeline,
-            clock=clock,
-            # With a projection every utterance goes through validation and a
-            # durable directive before it is spoken. Without one the loop runs
-            # exactly as it did, which is what makes the rollout in ICT-14 a
-            # per-boundary switch rather than a flag day.
-            context=context,
-            ending="retake" if brief is not None and brief.redo_question else "interviewer",
-        )
-
-        @room.on("data_received")
-        def _on_data(packet: Any) -> None:
-            """The candidate's explicit done, over the room's data channel.
-
-            The browser's button publishes a small packet on the controller
-            topic. It is the only ending available to somebody whose turn
-            mode does not close on silence, and the one the specification
-            names as the accessible ending: a control they can reach, rather
-            than a threshold over their audio.
-            """
-            try:
-                if getattr(packet, "topic", None) != CONTROLLER_TOPIC:
-                    return
-                participant = getattr(packet, "participant", None)
-                if participant is not None and participant.identity == "interviewer":
-                    return
-                import json
-
-                message = json.loads(bytes(packet.data).decode())
-            except (ValueError, UnicodeDecodeError, AttributeError):
+            if getattr(packet, "topic", None) != CONTROLLER_TOPIC:
                 return
-            if isinstance(message, dict) and message.get("type") == "done_answering":
-                conversation.done_answering()
+            participant = getattr(packet, "participant", None)
+            if participant is not None and participant.identity == INTERVIEWER_IDENTITY:
+                return
+            import json
 
-        await conversation.run()
+            message = json.loads(bytes(packet.data).decode())
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            return
+        if isinstance(message, dict) and message.get("type") == "done_answering":
+            conversation.done_answering()
 
-    agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint, agent_name="interviewer"))
+    await conversation.run()
+
+
+def main() -> None:  # pragma: no cover - LiveKit process entrypoint
+    """Start the agent worker against the configured SFU."""
+    from livekit import agents
+
+    agents.cli.run_app(
+        agents.WorkerOptions(
+            entrypoint_fnc=entrypoint,
+            agent_name=INTERVIEWER_IDENTITY,
+            request_fnc=request_fnc,
+        )
+    )
 
 
 class _SilentSpeaker:  # pragma: no cover - misconfiguration fallback
@@ -270,7 +365,7 @@ def _live_providers(  # pragma: no cover
     from livekit.plugins import cartesia, deepgram
 
     from prepeet_ai.agent.barge_in import InterviewerSpeech, SpeechMeter
-    from prepeet_ai.agent.providers import segment_from_deepgram
+    from prepeet_ai.agent.providers import segment_from_deepgram, words_of
 
     stt_plugin = deepgram.STT(api_key=providers.deepgram_api_key, model="nova-3")
     # The voice's rate is the projection's, for a candidate reading captions
@@ -289,21 +384,54 @@ def _live_providers(  # pragma: no cover
     class Hearing:
         async def segments(self):  # type: ignore[no-untyped-def]
             participant = await ctx.wait_for_participant()
-            track = None
-            for publication in participant.track_publications.values():
-                if publication.track and publication.kind == rtc.TrackKind.KIND_AUDIO:
-                    track = publication.track
+            track = await await_audio_track(
+                participant,
+                lambda publication: publication.kind == rtc.TrackKind.KIND_AUDIO,
+            )
             if track is None:
+                logger.error(
+                    "no audio track from %s; nothing they say can be heard",
+                    participant.identity,
+                )
                 return
+            logger.info("listening to %s", participant.identity)
             offset_ms = clock.now_ms()
             stream = stt_plugin.stream()
             audio = rtc.AudioStream(track)
 
             async def pump() -> None:
-                async for frame in audio:
-                    stream.push_frame(frame.frame)
-                    _watch_for_barge_in(frame.frame)
-                stream.end_input()
+                """Feed the candidate's audio to the recogniser.
+
+                Everything in here used to fail in silence. This runs as a
+                task nobody awaits, so an exception ends the audio without
+                raising anywhere a person would see it, and the loop above
+                reads that ending as the candidate having stopped talking.
+                The interview then ends, correctly as far as every layer
+                below can tell, having heard nothing and said why to nobody.
+                """
+                frames = 0
+                try:
+                    async for frame in audio:
+                        frames += 1
+                        if frames == 1:
+                            logger.info("first audio frame from the candidate")
+                        stream.push_frame(frame.frame)
+                        _watch_for_barge_in(frame.frame)
+                except Exception:
+                    logger.exception(
+                        "the candidate's audio stopped after %d frames; "
+                        "nothing further they say can be heard",
+                        frames,
+                    )
+                    raise
+                finally:
+                    logger.info("candidate audio ended after %d frames", frames)
+                    # end_input closes the recogniser, which ends the
+                    # interview. It has to happen however the loop above
+                    # left, or an interview whose audio failed would hang
+                    # open instead of ending.
+                    with contextlib.suppress(Exception):
+                        stream.end_input()
 
             def _watch_for_barge_in(frame: Any) -> None:
                 """Fold one frame into the meter and offer it to the policy.
@@ -332,24 +460,27 @@ def _live_providers(  # pragma: no cover
             import asyncio
 
             pumping = asyncio.create_task(pump())
+            heard = 0
             try:
                 async for event in stream:
                     if event.type != agents_stt_final():
                         continue
+                    heard += 1
                     alternative = event.alternatives[0]
-                    words = [
-                        (
-                            w.word,
-                            w.start_time,
-                            w.end_time,
-                            getattr(w, "confidence", alternative.confidence),
-                        )
-                        for w in getattr(alternative, "words", [])
-                    ]
                     yield segment_from_deepgram(
-                        alternative.text, words, offset_ms, alternative.confidence
+                        alternative.text,
+                        words_of(alternative),
+                        offset_ms,
+                        alternative.confidence,
                     )
+            except Exception:
+                # Same silence as the pump: this generator is consumed by a
+                # task the conversation never awaits, so a recogniser that
+                # failed simply looked like a candidate who stopped speaking.
+                logger.exception("the recogniser failed after %d recognitions", heard)
+                raise
             finally:
+                logger.info("recognition ended after %d final transcripts", heard)
                 pumping.cancel()
 
     class Output:
@@ -362,7 +493,14 @@ def _live_providers(  # pragma: no cover
 
         async def __call__(self, chunk: Any) -> None:
             if not self.published:
-                await room.local_participant.publish_track(self.track)
+                # Published as microphone audio rather than left to default to
+                # an unknown source. A source is how every consumer tells one
+                # kind of audio from another: the SFU logged this track as
+                # UNKNOWN, which is a track nothing can reason about.
+                await room.local_participant.publish_track(
+                    self.track,
+                    rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE),
+                )
                 self.published = True
             # capture_frame returns once the source has taken the frame, which
             # is what paces playback at realtime and what gives the pump above
@@ -421,7 +559,7 @@ def _live_providers(  # pragma: no cover
     )
 
     @room.on("track_unmuted")  # type: ignore[untyped-decorator]
-    def _on_unmuted(publication: Any, participant: Any) -> None:
+    def _on_unmuted(participant: Any, publication: Any) -> None:
         """An unmute during a question is the deliberate press.
 
         The candidate's push-to-talk control calls setMicrophoneEnabled as it
@@ -438,9 +576,11 @@ def _live_providers(  # pragma: no cover
         whether or not push-to-talk is on, and it needs no knowledge of which
         accommodations this session carries.
         """
-        if participant.identity == "interviewer":
-            return
-        if publication.kind != rtc.TrackKind.KIND_AUDIO:
+        if not deliberate_unmute(
+            participant,
+            publication,
+            lambda pub: pub.kind == rtc.TrackKind.KIND_AUDIO,
+        ):
             return
         if speaker.heard_ms == 0:
             # Nothing is being said, so there is nothing to interrupt. Acting

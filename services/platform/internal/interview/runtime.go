@@ -28,7 +28,7 @@ import (
 
 // RuntimeSchemaVersion names the fold's own shape, stamped into every state
 // so a snapshot written by one version is not read by another.
-const RuntimeSchemaVersion = "interview-runtime-2"
+const RuntimeSchemaVersion = "interview-runtime-3"
 
 // Phase is where the loop is. Closed, because each phase decides which
 // proposals are admissible and an unknown phase admits everything.
@@ -84,8 +84,8 @@ type RuntimeState struct {
 	InterruptionCount int `json:"interruption_count"`
 
 	// ObligationsGiven are the required disclosures the interviewer has
-	// delivered, by id, sorted. Folded from the durable fact the adapter
-	// records when a disclosure directive is accepted, so a resumed session
+	// delivered, by id, sorted. Folded from the complete spoken transcript
+	// (or legacy obligation events), so a resumed session
 	// owes exactly what a replayed one owes and neither can be talked out of
 	// a disclosure by a model that believes it already gave it.
 	ObligationsGiven []string `json:"obligations_given,omitempty"`
@@ -243,13 +243,39 @@ func apply(inputs RuntimeInputs, state RuntimeState, event ControlEvent) (Runtim
 		}
 		state.Phase = PhasePaused
 
-	case "transcript.segment.final", "transcript.segment.corrected":
+	case "transcript.segment.final":
 		speaker, err := speakerOf(event.Payload)
 		if err != nil {
 			return RuntimeState{}, err
 		}
 		switch speaker {
 		case "interviewer":
+			var spoken struct {
+				Action       ActionKind `json:"action"`
+				ObligationID string     `json:"obligation_id"`
+				Text         string     `json:"text"`
+			}
+			if err := json.Unmarshal(event.Payload, &spoken); err != nil {
+				return RuntimeState{}, err
+			}
+			// Legacy segments have no action and remain questions. Disclosures
+			// and acknowledgements must not consume a question or leave the
+			// interviewer waiting for an answer to a statement.
+			if spoken.Action != "" && !spoken.Action.asksAQuestion() {
+				if spoken.Action == ActionGiveObligedDisclosure && spoken.ObligationID != "" {
+					for _, obligation := range ObligationsOwed(inputs.Plan, state) {
+						if obligation.ID == spoken.ObligationID && obligation.Text == spoken.Text &&
+							!slices.Contains(state.ObligationsGiven, spoken.ObligationID) {
+							state.ObligationsGiven = append(state.ObligationsGiven, spoken.ObligationID)
+							sort.Strings(state.ObligationsGiven)
+						}
+					}
+				}
+				if spoken.Action == ActionInviteCandidateQuestion {
+					state.Phase = PhaseListening
+				}
+				break
+			}
 			state.QuestionsAsked++
 			state = enterStageFor(inputs, state, event.Sequence)
 			state.Stage.QuestionsAsked++

@@ -301,7 +301,7 @@ class TestTheApprovedEquivalentRoute:
             turn = await subject.opening()
 
             assert turn is not None
-            assert turn.route == "interviewer-primary"
+            assert turn.route == "interviewer-template"
             assert "fallback" in turn.model_version
 
         asyncio.run(body())
@@ -317,7 +317,7 @@ class TestTheApprovedEquivalentRoute:
 
             assert turn is not None
             assert "fallback" in turn.model_version
-            assert turn.route == "interviewer-primary"
+            assert turn.route == "interviewer-template"
 
         asyncio.run(body())
 

@@ -1,0 +1,227 @@
+# Practice implementation review — 2026-09-28
+
+## Verdict and scope
+
+The intended product is an adaptive, role-aware voice interview, with deterministic control of
+timing, coverage, consent and recovery, followed by evidence-linked evaluation and coaching.
+The repository has substantial implementations of those components, but their existence and unit
+test results do **not** establish that the complete practice experience conforms to the specification.
+Several live integration defects can produce the disconnected interview shown in the reported
+session. There are also unfinished product capabilities.
+
+This review traces setup, composition, context, model proposals, controller validation, speech,
+completion, results, redo and progression. It includes code inspection and automated tests; it is
+not a live microphone/provider quality qualification or an exhaustive proof of every execution path.
+The user's session was not replayed against its provider logs. Its exact fallback questions match
+the published plan, but that alone does not establish the provider's failure reason.
+
+The working tree already contained changes to the model token budget, SDK adapter, worker,
+context propagation, disclosures, connection setup and other files. Those changes were retained.
+The fixes described below are additional to that baseline.
+
+## Desired contract
+
+- Configure a role, format, duration, style and accessible interaction; optionally ground practice
+  in candidate-confirmed CV material and the job being prepared for.
+- Give required disclosures before questions, assemble complete answers, understand candidate
+  intent, clarify misunderstandings and ask grounded follow-ups.
+- Track actual opportunities and evidence dimensions, while respecting time and follow-up limits.
+- Survive reconnects and worker restarts without restarting the interview or inventing history.
+- Distinguish provider failure from a successful interview and make degradation visible.
+- Seal once, release media, show processing and provide evidence-linked results, coaching and redo.
+- Support candidate-selected personal requirements and explainable learning across prior practice.
+
+Sources: [practice contract](../product/practice-mode.md),
+[controller architecture](../architecture/structured-interview-controller.md),
+[practice delivery tickets](tickets/12-practice-experience.md),
+[progression tickets](tickets/13-progression-and-goals.md).
+
+## Confirmed defects fixed in this review
+
+| Finding | Consequence | Change and regression evidence |
+| --- | --- | --- |
+| Context was refreshed in authorization, after `next_question` had already run. | The model interpreted the new answer against the previous stage and previous citable segment IDs. | Refresh after the candidate boundary, before generation. The live-loop regression observes the stage seen by the interviewer rather than calling the refresh helper alone. |
+| Successful HTTP responses reset the failure counter before empty/malformed content was checked. | Empty or invalid replies could produce an entire interview of fallback templates. | Reset only after a usable response; repeated empty, malformed and truncated replies exhaust the failure allowance. |
+| Template turns retained `interviewer-primary` as their route. | Stored turn provenance falsely attributed canned questions to the model. | Record `interviewer-template`, with a provider-unavailable reason. Existing resilience tests were updated because they asserted the incorrect attribution. |
+| Structured replies with empty text returned `None`, irrespective of action. | A request to wait could terminate the interview. | Preserve wait/end actions; acknowledge silent directives without synthesizing empty speech or creating invalid transcript segments. Accepted end actions request the seal. |
+| Topic, coverage targets, coverage observations and requested wait were not carried through the Python port. | The Go coverage/follow-up machinery received no model-selected targets or observations. | Add the fields to the prompt, parser, turn and proposal; include allowed dimensions, exploration and scheduler state in the prompt. Go remains the validator of their meaning. |
+| Zero budgets disappeared from prompts through truthiness checks; the latest assembled answer was omitted from state text. | The prompt failed to communicate exhausted limits and the controller's actual answer context. | Render zero explicitly and include the assembled answer and citation IDs. |
+| Recording disclosures could be deferred until a question was refused. | The first question could precede the recording reminder. | Give currently due pinned disclosures before generating the opening. Closing disclosures remain deferred. |
+| The runtime counted every interviewer final as a question. | A recording reminder consumed the opening budget and put the controller into listening, blocking the actual opening question. | Carry the utterance action in the transcript. Only question actions consume question budgets; disclosures do not hand over the floor. Legacy finals without an action retain their historical question interpretation. |
+| A transcript correction counted as another utterance. | Corrections spent question budget and could change the live phase. | Corrections no longer advance conversational counters. |
+| Accepting a disclosure marked it delivered before audio was spoken. | A crash or interruption could suppress a disclosure the candidate never heard. | Discharge only on a final containing the full pinned disclosure and its obligation ID. A database-backed test checks acceptance, actual delivery and a fresh projection. Partial words do not discharge it. |
+| One stage ID represented both the next question stage and current stage. | Non-question actions could be proposed against the wrong stage at a boundary. | Project `current_stage_id` separately and use it for non-question actions. |
+| Interpretation validation returned a normalized reading, but proposal validation discarded it. | An unsupported language could still be treated as a well-supported basis for a follow-up; removed observations could survive into accepted proposals. | Judge actions and persist the validated reading. Tests cover refusal of the unsupported follow-up and preservation of the normalized reading on an allowed clarification. |
+| The live browser did not observe server-owned completion. | An agent-ended or timed interview could leave the microphone and connected surface active. | Poll authoritative lifecycle state, release the connection and navigate to the receipt without submitting another completion. |
+
+Primary regression files:
+
+- [Python runtime regressions](../../services/intelligence/tests/test_practice_runtime_regressions.py)
+- [Go runtime regressions](../../services/platform/internal/interview/practice_runtime_test.go)
+- [Disclosure integration test](../../services/platform/cmd/api/rollout_gate_integration_test.go)
+- [Browser lifecycle tests](../../apps/web/src/features/live/LiveScreen.test.tsx)
+
+Runtime schema advances to `interview-runtime-3` so old snapshots are rebuilt using the changed fold.
+This does not rewrite historical transcripts or repair already sealed session results. API and voice
+worker changes should be deployed together: old workers do not emit the new disclosure metadata.
+
+## Remaining release blockers and gaps
+
+These are open findings, not claims that the patch implements the entire target architecture.
+
+### P1 — Recovery and proposal execution
+
+**A restart with no pending directive starts a new opening.**
+`Conversation.run` consults `_resume_owed_speech`, which only recognizes an outstanding directive.
+A worker restarting while the candidate is answering has no pending directive and calls `opening`.
+The model's local history is empty. The projection contains recent questions and the latest assembled
+candidate turn, not an ordered reconstruction of all relevant heard conversation.
+
+Source: [conversation.py](../../services/intelligence/src/prepeet_ai/agent/conversation.py),
+[context.go](../../services/platform/internal/interview/context.go).
+
+Required fix: distinguish fresh entry, listening, assembling, deciding and pending speech; restore
+accepted conversation and any open turn before generation. Acceptance: kill/restart at each phase;
+no duplicate opening, lost answer, or newly invented account of earlier answers.
+
+**A stale proposal is relabelled with fresh state rather than recomputed. Refused proposals can
+leave the candidate in silence.** `_authorize` refreshes context then submits the previously
+generated words, and repeats this on stale refusal. `_offer` otherwise returns without a bounded
+replacement action or visible failure. Meanwhile model history already contains the proposed
+assistant words, even when Go refuses them or the candidate only hears part of them.
+
+Source: [conversation.py](../../services/intelligence/src/prepeet_ai/agent/conversation.py),
+[model.py](../../services/intelligence/src/prepeet_ai/agent/model.py).
+
+Required fix: bind generation to its original cursor/digest; recompute once against new context,
+passing the refusal reason; maintain heard/accepted history separately from model drafts. Acceptance:
+change the epoch or stage while generation is in flight, reject a question, interrupt a question,
+and verify that future context contains only what was actually heard.
+
+### P1 — Provider failures still resemble ordinary completion
+
+The worker catches brief/model initialization failures and can continue with the scripted interviewer.
+A controller-context fetch error can select the uncontrolled path. Missing speech credentials install
+silent ports. `Conversation.run` calls its normal ending from `finally`, including after errors or
+recognition exhaustion. There is no provider-failure seal origin in the current five-origin vocabulary.
+The fallback limit fix stops endless templates but does not give the candidate a complete, distinct
+failure-and-retry experience. Empty/malformed primary replies also bypass the alternate model route;
+that route is currently attempted for exceptions.
+
+Sources: [worker.py](../../services/intelligence/src/prepeet_ai/agent/worker.py),
+[model.py](../../services/intelligence/src/prepeet_ai/agent/model.py),
+[complete.go](../../services/platform/internal/interview/complete.go).
+
+Required fix: make scripted operation explicit for development; distinguish an intentionally absent
+controller from a failed read; provide bounded recovery and a visible unavailable/partial state.
+Exercise timeout, authentication error, malformed JSON, empty output, STT failure and TTS failure
+through the real startup path. Evaluation must not interpret missing audio as weak performance.
+
+### P1 — Turn completion controls and speech quality
+
+- Push-to-talk release is posted to the browser timeline, but unlike Done answering it is not
+  forwarded to the conversation's live queue. The worker recognizes only the `done_answering`
+  message on that channel.
+- `flush_after_done_ms` is read into pacing but not used to drain delayed recognition before an
+  explicit completion closes the answer. Queue order does not account for STT output still in flight.
+- The conversation determines silence from final recognition timing/queue timeouts. Interim speech
+  does not refresh its live assembler, so a delayed final can arrive after a premature answer closure.
+- `words_of` substitutes zero for missing word times; `segment_from_deepgram` can produce zero-width
+  words or no words, which the Go transcript validator rejects. Adapter tests need to cross that
+  validator, not merely assert that attributes were copied.
+
+Sources: [LiveScreen.tsx](../../apps/web/src/features/live/LiveScreen.tsx),
+[worker.py](../../services/intelligence/src/prepeet_ai/agent/worker.py),
+[turns.py](../../services/intelligence/src/prepeet_ai/agent/turns.py),
+[providers.py](../../services/intelligence/src/prepeet_ai/agent/providers.py),
+[transcript.go](../../services/platform/internal/interview/transcript.go).
+
+Acceptance: long pauses, delayed finals, mid-sentence finalization, zero/missing timing, push-to-talk,
+explicit-only mode, disconnect during an answer and barge-in all preserve one complete answer and
+its truthful quality metadata.
+
+### P1 — Coverage records opportunity before speech is delivered
+
+`SubmitProposal` records coverage targets as opportunities immediately after accepting the directive.
+Acceptance is not proof the candidate heard the question. A TTS failure or interruption can therefore
+leave coverage looking more complete than the delivered interview. The disclosure fix addresses the
+same distinction for disclosures; coverage needs its own corresponding change. Also, sending coverage
+fields now enables the mechanism but is not proof that real model routes choose correct targets.
+
+Source: [interview_adapter.go](../../services/platform/cmd/api/interview_adapter.go), functions
+`SubmitProposal` and `coverageFacts`.
+
+Acceptance: an authorized-but-never-spoken question earns no opportunity; interrupted questions have
+an explicit disposition; addressed dimensions require genuine candidate citations; generic clarification
+and waiting do not manufacture competency evidence.
+
+### P2 — Setup and personalization do not yet meet the product contract
+
+The wizard supplies catalogue choices, consent and optional job text, and the live practice projection
+can supply candidate facts and job requirements. This is real functionality; the older documentation
+claiming neither reaches the interview is stale for practice.
+
+However, composition still principally pins the selected plan and catalogue. It does not consume prior
+practice recommendations, and personal requirements are not an end-to-end selectable/pinned/evaluated
+feature. The progression ticket explicitly records this missing wiring. Separate pressure/seniority
+controls and persona-specific patience/interruption behaviour are not fully represented by what the
+wizard's copy promises. Candidate facts are read from the current profile on context refresh rather
+than frozen as session grounding, so a profile edit can change a running interview's brief.
+
+Sources: [Wizard.tsx](../../apps/web/src/features/interview/Wizard.tsx),
+[composer.py](../../services/intelligence/src/prepeet_ai/composition/composer.py),
+[groundingFor](../../services/platform/cmd/api/interview_adapter.go),
+[PRG-05 and PRG-06](tickets/13-progression-and-goals.md).
+
+Required delivery: candidate-visible criteria and session selection, immutable grounding/criteria pins,
+personal-requirement evaluation and observations, then explainable optional history-driven targeting.
+Keep role breadth and privacy isolation; do not turn targeted practice into the entire interview.
+
+### P2 — Results exist, but coaching depth and live-failure attribution are limited
+
+Results, transcript/audio evidence, sufficient/insufficient states, a linked redo session, articulation,
+goals and progression have implemented paths and automated tests. They should not be described as
+entirely missing. Content coaching remains Go's deterministic `coaching-1` function; the Python content
+coaching package is a placeholder. A generic supporting span always receives wording about a measured
+outcome, and a gap is described as an honest admission, neither of which is justified solely by the
+span kind. Model-backed evidence extraction makes those generic assumptions especially weak.
+
+Sources: [coaching.go](../../services/platform/internal/evaluation/coaching.go),
+[Python coaching](../../services/intelligence/src/prepeet_ai/coaching/__init__.py),
+[redo.go](../../services/platform/internal/interview/redo.go),
+[evaluation evidence](../../services/intelligence/src/prepeet_ai/evaluation/evidence.py).
+
+Required delivery: neutral coaching grounded in the actual span and criterion, semantic rewrite support
+behind fact-preservation validation, and explicit results framing for incomplete/provider-failed practice.
+Retakes must be exercised under the structured controller as one question/answer, including the required
+closing disclosure and no remaining full-interview coverage obligations falsely blamed on the candidate.
+
+### P2 — Documentation and test claims overstate readiness
+
+The controller architecture says both that implementation is complete and that no deployment enables
+it. Published 2.0 plans and local structured-practice configuration contradict the latter. Several
+delivery checkboxes describe a library/port as if the consuming product path were complete.
+
+The passing original tests missed ordering across the model/agent/Go boundary. They did not qualify a
+real model-generated proposal against the actual controller after real recognition. The browser tests
+cover screens, not a full provider-backed interview. A release gate needs one composed, grounded
+practice session driven through the actual cross-language protocol and a measured provider route.
+
+## Recommended implementation order
+
+1. Ship and verify the runtime corrections in this review together, then qualify the selected model
+   route using the real prompt and Go validator. Reproduce the reported clarification conversation.
+2. Complete proposal retries, accepted/heard history, restart reconstruction and explicit provider
+   failure states. These determine whether the interviewer can reliably listen and respond.
+3. Close speech assembly/explicit-control gaps and record coverage only when an opportunity is delivered.
+4. Finish pinned personal requirements and prior-practice targeting, then deepen content coaching.
+5. Update the criterion matrix from cross-component evidence and conduct real voice/accessibility
+   sessions. Passing fake-provider tests alone does not establish interview quality.
+
+## Validation record
+
+The review runs the full Python intelligence tests; Go interview, API, evaluation and progression tests;
+database-backed interview/API integration tests; practice-related browser component tests; and Python
+and TypeScript type checks. Exact final results are recorded in the accompanying change summary.
+No production data was changed, no deployment performed, and no live model/audio-provider quality
+claim is made by this report.

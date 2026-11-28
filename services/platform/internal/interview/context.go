@@ -29,7 +29,14 @@ const ContextSchemaVersion = "controller-context-1"
 
 // CoverageBrief is one obligation as the model sees it.
 type CoverageBrief struct {
-	ID       string         `json:"id"`
+	ID string `json:"id"`
+	// StageID is the stage that owns this item, and so the only stage a
+	// proposal may name it in. The ledger spans the whole plan while a
+	// coverage target is judged against the one stage the question enters,
+	// so without this the model is shown topics it cannot tell apart from
+	// the ones it may actually ask about, and an opening question naming any
+	// of them is refused UNKNOWN_COVERAGE_ITEM with nothing to learn from.
+	StageID  string         `json:"stage_id"`
 	Required bool           `json:"required"`
 	Priority int            `json:"priority"`
 	Status   CoverageStatus `json:"status"`
@@ -72,6 +79,9 @@ type ControllerContext struct {
 	// landed in. They differ at every stage boundary.
 	StageID   string `json:"stage_id"`
 	StageKind string `json:"stage_kind"`
+	// CurrentStageID is where non-question actions belong. StageID may
+	// already name the next stage when the last question spent this one's budget.
+	CurrentStageID string `json:"current_stage_id"`
 
 	// AllowedActions is what is admissible right now, computed rather than
 	// described. Offering an action the validator would refuse wastes a
@@ -243,6 +253,7 @@ func Project(inputs ProjectionInputs) ControllerContext {
 
 		Phase:           inputs.State.Phase,
 		StageID:         inputs.State.Stage.ID,
+		CurrentStageID:  inputs.State.Stage.ID,
 		RemainingMS:     standing.RemainingMS,
 		Threshold:       standing.Threshold,
 		MustWrapUp:      standing.MustWrapUp,
@@ -448,9 +459,11 @@ func allowedActions(phase Phase, standing TimeStanding, questionsLeft int) []Act
 // order so two projections of one interview agree.
 func coverageBriefs(plan Plan, ledger *Coverage) []CoverageBrief {
 	dimensions := map[string][]string{}
+	owner := map[string]string{}
 	for _, stage := range plan.Stages {
 		for _, item := range stage.CoverageItems {
 			dimensions[item.ID] = item.ExplorationDimensions
+			owner[item.ID] = stage.ID
 		}
 	}
 
@@ -458,7 +471,8 @@ func coverageBriefs(plan Plan, ledger *Coverage) []CoverageBrief {
 	briefs := make([]CoverageBrief, 0, len(entries))
 	for _, entry := range entries {
 		brief := CoverageBrief{
-			ID: entry.ID, Required: entry.Required, Priority: entry.Priority,
+			ID: entry.ID, StageID: owner[entry.ID],
+			Required: entry.Required, Priority: entry.Priority,
 			Status: entry.Status, Dimensions: dimensions[entry.ID],
 			UnreachedReason: entry.UnreachedReason, Explanation: entry.Explanation,
 		}

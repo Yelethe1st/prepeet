@@ -38,6 +38,46 @@ class ProviderConfig:
         return bool(self.deepgram_api_key and self.cartesia_api_key)
 
 
+def _timing(value: object, fallback: float) -> float:
+    """One timing, or the fallback where the provider gave none.
+
+    The plugin writes NOT_GIVEN rather than zero for a timing it does not
+    have, so the test is whether a real number arrived, not whether the
+    attribute exists. bool is excluded because it is an int and a word
+    starting at "True" is nonsense.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return fallback
+    return float(value)
+
+
+def words_of(alternative: object) -> list[tuple[str, float, float, float]]:
+    """Map one alternative's words onto the tuples segment_from_deepgram takes.
+
+    Each word arrives as TimedString, a str subclass carrying its own
+    alignment: the word is the string itself rather than a `.word` attribute,
+    and its timings are absent rather than zero when the provider omitted
+    them. Reading `.word` raised AttributeError inside a task nobody awaited,
+    which cost the entire answer and ended the interview as though the
+    candidate had said nothing at all.
+
+    A word missing its alignment is carried at the segment's own start rather
+    than dropped: less precision about where in the answer it fell, never the
+    loss of the sentence it belonged to.
+    """
+    spoken = getattr(alternative, "words", None) or []
+    overall = _timing(getattr(alternative, "confidence", None), 0.0)
+    return [
+        (
+            str(word),
+            _timing(getattr(word, "start_time", None), 0.0),
+            _timing(getattr(word, "end_time", None), 0.0),
+            _timing(getattr(word, "confidence", None), overall),
+        )
+        for word in spoken
+    ]
+
+
 def segment_from_deepgram(  # pragma: no cover - mapping over a live plugin event
     text: str,
     words: list[tuple[str, float, float, float]],

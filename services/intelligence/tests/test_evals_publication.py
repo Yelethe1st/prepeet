@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import datetime
 import hashlib
 import json
 import pathlib
@@ -187,7 +188,15 @@ class TestPublicationIsBlockedWithoutAnEvaluationReport:
         self, record: dict[str, Any], tree: pathlib.Path
     ) -> None:
         """An approval cannot be reused indefinitely on one old run."""
-        refusals = _refusals(record, tree, today="2026-12-01")
+        # Dated here rather than taken from the committed report, which is
+        # regenerated on its own cadence: a fixed "today" measured against
+        # whatever date it last carried stopped being old the day it was rerun.
+        old = _covering_report(tree)
+        old["generated"] = "2026-09-01"
+        age_limit_plus_one = datetime.date(2026, 9, 1) + datetime.timedelta(
+            days=POLICY.maximum_report_age_days + 1
+        )
+        refusals = _refusals(record, tree, report=old, today=age_limit_plus_one.isoformat())
 
         assert any(r.startswith(publication.REPORT_EXPIRED) for r in refusals)
 

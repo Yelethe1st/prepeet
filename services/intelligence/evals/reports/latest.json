@@ -2299,7 +2299,7 @@
     }
   ],
   "failures": [],
-  "generated": "2026-09-11",
+  "generated": "2026-11-28",
   "governed_inputs": {
     "articulation_policy_version": "articulation-practice-v1",
     "calculation_version": "articulation-features-v2",

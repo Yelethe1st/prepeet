@@ -579,8 +579,78 @@ local-ports: ## Show which local stack host ports are free and which are taken
 
 # ------------------------------------------------------------------ run local
 
+# Stopping and diagnosing a stack the previous `make dev` left behind. The
+# holder-finding is a script rather than a recipe because both targets and the
+# preflight need the same answer, and a shell function that long is not
+# something to keep three copies of. tools/dev/holders.sh says why it decides
+# what it does.
+DEV_HOLDERS := ./tools/dev/holders.sh "$(CURDIR)"
+
+.PHONY: dev-ports
+dev-ports: ## Show what from this checkout is holding the deployables' ports
+	@holders=$$($(DEV_HOLDERS)); \
+	if [ -z "$$holders" ]; then \
+		echo "  web 3000, api 8080 and intelligence 50051 are free of this checkout."; \
+	else \
+		echo "$$holders" | while read -r name port pid pgid cwd; do \
+			printf '  %-13s %-6s pid %-7s group %-7s %s\n' \
+				"$$name" "$$port" "$$pid" "$$pgid" "$$cwd"; \
+		done; \
+	fi
+
+.PHONY: dev-stop
+dev-stop: ## Stop a stack a previous `make dev` left running
+	@holders=$$($(DEV_HOLDERS)); \
+	if [ -z "$$holders" ]; then \
+		echo "  nothing from this checkout is holding the deployables' ports."; \
+		exit 0; \
+	fi; \
+	echo "$$holders" | while read -r name port pid pgid cwd; do \
+		printf '  stopping %-13s port %-6s pid %-7s group %s\n' \
+			"$$name" "$$port" "$$pid" "$$pgid"; \
+	done; \
+	groups=$$(echo "$$holders" | awk '{ print $$4 }' | sort -u); \
+	for pgid in $$groups; do kill -TERM -"$$pgid" 2>/dev/null || true; done; \
+	for _ in 1 2 3 4 5 6 7 8 9 10; do \
+		sleep 0.5; \
+		[ -z "$$($(DEV_HOLDERS))" ] && break; \
+	done; \
+	if [ -n "$$($(DEV_HOLDERS))" ]; then \
+		echo "  they did not stop on TERM, so KILL it is."; \
+		for pgid in $$groups; do kill -KILL -"$$pgid" 2>/dev/null || true; done; \
+		sleep 1; \
+	fi; \
+	if [ -n "$$($(DEV_HOLDERS))" ]; then \
+		echo "  something is still holding a port; 'make dev-ports' says what."; \
+		exit 1; \
+	fi; \
+	echo "  stopped."
+
+.PHONY: dev-preflight
+dev-preflight: ## Refuse to start when a previous stack is still running
+	@holders=$$($(DEV_HOLDERS)); \
+	if [ -z "$$holders" ]; then exit 0; fi; \
+	echo ""; \
+	echo "  A stack from this checkout is already running:"; \
+	echo ""; \
+	echo "$$holders" | while read -r name port pid pgid cwd; do \
+		printf '    %-13s port %-6s pid %-7s group %s\n' \
+			"$$name" "$$port" "$$pid" "$$pgid"; \
+	done; \
+	echo ""; \
+	echo "  A second one binds nothing and takes itself down again, so this"; \
+	echo "  stops here rather than showing you a bind error about a process you"; \
+	echo "  did not know was alive. A stack outlives its make when make is killed"; \
+	echo "  from another terminal: Ctrl-C reaches the recipe trap, an outside"; \
+	echo "  kill does not, and the children keep their ports."; \
+	echo ""; \
+	echo "  Stop it with:  make dev-stop"; \
+	echo ""; \
+	exit 1
+
 .PHONY: dev
 dev: ## Start the whole stack: infrastructure, migrations, content, deployables, interviewer
+	@$(MAKE) --no-print-directory dev-preflight
 	@$(MAKE) --no-print-directory local-up
 	@$(MAKE) --no-print-directory migrate
 	@# Idempotent, and not optional. Without the artifacts the registry resolves

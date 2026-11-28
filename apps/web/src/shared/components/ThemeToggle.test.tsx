@@ -2,12 +2,13 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { STORAGE_KEY } from "../themePreference";
+import { COOKIE_NAME, STORAGE_KEY } from "../themePreference";
 import { ThemeToggle } from "./ThemeToggle";
 
 describe("the theme toggle", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    document.cookie = `${COOKIE_NAME}=; Max-Age=0; Path=/`;
     document.documentElement.removeAttribute("data-theme");
   });
 
@@ -49,6 +50,8 @@ describe("the theme toggle", () => {
 
     render(<ThemeToggle />);
 
+    expect(document.cookie).toContain(`${COOKIE_NAME}=light`);
+    expect(document.documentElement).toHaveAttribute("data-theme", "light");
     expect(
       screen.getByRole("button", { name: "Switch to the dark theme" }),
     ).toBeInTheDocument();
@@ -86,6 +89,9 @@ describe("the theme toggle", () => {
 
     act(() => {
       window.localStorage.setItem(STORAGE_KEY, "light");
+      // Cookies are shared by tabs, so the other tab's setTheme call has
+      // already updated this document's cookie when the storage event arrives.
+      document.cookie = `${COOKIE_NAME}=light; Path=/`;
       window.dispatchEvent(
         new StorageEvent("storage", { key: STORAGE_KEY, newValue: "light" }),
       );

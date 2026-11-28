@@ -23,11 +23,27 @@ export const DEFAULT_THEME: Theme = "dark";
  * used the prototype keeps its preference. */
 export const STORAGE_KEY = "prepeet.theme";
 
+/**
+ * The server-readable copy of the preference.
+ *
+ * Keeping the same name as localStorage makes it clear that these are two
+ * representations of one choice, not two settings with different meanings.
+ */
+export const COOKIE_NAME = STORAGE_KEY;
+
+/** One year; choosing a theme is a durable preference. */
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
+
 /** The attribute the stylesheets key off. */
 const ATTRIBUTE = "data-theme";
 
 function isTheme(value: unknown): value is Theme {
   return value === "light" || value === "dark";
+}
+
+/** Resolve the untrusted value sent in the request cookie. */
+export function themeFromCookie(value: string | undefined): Theme {
+  return isTheme(value) ? value : DEFAULT_THEME;
 }
 
 /**
@@ -47,6 +63,29 @@ function stored(): Theme | null {
   }
 }
 
+/** The cookie is the server's source of truth for the next page request. */
+function storedCookie(): Theme | null {
+  try {
+    const prefix = `${COOKIE_NAME}=`;
+    const value = document.cookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(prefix))
+      ?.slice(prefix.length);
+    return isTheme(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistCookie(theme: Theme): void {
+  try {
+    document.cookie = `${COOKIE_NAME}=${theme}; Path=/; Max-Age=${COOKIE_MAX_AGE_SECONDS}; SameSite=Lax`;
+  } catch {
+    // The theme still applies for this page when cookies are unavailable.
+  }
+}
+
 /**
  * resolveTheme decides which theme to render.
  *
@@ -57,7 +96,7 @@ function stored(): Theme | null {
  * sticks.
  */
 export function resolveTheme(): Theme {
-  return stored() ?? DEFAULT_THEME;
+  return storedCookie() ?? stored() ?? DEFAULT_THEME;
 }
 
 /** applyTheme puts the theme on the document. */
@@ -83,12 +122,24 @@ const listeners = new Set<() => void>();
  * header's click.
  */
 export function subscribeToTheme(listener: () => void): () => void {
+  // Migrate preferences saved before the server-readable cookie existed. This
+  // can happen after hydration: the server already rendered a safe default,
+  // and every subsequent request will render the migrated choice directly.
+  const theme = resolveTheme();
+  applyTheme(theme);
+  persistCookie(theme);
+
+  const onStorage = () => {
+    applyTheme(resolveTheme());
+    listener();
+  };
+
   listeners.add(listener);
-  window.addEventListener("storage", listener);
+  window.addEventListener("storage", onStorage);
 
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", listener);
+    window.removeEventListener("storage", onStorage);
   };
 }
 
@@ -105,32 +156,8 @@ export function setTheme(theme: Theme): void {
   } catch {
     // Deliberately ignored. See above.
   }
+  persistCookie(theme);
   applyTheme(theme);
 
   for (const listener of listeners) listener();
 }
-
-/**
- * themeScript runs in the document head, before anything paints.
- *
- * It exists because the alternative is a flash of the wrong theme: React sets
- * the attribute after hydration, and the page is visible well before that. A
- * white flash before a dark page is unpleasant, and a dark flash before a light
- * one is worse for anybody who chose light because bright is painful.
- *
- * It duplicates the logic above rather than importing it, because it must run
- * as a string in the head with no module loading. The duplication is small,
- * deliberate, and held to the module by tests that run this string and compare
- * the result.
- */
-export const themeScript = `
-try {
-  var stored = window.localStorage.getItem(${JSON.stringify(STORAGE_KEY)});
-} catch (e) {
-  var stored = null;
-}
-document.documentElement.setAttribute(
-  ${JSON.stringify(ATTRIBUTE)},
-  stored === "light" || stored === "dark" ? stored : ${JSON.stringify(DEFAULT_THEME)}
-);
-`;

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 
 import type { OAuthProviders } from "@/lib/auth/api";
 import { listOAuthProviders } from "@/lib/auth/api";
@@ -74,10 +75,21 @@ function remember(answer: OAuthProviders): void {
 /** How long an answer is trusted without asking again. */
 const STALE_AFTER = 5 * 60 * 1000;
 
+// React uses the server snapshot for the browser's hydration render, then
+// switches to the client snapshot. That makes browser-only storage available
+// immediately after hydration without making the first client tree differ
+// from the HTML the server sent.
+const subscribeToHydration = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export function useOAuthProviders() {
-  // Read once per mount rather than during every render: storage is a side
-  // effect, and reading it repeatedly would make this impure.
-  const cached = typeof window === "undefined" ? null : remembered();
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    clientSnapshot,
+    serverSnapshot,
+  );
+  const cached = hydrated ? remembered() : null;
 
   return useQuery({
     queryKey: ["oauth-providers"],
@@ -90,7 +102,14 @@ export function useOAuthProviders() {
     // looking at the page.
     staleTime: STALE_AFTER,
     ...(cached
-      ? { initialData: cached.answer, initialDataUpdatedAt: cached.at }
+      ? {
+          initialData: cached.answer,
+          initialDataUpdatedAt: cached.at,
+          // If hydration already created the query in its pending state,
+          // initialData no longer initializes it. Placeholder data covers that
+          // one transition while the request already in flight completes.
+          placeholderData: cached.answer,
+        }
       : {}),
   });
 }

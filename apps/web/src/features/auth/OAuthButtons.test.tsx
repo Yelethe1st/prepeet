@@ -1,6 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { act } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/lib/auth/api";
@@ -257,6 +260,50 @@ describe("the provider buttons, remembered", () => {
       screen.getByRole("button", { name: "Continue with Google" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/checking which sign-in options/i)).toBeNull();
+  });
+
+  it("hydrates the server loading state before reading remembered buttons", async () => {
+    localStorage.setItem(
+      "prepeet.oauth-providers",
+      JSON.stringify({
+        answer: { providers: [{ id: "google", label: "Google" }] },
+        at: Date.now(),
+      }),
+    );
+    vi.mocked(api.listOAuthProviders).mockReturnValue(new Promise(() => {}));
+
+    const tree = (
+      <QueryProvider>
+        <OAuthButtons />
+      </QueryProvider>
+    );
+    const serverHtml = renderToString(tree);
+    expect(serverHtml).toContain('aria-busy="true"');
+
+    const container = document.createElement("div");
+    container.innerHTML = serverHtml;
+    document.body.append(container);
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, tree);
+    });
+
+    expect(
+      consoleError.mock.calls.some((call) =>
+        String(call[0]).includes("Hydration failed"),
+      ),
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: "Continue with Google" }),
+    ).toBeInTheDocument();
+
+    await act(async () => root?.unmount());
+    container.remove();
+    consoleError.mockRestore();
   });
 
   it("remembers what it was told, for next time", async () => {

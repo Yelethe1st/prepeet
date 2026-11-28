@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import { Figtree, Fraunces, JetBrains_Mono } from "next/font/google";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import "@/shared/styles/theme.css";
 
-import { DEFAULT_THEME, themeScript } from "@/shared/themePreference";
+import { COOKIE_NAME, themeFromCookie } from "@/shared/themePreference";
 import { ClientTracing } from "@/lib/api/ClientTracing";
 import { QueryProvider } from "@/lib/api/QueryProvider";
 
@@ -59,37 +59,26 @@ export const metadata: Metadata = {
  * `lang` is set explicitly because assistive technology chooses a voice from it,
  * and the product is en-GB first.
  *
- * The theme attribute is written twice on purpose. It is rendered here so the
- * server-rendered markup already carries the default, and then corrected by the
- * inline script before the page paints if the person has chosen otherwise.
- * Without the script there is a flash of the default theme on every load for
- * anybody who chose the other one; without the attribute the server renders a
- * document with no theme at all, which the script then fixes but which is what
- * a client with scripting disabled is left with.
+ * The theme comes from a cookie so the server sends the selected palette in
+ * the initial markup. That avoids both a flash of the default theme and an
+ * inline script in React's client-rendered tree.
  */
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const cookieStore = await cookies();
+  const theme = themeFromCookie(cookieStore.get(COOKIE_NAME)?.value);
+
   return (
     <html
       lang="en-GB"
-      data-theme={DEFAULT_THEME}
+      data-theme={theme}
       // The three font variables land on the document element, which is where
       // tokens.css reads them from.
       className={`${sans.variable} ${display.variable} ${mono.variable}`}
-      suppressHydrationWarning
     >
-      <head>
-        {/*
-          Runs before anything paints. suppressHydrationWarning is on the html
-          element rather than here: the script changes the attribute React
-          rendered, which is exactly its job, and React would otherwise report
-          the difference as a hydration mismatch.
-        */}
-        <Script
-          id="prepeet-theme"
-          strategy="beforeInteractive"
-          dangerouslySetInnerHTML={{ __html: themeScript }}
-        />
-      </head>
       {/*
         Browser extensions write to the body element before React hydrates.
         ColorZilla stamps cz-shortcut-listen, password managers and grammar

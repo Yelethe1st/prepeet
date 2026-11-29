@@ -109,3 +109,12 @@ it("raises, assigns, resolves and lists re-reviews on their routes", async () =>
     "/campaigns/cmp-1/sessions/ses-1/re-reviews",
   );
 });
+
+it("reads a campaign's equivalence report by campaign", async () => {
+  const { fetchEquivalence } = await import("./api");
+  vi.mocked(apiFetch).mockResolvedValue({} as never);
+
+  await fetchEquivalence("cmp-1");
+
+  expect(apiFetch).toHaveBeenLastCalledWith("/campaigns/cmp-1/equivalence");
+});

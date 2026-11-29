@@ -71,3 +71,44 @@ describe("the live shell's exit", () => {
     });
   });
 });
+
+describe("replay and context", () => {
+  it("replays from the cursor it was given and returns only the events", async () => {
+    // A reconnect resumes after what the browser already holds; asking from
+    // the start would replay answers the candidate has already seen accepted.
+    const { replayEvents } = await import("./api");
+    vi.mocked(apiFetch).mockResolvedValue({
+      events: [{ event_id: "evt-9" }],
+    } as never);
+
+    const events = await replayEvents("ses-6", 2, 14);
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/interviews/ses-6/events?after_epoch=2&after_sequence=14",
+    );
+    expect(events).toEqual([{ event_id: "evt-9" }]);
+  });
+
+  it("resolves the live surface's names from all three catalogues", async () => {
+    const { fetchLiveContext } = await import("./api");
+    vi.mocked(apiFetch).mockImplementation(async (path: string) => {
+      if (path === "/catalog/personas") return { personas: ["p"] } as never;
+      if (path === "/catalog/roles") return { roles: ["r"] } as never;
+      return { shapes: ["s"] } as never;
+    });
+
+    const context = await fetchLiveContext();
+
+    expect(
+      vi
+        .mocked(apiFetch)
+        .mock.calls.map((call) => call[0])
+        .sort(),
+    ).toEqual([
+      "/catalog/interview-shapes",
+      "/catalog/personas",
+      "/catalog/roles",
+    ]);
+    expect(context).toEqual({ personas: ["p"], roles: ["r"], shapes: ["s"] });
+  });
+});

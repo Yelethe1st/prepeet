@@ -38,3 +38,24 @@ describe("the delivery reads", () => {
     expect(apiFetch).toHaveBeenCalledWith("/me/delivery-baseline");
   });
 });
+
+describe("insight feedback", () => {
+  it("records a verdict with a PUT, so answering twice replaces the first", async () => {
+    const { recordInsightFeedback } = await import("./api");
+    vi.mocked(apiFetch).mockResolvedValue(undefined as never);
+
+    await recordInsightFeedback("ses-2", {
+      insight_kind: "drill",
+      insight_key: "pace",
+      helpful: false,
+    });
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/interviews/ses-2/delivery/feedback",
+      {
+        method: "PUT",
+        body: { insight_kind: "drill", insight_key: "pace", helpful: false },
+      },
+    );
+  });
+});

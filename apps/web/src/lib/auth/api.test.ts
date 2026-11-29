@@ -212,3 +212,67 @@ describe("token flow api", () => {
     });
   });
 });
+
+describe("provider sign-in api", () => {
+  it("lists providers with a GET, so the screen can draw its buttons", async () => {
+    const { listOAuthProviders } = await import("./api");
+    await listOAuthProviders();
+
+    const [url, init] = lastCall();
+    expect(url).toContain("/api/v1/auth/oauth/providers");
+    expect(init.method ?? "GET").toBe("GET");
+  });
+
+  it("starts a provider sign-in with where it began", async () => {
+    const { startOAuth } = await import("./api");
+    await startOAuth("google", "/dashboard");
+
+    const [url, init] = lastCall();
+    expect(url).toContain("/api/v1/auth/oauth/google/start");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      redirect_to: "/dashboard",
+    });
+  });
+
+  it("starts with an empty body when there is nowhere to return to", async () => {
+    // An absent redirect_to is the server's default, and sending
+    // `redirect_to: undefined` would serialise to the same thing by accident
+    // rather than by intent.
+    const { startOAuth } = await import("./api");
+    await startOAuth("google");
+
+    const [, init] = lastCall();
+    expect(JSON.parse(init.body as string)).toEqual({});
+  });
+
+  it("completes a provider sign-in with its state and code", async () => {
+    const { completeOAuth } = await import("./api");
+    await completeOAuth("google", "st_x", "code_x");
+
+    const [url, init] = lastCall();
+    expect(url).toContain("/api/v1/auth/oauth/google/callback");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      state: "st_x",
+      code: "code_x",
+    });
+  });
+});
+
+describe("name api", () => {
+  it("replaces both halves of the name with a PUT", async () => {
+    // Both halves, because a partial update could not tell "clear my
+    // surname" from "leave it alone".
+    const { saveName } = await import("./api");
+    await saveName({ first_name: "Ada", last_name: "" });
+
+    const [url, init] = lastCall();
+    expect(url).toContain("/api/v1/me/name");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body as string)).toEqual({
+      first_name: "Ada",
+      last_name: "",
+    });
+  });
+});

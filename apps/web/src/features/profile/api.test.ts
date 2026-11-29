@@ -135,3 +135,28 @@ describe("reviewFact", () => {
     });
   });
 });
+
+describe("the profile record", () => {
+  it("reads the caller's own profile", async () => {
+    const { getProfile } = await import("./api");
+    vi.mocked(apiFetch).mockResolvedValue({} as never);
+
+    await getProfile();
+
+    expect(apiFetch).toHaveBeenLastCalledWith("/me/profile");
+  });
+
+  it("saves the whole record with a PUT rather than patching fields", async () => {
+    // Whole-record, so two tabs cannot assemble a profile neither displayed.
+    const { saveProfile } = await import("./api");
+    const profile = { disciplines: [], target_roles: [] } as never;
+    vi.mocked(apiFetch).mockResolvedValue(profile);
+
+    await saveProfile(profile);
+
+    expect(apiFetch).toHaveBeenLastCalledWith("/me/profile", {
+      method: "PUT",
+      body: profile,
+    });
+  });
+});

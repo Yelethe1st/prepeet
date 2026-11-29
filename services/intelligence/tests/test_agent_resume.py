@@ -34,7 +34,7 @@ QUESTION = {
 DISCLOSURE = {
     "speaker": "interviewer",
     "text": "This session is recorded.",
-    "action": "give_disclosure",
+    "action": "give_obliged_disclosure",
     "segment_ids": ["s1"],
     "start_ms": 0,
 }
@@ -85,6 +85,13 @@ class RecordingInterviewer:
     def restore(self, conversation: list[dict[str, object]]) -> None:
         """Keep what the conversation handed over."""
         self.restored = list(conversation)
+
+    def heard(self, text: str, action: str) -> None:
+        """Nothing to keep here."""
+
+    async def reconsider(self, reason: str) -> Turn | None:
+        """Nothing else to propose."""
+        return None
 
     async def opening(self) -> Turn:
         """Count openings; there must be none on a resume."""
@@ -221,7 +228,7 @@ def test_the_model_resumes_from_the_exchange_it_was_part_of() -> None:
     the disclosure, which the live loop never shows the model, and not an
     answer still being given.
     """
-    model = FakeModel(['{"action":"follow_up","text":"Why a queue?"}'])
+    model = FakeModel(['{"action":"follow_up","reason_code":"PROBE","question":"Why a queue?"}'])
     interviewer = ModelInterviewer(brief=BRIEF, complete=model, context=dict(CONTEXT))
 
     interviewer.restore([DISCLOSURE, QUESTION, ANSWER])

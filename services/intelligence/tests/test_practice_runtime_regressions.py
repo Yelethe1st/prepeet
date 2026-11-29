@@ -136,6 +136,12 @@ def test_live_loop_refreshes_after_the_answer_before_calling_the_model() -> None
         def context_changed(self, context: dict[str, object]) -> None:
             self.context = context
 
+        def heard(self, text: str, action: str) -> None:
+            pass
+
+        async def reconsider(self, reason: str) -> Turn | None:
+            return None
+
         async def opening(self) -> Turn:
             return Turn(text="Tell me about your project.", latency_ms=0)
 

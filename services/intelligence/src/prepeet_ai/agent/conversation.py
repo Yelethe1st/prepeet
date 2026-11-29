@@ -114,6 +114,37 @@ RESULT_STALE = "refused_stale_recompute"
 Go separates recomputable from terminal precisely so this branch exists: the
 model was not wrong, the world moved while it was thinking."""
 
+RESULT_TERMINAL = "refused_terminal"
+
+# Refusals a different proposal cannot fix. Each has its own answer: an owed
+# disclosure is given, a passed deadline ends the interview, and the rest
+# are the agent misaddressing the platform, which deciding again would only
+# repeat.
+_NOT_RECOMPUTABLE = frozenset(
+    {
+        REASON_OBLIGATION_OWED,
+        REASON_PAST_HARD_DEADLINE,
+        "CONTROLLER_NOT_DRIVING",
+        "WRONG_SESSION",
+        "UNKNOWN_SCHEMA",
+        "MISSING_PROVENANCE",
+        "NO_PROPOSAL_IDENTIFIER",
+    }
+)
+
+
+def _recomputable(outcome: dict[str, object]) -> bool:
+    """Whether deciding again against fresh state could change the answer.
+
+    Stale always can: the state moved. A terminal refusal can when it is
+    about the proposal itself, a repeat, the wrong stage, a spent budget, and
+    cannot when it is about the session or the agent.
+    """
+    result = outcome.get("result")
+    if result == RESULT_STALE:
+        return True
+    return result == RESULT_TERMINAL and outcome.get("reason_code") not in _NOT_RECOMPUTABLE
+
 
 def _heard(authorized: str, spoken: int | Spoken) -> tuple[str, int, bool]:
     """What reached the candidate, how long it played, and whether it was cut.
@@ -320,14 +351,38 @@ class Conversation:
                     return stage
         return str(self._context.get("stage_id", ""))
 
+    def _bound(self, turn: Turn) -> Turn:
+        """Stamp a generated turn with the state it was decided against.
+
+        Taken from the projection the interviewer was just prompted with, so a
+        proposal says which state the model actually saw. Proposing it later
+        against a fresher cursor would claim a state the model never saw, and
+        the one check that catches a question overtaken by events would pass
+        it.
+        """
+        return replace(
+            turn,
+            binding={
+                "connection_epoch": self._context.get("connection_epoch", 0),
+                "based_on_cursor": self._context.get("based_on_cursor", 0),
+                "expected_state_digest": self._context.get("expected_state_digest", ""),
+            },
+        )
+
     def _proposal(self, turn: Turn) -> dict[str, object]:
-        """The typed proposal for this turn, bound to the current projection."""
+        """The typed proposal for this turn.
+
+        Bound to the state the turn was generated against when it was
+        generated, and to the projection as it stands for words nobody
+        generated.
+        """
+        state = turn.binding if turn.binding is not None else self._context
         return {
             "schema_version": PROPOSAL_SCHEMA_VERSION,
             "proposal_id": str(uuid.uuid4()),
-            "connection_epoch": self._context.get("connection_epoch", 0),
-            "based_on_cursor": self._context.get("based_on_cursor", 0),
-            "expected_state_digest": self._context.get("expected_state_digest", ""),
+            "connection_epoch": state.get("connection_epoch", 0),
+            "based_on_cursor": state.get("based_on_cursor", 0),
+            "expected_state_digest": state.get("expected_state_digest", ""),
             "action": turn.action,
             "stage_id": self._stage_for(turn),
             "content": turn.text,
@@ -360,11 +415,13 @@ class Conversation:
             },
         }
 
-    async def _authorize(self, turn: Turn) -> dict[str, object] | None:
-        """Submit the turn as a proposal and answer the directive, if any.
+    async def _authorize(self, turn: Turn) -> tuple[Turn, dict[str, object]] | None:
+        """Submit the turn as a proposal and answer what was authorized, if anything.
 
-        None means refused, and the caller must not speak. Callers check
-        _controlled first, so None is never confused with "no controller".
+        Answers the turn that was accepted, which after a recomputation is not
+        the one passed in, and its directive. None means refused, and the
+        caller must not speak. Callers check _controlled first, so None is
+        never confused with "no controller".
 
         A model's reply is a suggestion until Go has validated it against the
         state it was computed from and committed a record of what the
@@ -372,45 +429,62 @@ class Conversation:
         command, which is a control signal a model can emit by accident into
         a live interview.
 
-        A stale refusal is answered by doing what it asks: reading the state
-        again and proposing against that. Resubmitting the same words is
-        sound here because of what can and cannot move the fold during this
-        call - the agent's own segments and boundaries are posted after a
-        directive is accepted, and the candidate's are posted by the loop
-        that called this, so neither is in flight. What remains is a pause, a
-        reconnect or another worker, none of which changes what there is to
-        ask. A second stale refusal means the session is moving faster than
-        the agent can propose into, and silence is then the honest outcome
-        rather than a third guess.
+        A generated turn is proposed against the state it was generated from.
+        If that is refused stale, or refused for something a different
+        proposal could fix, the state is read again and the interviewer
+        decides again, once, told why. Resubmitting the same words with a
+        newer cursor used to be the answer to staleness, which turned "the
+        session moved while you were deciding" into "say it anyway". A second
+        refusal is not met with a third guess while somebody waits.
+
+        Words nobody generated, a pinned disclosure, have nothing to decide
+        again. They are proposed against the state as it stands, and a stale
+        refusal is answered by reading the state and proposing them once more.
         """
-        await self._refresh_context()
+        if turn.binding is None:
+            await self._refresh_context()
         outcome = await self._controller.propose(self._proposal(turn))
         directive = outcome.get("directive")
         if isinstance(directive, dict):
-            return directive
+            return turn, directive
 
-        if outcome.get("result") == RESULT_STALE:
+        if turn.binding is None:
+            if outcome.get("result") == RESULT_STALE:
+                await self._refresh_context()
+                outcome = await self._controller.propose(self._proposal(turn))
+                directive = outcome.get("directive")
+                if isinstance(directive, dict):
+                    return turn, directive
+        elif _recomputable(outcome):
             await self._refresh_context()
-            outcome = await self._controller.propose(self._proposal(turn))
-            directive = outcome.get("directive")
-            if isinstance(directive, dict):
-                return directive
+            reason = str(outcome.get("reason_code") or outcome.get("result") or "")
+            again = await self._interviewer.reconsider(reason)
+            if again is not None:
+                turn = self._bound(again)
+                outcome = await self._controller.propose(self._proposal(turn))
+                directive = outcome.get("directive")
+                if isinstance(directive, dict):
+                    return turn, directive
 
         # A required disclosure standing between the interview and what the
         # model wanted to say. The words are pinned and in the projection, so
         # the agent gives them without asking a model, which is also what
-        # makes the disclosure survive a provider outage. Then the original
-        # turn is proposed again, once.
+        # makes the disclosure survive a provider outage. Then the turn is
+        # proposed again, once, against the state the disclosure left: the
+        # agent moved the session itself, by giving words that do not change
+        # what there is to ask, so this is the one place a generated turn is
+        # rebound rather than decided again.
         blocked = (
             outcome.get("reason_code") == REASON_OBLIGATION_OWED
             and turn.action != ACTION_GIVE_DISCLOSURE
         )
         if blocked and await self._give_owed_disclosures():
+            turn = replace(turn, binding=None)
             await self._refresh_context()
             outcome = await self._controller.propose(self._proposal(turn))
             directive = outcome.get("directive")
             if isinstance(directive, dict):
-                return directive
+                return turn, directive
 
         if outcome.get("reason_code") == REASON_PAST_HARD_DEADLINE:
             # The ceiling is reached and the controller will accept nothing
@@ -438,13 +512,13 @@ class Conversation:
             return
         if turn.action == "end_session":
             await self._give_owed_disclosures(due_now_only=False)
-        directive = await self._authorize(turn)
-        if directive is None:
-            # Refused. Silence is the correct outcome: the fallback for a
-            # refusal is a different proposal, not the refused words spoken
-            # anyway.
+        authorized = await self._authorize(turn)
+        if authorized is None:
+            # Refused, and recomputed once already where that could help.
+            # Silence is the correct outcome: the fallback for a refusal is a
+            # different proposal, not the refused words spoken anyway.
             return
-        await self._say(turn, directive)
+        await self._say(*authorized)
 
     async def _say(self, turn: Turn, directive: dict[str, object] | None = None) -> None:
         # An accepted directive is the authorization, so its content is what
@@ -513,6 +587,10 @@ class Conversation:
             await self._controller.report_speech(
                 directive_id, "interrupted" if interrupted else "completed", heard
             )
+        # What reached the candidate, so it is what the interviewer remembers
+        # saying. Only now, after speech: a draft refused or cut short is not
+        # part of the exchange.
+        self._interviewer.heard(heard, action)
 
     def done_answering(self) -> None:
         """The candidate said, by a control they can reach, that the answer is over.
@@ -707,7 +785,7 @@ class Conversation:
                     if self._controlled:
                         await self._give_owed_disclosures()
                     opening = await self._interviewer.opening()
-                    await self._offer(opening)
+                    await self._offer(self._bound(opening))
                 elif entry == _ENTER_ANSWERING:
                     # The candidate finished and is waiting. Asked now,
                     # against the session as it stands, rather than after
@@ -716,7 +794,7 @@ class Conversation:
                     turn = await self._interviewer.next_question(answered)
                     if turn is None:
                         return
-                    await self._offer(turn)
+                    await self._offer(self._bound(turn))
             if self._ended or self._ran_out_of_time():
                 await self._end_once()
                 return
@@ -737,7 +815,7 @@ class Conversation:
                     turn = await self._interviewer.next_question(answer.text)
                     if turn is None:
                         return
-                    await self._offer(turn)
+                    await self._offer(self._bound(turn))
                     if self._ended or self._ran_out_of_time():
                         return
 
@@ -821,10 +899,10 @@ class Conversation:
                 reason_code="REQUIRED_DISCLOSURE",
                 obligation_id=identifier,
             )
-            directive = await self._authorize(disclosure)
-            if directive is None:
+            authorized = await self._authorize(disclosure)
+            if authorized is None:
                 continue
-            await self._say(disclosure, directive)
+            await self._say(*authorized)
             given = True
             await self._refresh_context()
         return given

@@ -432,7 +432,12 @@ class TestTheLoop:
     """History accumulates, the end is explicit, the cap is the code's."""
 
     def test_the_exchange_is_kept_and_the_end_marker_ends_it(self) -> None:
-        """Turn by turn, the model sees everything said so far."""
+        """Turn by turn, the model sees everything said so far.
+
+        Said, meaning heard: a turn joins the history when the conversation
+        reports the candidate heard it, so each one is reported here as the
+        loop would after speaking it.
+        """
         model = FakeModel(
             ["Welcome. What did you build last year?", "What was hardest?", END_MARKER]
         )
@@ -440,7 +445,10 @@ class TestTheLoop:
 
         async def run() -> list[str | None]:
             first = await interviewer.opening()
+            interviewer.heard(first.text, first.action)
             second = await interviewer.next_question("I built a payments migration.")
+            assert second is not None
+            interviewer.heard(second.text, second.action)
             third = await interviewer.next_question("Cutting over with zero downtime.")
             return [first.text, second.text if second else None, third.text if third else None]
 
@@ -462,14 +470,20 @@ class TestTheLoop:
         assert turn.text == "What did you build?"
 
     def test_the_question_cap_ends_the_interview_whatever_the_model_says(self) -> None:
-        """A model that never sends the marker is stopped by the plan's budget."""
+        """A model that never sends the marker is stopped by the plan's budget.
+
+        The budget counts questions the candidate heard, so each is reported
+        heard as the conversation would.
+        """
         model = FakeModel(["Q?"] * 50)
         interviewer = ModelInterviewer(brief=BRIEF, complete=model, max_questions=3)
 
         async def run() -> int:
-            await interviewer.opening()
+            opening = await interviewer.opening()
+            interviewer.heard(opening.text, opening.action)
             asked = 1
-            while await interviewer.next_question("an answer") is not None:
+            while (turn := await interviewer.next_question("an answer")) is not None:
+                interviewer.heard(turn.text, turn.action)
                 asked += 1
             return asked
 
@@ -576,6 +590,7 @@ class TestARetakeAsksExactlyTheOriginalQuestion:
 
         async def run() -> tuple[str, object]:
             first = await interviewer.opening()
+            interviewer.heard(first.text, first.action)
             second = await interviewer.next_question("I led the payments migration.")
             return first.text, second
 

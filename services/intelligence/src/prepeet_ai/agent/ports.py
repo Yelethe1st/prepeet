@@ -128,6 +128,12 @@ class Turn:
     coverage_targets: tuple[dict[str, object], ...] = ()
     coverage_updates: tuple[dict[str, object], ...] = ()
     requested_wait_ms: int = 0
+    # The state this turn was generated against: connection epoch, cursor and
+    # digest. A model's turn is a decision about that state, so it is proposed
+    # against it, and a stale refusal then means what it says. None for words
+    # nobody generated, a pinned disclosure or a directive being resumed,
+    # which are proposed against the state as it stands.
+    binding: dict[str, object] | None = None
 
 
 ACTION_GIVE_DISCLOSURE = "give_obliged_disclosure"
@@ -150,6 +156,28 @@ class Interviewer(Protocol):
 
     async def next_question(self, candidate_said: str) -> Turn | None:
         """The next question, or None when the interview is over."""
+        ...
+
+    def heard(self, text: str, action: str) -> None:
+        """Be told what the candidate actually heard.
+
+        Called after speech, with the words that reached them: the whole turn,
+        or as far as it got before they interrupted. A draft is not an
+        utterance. Recording every turn as it was generated put refused and
+        half-spoken questions in the history as though they had been asked,
+        and the next question was reasoned from an exchange that never
+        happened. Disclosures are reported too, so an interviewer can decide
+        for itself what to keep.
+        """
+        ...
+
+    async def reconsider(self, reason: str) -> Turn | None:
+        """Decide again, the last turn having been refused for `reason`.
+
+        The refused turn was never heard, so nothing it said is in the
+        history; the reason is said once, for this decision, and not kept.
+        None when there is nothing else to propose.
+        """
         ...
 
     def restore(self, conversation: list[dict[str, object]]) -> None:

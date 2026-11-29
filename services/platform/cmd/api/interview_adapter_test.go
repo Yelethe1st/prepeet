@@ -115,7 +115,7 @@ func TestTheInterviewerIsReadBackAsHeardAndInOrder(t *testing.T) {
 			Payload: json.RawMessage(payload)}
 	}
 	events := []interview.ControlEvent{
-		final("e1", `{"speaker":"interviewer","text":"This session is recorded.","start_ms":0,"action":"give_disclosure"}`),
+		final("e1", `{"speaker":"interviewer","text":"This session is recorded.","start_ms":0,"action":"give_obliged_disclosure"}`),
 		final("e2", `{"speaker":"interviewer","text":"Tell me about","start_ms":3000,"action":"ask_question"}`),
 		final("e3", `{"speaker":"candidate","text":"A queue.","start_ms":6000}`),
 		{EventID: "e4", Type: "turn.boundary", Payload: json.RawMessage(`{"speaker":"candidate"}`)},
@@ -127,7 +127,7 @@ func TestTheInterviewerIsReadBackAsHeardAndInOrder(t *testing.T) {
 	got := interviewerSaid(events)
 
 	want := []interview.InterviewerUtterance{
-		{SegmentID: "e1", Text: "This session is recorded.", Action: "give_disclosure", StartMS: 0},
+		{SegmentID: "e1", Text: "This session is recorded.", Action: "give_obliged_disclosure", StartMS: 0},
 		{SegmentID: "e2", Text: "Tell me about", Action: "ask_question", StartMS: 3000},
 		// A final from before actions were recorded was a question, which is
 		// what the runtime fold reads it as too.

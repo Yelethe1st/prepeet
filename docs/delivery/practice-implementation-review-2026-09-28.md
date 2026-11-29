@@ -110,6 +110,16 @@ passing the refusal reason; maintain heard/accepted history separately from mode
 change the epoch or stage while generation is in flight, reject a question, interrupt a question,
 and verify that future context contains only what was actually heard.
 
+**Addressed 2026-11-29.** A generated turn carries the epoch, cursor and digest it was generated
+against (`Turn.binding`) and is proposed against them. A stale refusal, or a terminal one about the
+proposal itself, is decided again once through `Interviewer.reconsider` with the reason, against a
+re-read projection; a second refusal is silence. Pinned disclosures keep their single resubmission,
+having nothing to decide. The model no longer records its drafts: `Interviewer.heard` adds what the
+candidate heard after speech, interrupted questions as far as they got, and only heard questions
+spend the cap. Evidence: [test_agent_recompute.py](../../services/intelligence/tests/test_agent_recompute.py).
+Not yet done: a visible state for the candidate when both proposals are refused, which belongs with
+the provider-failure blocker below.
+
 ### P1 — Provider failures still resemble ordinary completion
 
 The worker catches brief/model initialization failures and can continue with the scripted interviewer.

@@ -1,0 +1,304 @@
+"""What a refused proposal costs, and what the model is told it said.
+
+Two faults the implementation review found together. A proposal refused as
+stale was relabelled with the fresh cursor and sent again with the same words,
+which turns "the session moved while you were thinking" into "say it anyway".
+And the model's history recorded every draft as though the candidate had heard
+it: a refused question, or one cut off half way, sat in the history as asked,
+so the next question was reasoned from an exchange that never happened.
+
+The contract held here: a model turn is bound to the state it was generated
+against; a refusal a different proposal could fix is recomputed once against
+the state as it now is, with the reason; and the history holds what was heard.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+
+from prepeet_ai.agent.conversation import Conversation
+from prepeet_ai.agent.model import OPENING_PROMPT, ModelInterviewer
+from prepeet_ai.agent.ports import Spoken, Turn
+from test_agent import LIVE_CONTEXT, FakeClock, FakeSTT, FakeTimeline, FakeTTS
+from test_model_interviewer import BRIEF, CONTEXT, FakeModel
+
+
+class MovingTimeline(FakeTimeline):
+    """A session that folds something every time it is read.
+
+    Every read answers a later cursor, which is what a live session looks like
+    to an agent: its own segments, the candidate's, a reconnect. Proposals are
+    answered from a script, then accepted with their own words.
+    """
+
+    def __init__(self, outcomes: list[dict[str, object]]) -> None:
+        """Answer the scripted outcomes in order, then accept."""
+        super().__init__()
+        self.cursor = 10
+        self._outcomes = list(outcomes)
+
+    async def context(self) -> dict[str, object]:
+        """The session, one fold later than last time."""
+        self.cursor += 1
+        return {**LIVE_CONTEXT, "based_on_cursor": self.cursor, "obligations_owed": []}
+
+    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        """Answer the next scripted outcome, or accept."""
+        self.proposals.append(proposal)
+        if self._outcomes:
+            return self._outcomes.pop(0)
+        return {
+            "directive": {
+                "directive_id": f"d{len(self.proposals)}",
+                "action": proposal["action"],
+                "content": proposal["content"],
+            }
+        }
+
+
+class ReconsideringInterviewer:
+    """Proposes one question, and a different one when asked to reconsider."""
+
+    def __init__(self) -> None:
+        """Nothing asked, nothing heard."""
+        self.reasons: list[str] = []
+        self.heard_texts: list[tuple[str, str]] = []
+
+    def context_changed(self, context: dict[str, object]) -> None:
+        """Not needed here."""
+
+    def restore(self, conversation: list[dict[str, object]]) -> None:
+        """Not needed here."""
+
+    def heard(self, text: str, action: str) -> None:
+        """Keep what the conversation reports was heard."""
+        self.heard_texts.append((text, action))
+
+    async def opening(self) -> Turn:
+        """The first draft."""
+        return Turn(text="Tell me about a project.", latency_ms=0, action="ask_question")
+
+    async def next_question(self, candidate_said: str) -> Turn | None:
+        """Not reached in these tests."""
+        return None
+
+    async def reconsider(self, reason: str) -> Turn | None:
+        """A second, different draft, recording why it was asked for."""
+        self.reasons.append(reason)
+        return Turn(text="What did you build last?", latency_ms=0, action="ask_question")
+
+
+def offer_opening(
+    outcomes: list[dict[str, object]],
+) -> tuple[ReconsideringInterviewer, MovingTimeline, FakeTTS]:
+    """Generate the opening against one state, then offer it."""
+    clock = FakeClock()
+    timeline = MovingTimeline(outcomes)
+    tts = FakeTTS(clock)
+    interviewer = ReconsideringInterviewer()
+    context = {**LIVE_CONTEXT, "based_on_cursor": 10, "obligations_owed": []}
+    conversation = Conversation(
+        interviewer, FakeSTT(clock, []), tts, timeline, clock, context=context
+    )
+
+    async def go() -> None:
+        turn = conversation._bound(await interviewer.opening())
+        await conversation._offer(turn)
+
+    asyncio.run(go())
+    return interviewer, timeline, tts
+
+
+STALE = {"result": "refused_stale_recompute", "reason_code": "STALE_CURSOR"}
+REPEATED = {"result": "refused_terminal", "reason_code": "REPEATED_QUESTION"}
+
+
+def test_a_turn_is_proposed_against_the_state_it_was_generated_from() -> None:
+    """Not relabelled with whatever the session has folded since.
+
+    A fresh cursor on an old draft tells the validator the model saw a state
+    it never saw, and the one check that would catch a question overtaken by
+    events then passes it.
+    """
+    _, timeline, _ = offer_opening([])
+
+    assert timeline.proposals[0]["based_on_cursor"] == 10
+
+
+def test_a_stale_refusal_is_recomputed_rather_than_resubmitted() -> None:
+    """The session moved while the model was thinking, so it thinks again."""
+    interviewer, timeline, tts = offer_opening([STALE])
+
+    assert interviewer.reasons == ["STALE_CURSOR"]
+    first, second = timeline.proposals
+    assert first["content"] == "Tell me about a project."
+    # The second is a new decision against the state as it now is, not the
+    # same words with a newer cursor stamped on them.
+    assert second["content"] == "What did you build last?"
+    assert second["based_on_cursor"] > first["based_on_cursor"]
+    assert tts.spoken == ["What did you build last?"]
+
+
+def test_a_refusal_a_different_question_could_fix_is_recomputed_with_its_reason() -> None:
+    """Refused as a repeat: the model is told so, and asks something else."""
+    interviewer, timeline, tts = offer_opening([REPEATED])
+
+    assert interviewer.reasons == ["REPEATED_QUESTION"]
+    assert len(timeline.proposals) == 2
+    assert tts.spoken == ["What did you build last?"]
+
+
+def test_recomputing_is_bounded_to_once() -> None:
+    """A second refusal is not answered with a third guess while somebody waits."""
+    interviewer, timeline, tts = offer_opening([REPEATED, REPEATED])
+
+    assert interviewer.reasons == ["REPEATED_QUESTION"]
+    assert len(timeline.proposals) == 2
+    assert tts.spoken == []
+    assert interviewer.heard_texts == []
+
+
+def test_only_what_was_spoken_is_reported_as_heard() -> None:
+    """The refused draft is never reported; the accepted one is, once."""
+    interviewer, _, _ = offer_opening([STALE])
+
+    assert interviewer.heard_texts == [("What did you build last?", "ask_question")]
+
+
+class CuttingTTS(FakeTTS):
+    """The candidate interrupts after half of every utterance."""
+
+    async def speak(self, text: str) -> Spoken:  # type: ignore[override]
+        """Play half and report it."""
+        self.spoken.append(text)
+        whole = 100 * len(text.split())
+        return Spoken(played_ms=whole // 2, whole_ms=whole)
+
+
+def test_an_interrupted_question_is_reported_as_far_as_it_got() -> None:
+    """The candidate heard half a question, and that half is what happened."""
+    clock = FakeClock()
+    timeline = MovingTimeline([])
+    interviewer = ReconsideringInterviewer()
+    conversation = Conversation(
+        interviewer,
+        FakeSTT(clock, []),
+        CuttingTTS(clock),
+        timeline,
+        clock,
+        context={**LIVE_CONTEXT, "obligations_owed": []},
+    )
+    turn = Turn(text="Tell me about the hardest bug.", latency_ms=0, action="ask_question")
+
+    asyncio.run(conversation._offer(conversation._bound(turn)))
+
+    assert interviewer.heard_texts == [("Tell me about", "ask_question")]
+
+
+def test_the_model_keeps_what_was_heard_and_never_its_drafts() -> None:
+    """End to end through the model: a refused draft never enters the history."""
+    model = FakeModel(
+        [
+            '{"action":"ask_question","reason_code":"OPEN","question":"Tell me about a project."}',
+            '{"action":"ask_question","reason_code":"OPEN","question":"What did you build last?"}',
+            '{"action":"follow_up","reason_code":"PROBE","question":"Why a queue?"}',
+        ]
+    )
+    interviewer = ModelInterviewer(brief=BRIEF, complete=model, context=dict(CONTEXT))
+    clock = FakeClock()
+    timeline = MovingTimeline([REPEATED])
+    conversation = Conversation(
+        interviewer,
+        FakeSTT(clock, []),
+        FakeTTS(clock),
+        timeline,
+        clock,
+        context={**LIVE_CONTEXT, "obligations_owed": []},
+    )
+
+    async def go() -> None:
+        await conversation._offer(conversation._bound(await interviewer.opening()))
+        await interviewer.next_question("I moved payments to a queue.")
+
+    asyncio.run(go())
+
+    # The reconsideration was told why, without the note joining the history.
+    reconsidered = model.calls[1][1]
+    assert "REPEATED_QUESTION" in reconsidered[-1]["content"]
+    # And the history the third call reasoned from is the exchange that
+    # happened: the refused draft is nowhere in it.
+    assert model.calls[2][1] == [
+        {"role": "user", "content": OPENING_PROMPT},
+        {"role": "assistant", "content": "What did you build last?"},
+        {"role": "user", "content": "I moved payments to a queue."},
+    ]
+
+
+def test_a_refused_question_does_not_spend_the_cap() -> None:
+    """Only questions the candidate heard count against the plan's budget."""
+    interviewer = ModelInterviewer(
+        brief=BRIEF,
+        complete=FakeModel(['{"action":"ask_question","reason_code":"OPEN","question":"Q?"}']),
+        context=dict(CONTEXT),
+        max_questions=3,
+    )
+
+    asyncio.run(interviewer.opening())
+
+    assert interviewer._asked == 0
+    interviewer.heard("Q?", "ask_question")
+    assert interviewer._asked == 1
+    interviewer.heard("This session is recorded.", "give_obliged_disclosure")
+    assert interviewer._asked == 1
+
+
+def test_a_disclosure_turn_is_not_bound_and_is_not_recomputed() -> None:
+    """Pinned words have nothing to reconsider; they are proposed as they stand."""
+    clock = FakeClock()
+    timeline = MovingTimeline([STALE])
+    interviewer = ReconsideringInterviewer()
+    conversation = Conversation(
+        interviewer,
+        FakeSTT(clock, []),
+        FakeTTS(clock),
+        timeline,
+        clock,
+        context={**LIVE_CONTEXT, "obligations_owed": []},
+    )
+    disclosure = Turn(
+        text="This session is recorded.",
+        latency_ms=0,
+        action="give_obliged_disclosure",
+        reason_code="REQUIRED_DISCLOSURE",
+        obligation_id="ob-1",
+    )
+
+    asyncio.run(conversation._offer(disclosure))
+
+    assert interviewer.reasons == []
+    assert [p["content"] for p in timeline.proposals] == [
+        "This session is recorded.",
+        "This session is recorded.",
+    ]
+    # Reported like any utterance. Keeping it out of the model's history is
+    # the model's decision, held by the cap test above.
+    assert interviewer.heard_texts == [("This session is recorded.", "give_obliged_disclosure")]
+
+
+def test_bound_turns_keep_their_binding_through_replace() -> None:
+    """The binding is data on the turn, so ordinary edits carry it."""
+    clock = FakeClock()
+    conversation = Conversation(
+        ReconsideringInterviewer(),
+        FakeSTT(clock, []),
+        FakeTTS(clock),
+        MovingTimeline([]),
+        clock,
+        context={**LIVE_CONTEXT, "based_on_cursor": 42},
+    )
+    bound = conversation._bound(Turn(text="Q?", latency_ms=0))
+
+    assert replace(bound, text="R?").binding == bound.binding
+    assert bound.binding is not None
+    assert bound.binding["based_on_cursor"] == 42

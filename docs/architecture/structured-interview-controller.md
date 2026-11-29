@@ -120,10 +120,14 @@ ports, and the loop is now:
    release and an explicit "Done answering" control all end an answer; under an
    explicit turn mode only the candidate does.
 3. Every model output is a typed proposal bound to the session, bundle, epoch,
-   cursor and state digest. The projection is re-read before every proposal, a
-   stale refusal is recomputed once, and nothing is spoken until Go has
-   validated the proposal against the state as it stands and durably accepted a
-   directive.
+   cursor and state digest of the projection the model was prompted with. The
+   projection is re-read before every decision, and a decision is proposed
+   against the state it was made from, never relabelled with a fresher one. A
+   stale refusal, or one a different proposal could fix, is decided again once
+   against the state as it now is, with the refusal's reason; a second refusal
+   is silence rather than a third guess. Nothing is spoken until Go has
+   validated the proposal and durably accepted a directive, and the model's
+   history records what the candidate heard, never a draft.
 4. Go enforces the plan: stages and budgets, coverage as a ledger the model can
    only claim into with the candidate's own words, follow-up limits per item,
    required disclosures in their pinned words before a stage may be left or the

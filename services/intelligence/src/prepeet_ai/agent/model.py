@@ -777,7 +777,7 @@ class ModelInterviewer:
                 stated = 2 * len(stage_names(self.brief.plan))
             self.max_questions = max(3, stated)
 
-    async def _ask(self, user_text: str) -> Turn | None:
+    async def _ask(self, user_text: str, *, remember: bool = True) -> Turn | None:
         """Ask the model, degrading to a fallback question when it cannot answer.
 
         A live interview has a person sitting in whatever silence a provider
@@ -786,14 +786,24 @@ class ModelInterviewer:
         four ended the session. The timeout is applied here rather than only on
         the client so the guarantee holds for any provider, including one whose
         SDK ignores the argument.
+
+        remember=False sends the message for this decision only: the note
+        explaining a refusal is said once and is not part of the exchange.
+
+        Nothing the model answers is added to the history here. A turn is a
+        draft until the candidate hears it, and heard() is what records it.
         """
-        self._history.append({"role": "user", "content": user_text})
+        if remember:
+            self._history.append({"role": "user", "content": user_text})
+        messages = list(self._history)
+        if not remember:
+            messages.append({"role": "user", "content": user_text})
         started = time.monotonic()
         route, version = "interviewer-primary", self.version
         prompt = system_prompt(self.brief, self.context, self._citable())
         try:
             raw = await asyncio.wait_for(
-                self.complete(prompt, list(self._history)), timeout=self.timeout_seconds
+                self.complete(prompt, messages), timeout=self.timeout_seconds
             )
         except asyncio.CancelledError:
             # Redundant today, and deliberately kept: CancelledError is a
@@ -809,7 +819,7 @@ class ModelInterviewer:
                 exc_info=error,
                 extra={"model_version": self.version},
             )
-            answered = await self._second_route(prompt, started)
+            answered = await self._second_route(prompt, started, messages)
             if answered is None:
                 self._consecutive_failures += 1
                 logger.warning(
@@ -891,10 +901,6 @@ class ModelInterviewer:
                 self._consecutive_failures += 1
                 return self._fallback()
             self._consecutive_failures = 0
-            if structured.text:
-                self._history.append({"role": "assistant", "content": structured.text})
-            if structured.action in QUESTION_ACTIONS:
-                self._asked += 1
             return Turn(
                 text=structured.text,
                 latency_ms=latency_ms,
@@ -916,8 +922,6 @@ class ModelInterviewer:
         # the first paragraph is the question, the rest is not spoken.
         text = reply.split("\n\n", 1)[0].strip()
         self._consecutive_failures = 0
-        self._history.append({"role": "assistant", "content": text})
-        self._asked += 1
         return Turn(
             text=text,
             latency_ms=latency_ms,
@@ -927,7 +931,9 @@ class ModelInterviewer:
             output_tokens=output_tokens,
         )
 
-    async def _second_route(self, prompt: str, started: float) -> str | Completion | None:
+    async def _second_route(
+        self, prompt: str, started: float, messages: list[dict[str, str]]
+    ) -> str | Completion | None:
         """The ladder's second rung: the approved equivalent route, once.
 
         Never a cycle through providers while the candidate waits, and never
@@ -945,7 +951,7 @@ class ModelInterviewer:
             return None
         try:
             return await asyncio.wait_for(
-                self.complete_fallback(prompt, list(self._history)), timeout=remaining
+                self.complete_fallback(prompt, messages), timeout=remaining
             )
         except asyncio.CancelledError:
             raise
@@ -969,8 +975,6 @@ class ModelInterviewer:
         if self._consecutive_failures > self.max_consecutive_failures:
             return None
         text = self._fallback_text()
-        self._history.append({"role": "assistant", "content": text})
-        self._asked += 1
         # The provenance says the model did not ask this. Every turn records
         # which model asked it, so the one case where none did has to say so.
         return Turn(
@@ -1039,7 +1043,6 @@ class ModelInterviewer:
     async def opening(self) -> Turn:
         """Greet and ask the first question; for a retake, ask exactly the original question."""
         if self.brief.redo_question:
-            self._asked += 1
             return Turn(
                 text=f"Let us take that one again. {self.brief.redo_question}",
                 latency_ms=0,
@@ -1057,6 +1060,39 @@ class ModelInterviewer:
         if self._asked >= self.max_questions:
             return None
         return await self._ask(candidate_said)
+
+    def heard(self, text: str, action: str) -> None:
+        """Record what the candidate heard, which is what the model said.
+
+        The history is the exchange as it happened. A question refused by the
+        controller was never asked, and one cut off half way was asked only as
+        far as it got; recording either as generated is how the next question
+        came to be reasoned from words the candidate never received.
+
+        Disclosures stay out, as they always have: they are the platform's
+        words, not the model's. Only questions spend the cap, so a refused
+        question does not shorten the interview.
+        """
+        if action == ACTION_GIVE_DISCLOSURE:
+            return
+        if text:
+            self._history.append({"role": "assistant", "content": text})
+        if action in QUESTION_ACTIONS:
+            self._asked += 1
+
+    async def reconsider(self, reason: str) -> Turn | None:
+        """Decide again after the controller refused the last proposal.
+
+        Against the context as it now stands, which the conversation has just
+        re-read. The refusal's reason is sent with this one request and not
+        kept: it is an instruction about one decision, and in the history it
+        would read as something the candidate said.
+        """
+        return await self._ask(
+            f"Your last proposal was refused by the interview controller ({reason}). "
+            "It was not said. Decide again against the session as it now stands.",
+            remember=False,
+        )
 
     def restore(self, conversation: list[dict[str, object]]) -> None:
         """Take up an interview another worker was running.
@@ -1081,7 +1117,7 @@ class ModelInterviewer:
                 continue
             if entry.get("speaker") == "interviewer":
                 action = str(entry.get("action", "ask_question"))
-                if action == "give_disclosure":
+                if action == ACTION_GIVE_DISCLOSURE:
                     continue
                 history.append({"role": "assistant", "content": text})
                 if action in QUESTION_ACTIONS:

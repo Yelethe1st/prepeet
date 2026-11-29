@@ -31,7 +31,7 @@ func conversationProjection(t *testing.T, phase interview.Phase, turns []intervi
 
 func TestTheConversationIsTheExchangeInTheOrderItWasHeard(t *testing.T) {
 	said := []interview.InterviewerUtterance{
-		{SegmentID: "s1", Text: "This session is recorded.", Action: "give_disclosure", StartMS: 0},
+		{SegmentID: "s1", Text: "This session is recorded.", Action: "give_obliged_disclosure", StartMS: 0},
 		{SegmentID: "s2", Text: "Tell me about a project.", Action: "ask_question", StartMS: 4_000},
 		{SegmentID: "s5", Text: "Why that queue?", Action: "follow_up", StartMS: 30_000},
 	}
@@ -43,7 +43,7 @@ func TestTheConversationIsTheExchangeInTheOrderItWasHeard(t *testing.T) {
 	got := conversationProjection(t, interview.PhaseDeciding, turns, said).Conversation
 
 	want := []struct{ speaker, text, action string }{
-		{"interviewer", "This session is recorded.", "give_disclosure"},
+		{"interviewer", "This session is recorded.", "give_obliged_disclosure"},
 		{"interviewer", "Tell me about a project.", "ask_question"},
 		{"candidate", "I built a queue.", ""},
 		{"interviewer", "Why that queue?", "follow_up"},

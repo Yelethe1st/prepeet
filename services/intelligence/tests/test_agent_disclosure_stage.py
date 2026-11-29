@@ -101,6 +101,12 @@ class _Interviewer:
     async def opening(self) -> Turn:
         return Turn(text="Welcome.", latency_ms=0)
 
+    def heard(self, text: str, action: str) -> None:
+        pass
+
+    async def reconsider(self, reason: str) -> Turn | None:
+        return None
+
     async def next_question(self, candidate_said: str) -> Turn | None:
         return None
 

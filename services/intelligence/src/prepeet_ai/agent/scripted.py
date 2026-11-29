@@ -34,6 +34,21 @@ class ScriptedInterviewer:
         self._asked += 1
         return Turn(text=question, latency_ms=0)
 
+    def restore(self, conversation: list[dict[str, object]]) -> None:
+        """Pick the script up where the interview is.
+
+        The first question heard was the opening, which is not in the list,
+        so the script has asked one fewer than the interviewer has said.
+        Disclosures are not the script's and do not count.
+        """
+        questions = sum(
+            1
+            for entry in conversation
+            if entry.get("speaker") == "interviewer"
+            and entry.get("action", "ask_question") != "give_disclosure"
+        )
+        self._asked = min(max(questions - 1, 0), len(self._questions))
+
     def context_changed(self, context: dict[str, object]) -> None:
         """Nothing to take: a fixed script does not read the projection.
 

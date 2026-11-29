@@ -379,6 +379,17 @@ func TestReleasingPushToTalkClosesTheTurnAtThatMoment(t *testing.T) {
 	if turn["completion_kind"] != string(interview.CompletedByPushToTalk) {
 		t.Fatalf("completion = %v", turn["completion_kind"])
 	}
+
+	// And the same answer reaches the conversation a resumed worker reads,
+	// closed, because the release ended it.
+	conversation, ok := document["conversation"].([]any)
+	if !ok || len(conversation) != 1 {
+		t.Fatalf("conversation = %v", document["conversation"])
+	}
+	entry, _ := conversation[0].(map[string]any)
+	if entry["speaker"] != "candidate" || entry["text"] != "That is my answer." || entry["open"] == true {
+		t.Fatalf("conversation entry = %v", entry)
+	}
 }
 
 func TestExtendedThinkingTimeSurvivesARestart(t *testing.T) {

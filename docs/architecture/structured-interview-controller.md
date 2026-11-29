@@ -1625,6 +1625,19 @@ A replacement agent:
 - requests a new proposal only at a state with no accepted pending action;
 - records that model context was reconstructed.
 
+The projection's `conversation` is the exchange as it was heard, oldest first:
+interviewer finals with their action, and the candidate's assembled answers
+with their segment ids. The replacement enters where it ends. Nothing said, or
+only a disclosure, still needs an opening. The interviewer speaking last means
+the candidate is thinking or answering, so it listens. A closed answer last
+means the candidate is waiting, so it answers that answer at once. An answer
+marked `open` was still being given: it is reopened in the assembler with every
+segment it already has, silence is measured from the moment the replacement
+joined, and it is marked interrupted, because whatever was said with no worker
+listening was never recognised. Disclosures and the open answer are not put in
+the model's history, matching what the live loop shows the model. A session in
+its ending phase is not taken up.
+
 Model nondeterminism is irrelevant to already accepted actions because they are
 not regenerated.
 

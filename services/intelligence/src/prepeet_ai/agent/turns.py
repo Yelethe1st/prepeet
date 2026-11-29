@@ -245,6 +245,36 @@ class TurnAssembler:
         """Finish the turn in progress, if there is one."""
         return self._close(kind)
 
+    def resume(self, segment_ids: list[str], text: str, start_ms: int, now_ms: int) -> None:
+        """Reopen an answer another worker was assembling when it stopped.
+
+        The segments are already in the record, so they are taken as they
+        stand rather than replayed as recognitions: every id is kept, which a
+        single replayed signal could not do, and the boundary that eventually
+        closes this answer cites all of it.
+
+        Silence is measured from now. The candidate spent the gap with nobody
+        listening, and closing their answer for a pause that was the system's
+        would be the same mistake the suspended state exists to prevent.
+
+        Marked interrupted, because it was: whatever they said while no worker
+        was listening was never recognised, and a reviewer reading the answer
+        should be told it has a hole rather than left to find one.
+        """
+        if not text.strip() or not segment_ids:
+            return
+        self._open = True
+        self._turn = CandidateTurn(
+            segment_ids=list(segment_ids),
+            text=text.strip(),
+            start_ms=start_ms,
+            end_ms=max(start_ms, now_ms),
+            pacing_version=self._policy.version,
+            effective_silence_ms=self._tolerance,
+        )
+        self._turn.input_quality.interrupted = True
+        self._last_speech_ms = max(start_ms, now_ms)
+
     def _append(self, signal: SpeechSignal) -> CandidateTurn | None:
         """Add one recognized final, opening a turn if speech has just begun."""
         text = signal.text.strip()

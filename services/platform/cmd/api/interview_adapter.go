@@ -1513,6 +1513,7 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 		Coverage: coverageFrom(plan, events), Timing: timing,
 		RecentQuestions: questionsAsked(events),
 		Turns:           interview.AssembleTurns(speechSignals(events, pacing), pacing),
+		Interviewer:     interviewerSaid(events),
 		Pacing:          pacing,
 		BargeIn:         bargeIn,
 	})
@@ -2425,6 +2426,43 @@ func questionsAsked(events []interview.ControlEvent) []string {
 		}
 	}
 	return asked
+}
+
+// interviewerSaid is what the interviewer said, as heard, oldest first.
+//
+// For the projection's conversation, which a worker joining a session already
+// under way resumes from. The final segment's text is what the candidate heard,
+// so an interrupted question is read back as far as it got. An empty final is
+// a wait or an ending, which said nothing and has nothing to restore. A final
+// with no action predates actions being recorded and was a question, which is
+// how the runtime fold reads it as well.
+func interviewerSaid(events []interview.ControlEvent) []interview.InterviewerUtterance {
+	var said []interview.InterviewerUtterance
+	for _, event := range events {
+		if event.Type != "transcript.segment.final" {
+			continue
+		}
+		var segment struct {
+			Speaker string `json:"speaker"`
+			Text    string `json:"text"`
+			StartMs int64  `json:"start_ms"`
+			Action  string `json:"action"`
+		}
+		if err := json.Unmarshal(event.Payload, &segment); err != nil {
+			continue
+		}
+		if segment.Speaker != "interviewer" || segment.Text == "" {
+			continue
+		}
+		action := segment.Action
+		if action == "" {
+			action = string(interview.ActionAskQuestion)
+		}
+		said = append(said, interview.InterviewerUtterance{
+			SegmentID: event.EventID, Text: segment.Text, Action: action, StartMS: segment.StartMs,
+		})
+	}
+	return said
 }
 
 // EndAsService seals on the interviewer's own request (ICT-10).

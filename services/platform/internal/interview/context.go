@@ -159,6 +159,11 @@ type ControllerContext struct {
 	// replay does.
 	LastCandidateTurn *TurnBrief `json:"last_candidate_turn,omitempty"`
 
+	// Conversation is the exchange so far, oldest first, as it was heard.
+	// For a worker joining a session already under way, which has no
+	// history of its own to reason from. Omitted before anything is said.
+	Conversation []ConversationEntry `json:"conversation,omitempty"`
+
 	// Pacing is the policy the agent waits by, so the silence that ends an
 	// answer is the platform's number and not one compiled into the agent.
 	Pacing PacingPolicy `json:"pacing"`
@@ -225,11 +230,13 @@ type ProjectionInputs struct {
 	RecentQuestions []string
 	// Turns are the candidate's assembled answers, newest last. The last one
 	// is what the model reasons about.
-	Turns     []CandidateTurn
-	Pacing    PacingPolicy
-	Speech    SpeechPolicy
-	BargeIn   BargeInPolicy
-	Grounding Grounding
+	Turns []CandidateTurn
+	// Interviewer is what the interviewer said, as heard, oldest first.
+	Interviewer []InterviewerUtterance
+	Pacing      PacingPolicy
+	Speech      SpeechPolicy
+	BargeIn     BargeInPolicy
+	Grounding   Grounding
 }
 
 // Project builds the model's context from authoritative state.
@@ -320,6 +327,8 @@ func Project(inputs ProjectionInputs) ControllerContext {
 			LowConfidenceSegments: last.InputQuality.LowConfidenceSegments,
 		}
 	}
+
+	context.Conversation = conversationOf(inputs.Interviewer, inputs.Turns, inputs.State.Phase)
 
 	if inputs.State.InterruptionCount > 0 {
 		context.Warnings = append(context.Warnings,

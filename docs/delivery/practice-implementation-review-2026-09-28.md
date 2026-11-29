@@ -84,6 +84,18 @@ Required fix: distinguish fresh entry, listening, assembling, deciding and pendi
 accepted conversation and any open turn before generation. Acceptance: kill/restart at each phase;
 no duplicate opening, lost answer, or newly invented account of earlier answers.
 
+**Addressed 2026-11-29.** The projection now carries `conversation`, the heard exchange in order with
+the unfinished answer marked `open` ([conversation.go](../../services/platform/internal/interview/conversation.go)).
+`Conversation._take_up` enters by where it ends, restores the interviewer's history through
+`Interviewer.restore`, and reopens an open answer in the assembler with all its segments, marked
+interrupted. Evidence: [conversation_test.go](../../services/platform/internal/interview/conversation_test.go),
+the push-to-talk case in
+[controller_context_integration_test.go](../../services/platform/cmd/api/controller_context_integration_test.go),
+and [test_agent_resume.py](../../services/intelligence/tests/test_agent_resume.py), which starts a
+conversation against the projection served at each phase. Not yet done: a live kill-and-restart of a
+real worker, and the model's history still records its drafts rather than what was heard, which is
+the second blocker below.
+
 **A stale proposal is relabelled with fresh state rather than recomputed. Refused proposals can
 leave the candidate in silence.** `_authorize` refreshes context then submits the previously
 generated words, and repeats this on stale refusal. `_offer` otherwise returns without a bounded

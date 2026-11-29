@@ -34,6 +34,16 @@ logger = logging.getLogger(__name__)
 END_MARKER = "[END]"
 """What the model says when the interview is over: explicit, never inferred."""
 
+# What the model is told when the candidate joins. Named because a resumed
+# interviewer rebuilds its history from it, and a history that began with
+# different words would not be the one the model was actually part of.
+OPENING_PROMPT = "The candidate has joined. Greet them briefly and ask your first question."
+
+# The actions that put a question to the candidate and so spend the budget.
+QUESTION_ACTIONS = frozenset(
+    {"ask_question", "follow_up", "clarify_transcript", "transition_topic"}
+)
+
 MAX_QUESTION_TOKENS = 2000
 """The reply's whole budget, which on a reasoning model includes its thinking.
 
@@ -883,12 +893,7 @@ class ModelInterviewer:
             self._consecutive_failures = 0
             if structured.text:
                 self._history.append({"role": "assistant", "content": structured.text})
-            if structured.action in {
-                "ask_question",
-                "follow_up",
-                "clarify_transcript",
-                "transition_topic",
-            }:
+            if structured.action in QUESTION_ACTIONS:
                 self._asked += 1
             return Turn(
                 text=structured.text,
@@ -1040,9 +1045,7 @@ class ModelInterviewer:
                 latency_ms=0,
                 model_version=self.version,
             )
-        turn = await self._ask(
-            "The candidate has joined. Greet them briefly and ask your first question."
-        )
+        turn = await self._ask(OPENING_PROMPT)
         if turn is None:
             return Turn(
                 text="Welcome. Tell me about a piece of work you led recently.", latency_ms=0
@@ -1054,6 +1057,39 @@ class ModelInterviewer:
         if self._asked >= self.max_questions:
             return None
         return await self._ask(candidate_said)
+
+    def restore(self, conversation: list[dict[str, object]]) -> None:
+        """Take up an interview another worker was running.
+
+        The history is rebuilt to be the one this interviewer would have built
+        had it been here throughout: the opening instruction, then each
+        question as the candidate heard it and each answer they finished, in
+        order. Disclosures are left out because the live loop never shows them
+        to the model, and an answer still open is left out because the loop
+        finishes it and hands it over as the next turn. Anything else would be
+        a history the model was never part of, and it would reason from it as
+        though it had been.
+
+        Questions restored count against the cap, so a restart is not a way to
+        ask more than the plan allows.
+        """
+        history: list[dict[str, str]] = [{"role": "user", "content": OPENING_PROMPT}]
+        asked = 0
+        for entry in conversation:
+            text = str(entry.get("text", ""))
+            if not text or entry.get("open"):
+                continue
+            if entry.get("speaker") == "interviewer":
+                action = str(entry.get("action", "ask_question"))
+                if action == "give_disclosure":
+                    continue
+                history.append({"role": "assistant", "content": text})
+                if action in QUESTION_ACTIONS:
+                    asked += 1
+            elif entry.get("speaker") == "candidate":
+                history.append({"role": "user", "content": text})
+        self._history = history
+        self._asked = asked
 
     def context_changed(self, context: dict[str, object]) -> None:
         """Prompt from the session as it now stands.

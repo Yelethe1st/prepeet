@@ -84,6 +84,13 @@ PROPOSAL_SCHEMA_VERSION = "action-proposal-2"
 against one shape and judged against another is being tested on something it
 was never given."""
 
+# How a worker enters the interview, decided by _take_up from where the
+# projection says the exchange stands.
+_ENTER_OPENING = "opening"
+_ENTER_LISTENING = "listening"
+_ENTER_ANSWERING = "answering"
+_ENTER_NOTHING = "nothing"
+
 _STREAM_ENDED: TranscriptSegment | None = None
 """The sentinel that ends the listening queue.
 
@@ -692,11 +699,24 @@ class Conversation:
         """
         try:
             await self._note_reconstruction()
+            entry, answered = self._take_up()
+            if entry == _ENTER_NOTHING:
+                return
             if not await self._resume_owed_speech():
-                if self._controlled:
-                    await self._give_owed_disclosures()
-                opening = await self._interviewer.opening()
-                await self._offer(opening)
+                if entry == _ENTER_OPENING:
+                    if self._controlled:
+                        await self._give_owed_disclosures()
+                    opening = await self._interviewer.opening()
+                    await self._offer(opening)
+                elif entry == _ENTER_ANSWERING:
+                    # The candidate finished and is waiting. Asked now,
+                    # against the session as it stands, rather than after
+                    # they say something more to prompt it.
+                    await self._refresh_context()
+                    turn = await self._interviewer.next_question(answered)
+                    if turn is None:
+                        return
+                    await self._offer(turn)
             if self._ended or self._ran_out_of_time():
                 await self._end_once()
                 return
@@ -834,6 +854,59 @@ class Conversation:
         cursor = self._context.get("based_on_cursor")
         if isinstance(cursor, int) and cursor > 0:
             await self._timeline.post([_event("agent.resumed", {"cursor": cursor})])
+
+    def _take_up(self) -> tuple[str, str]:
+        """Decide how to enter the interview, restoring what it already holds.
+
+        Answers the entry, and for _ENTER_ANSWERING the answer to respond to.
+
+        A worker that joins a session already under way has no history of its
+        own. It used to recognise one kind of unfinished business, a directive
+        it owed, and otherwise opened: a candidate ten minutes in was greeted
+        and asked the first question again by a model that had never heard
+        their answers. The projection's conversation is the exchange as it was
+        heard, and where it ends is where the interview is:
+
+        - nothing said yet, or only a disclosure: the interview still needs
+          opening;
+        - the interviewer spoke last: the candidate is thinking or answering,
+          so listen;
+        - an answer still open: the candidate was part way through it, so it
+          is reopened in the assembler and they carry on;
+        - an answer closed: they finished and are waiting, so answer it now.
+
+        A session that is ending is not taken up at all. Uncontrolled
+        sessions have no projection and open as they always did.
+        """
+        if not self._controlled:
+            return _ENTER_OPENING, ""
+        phase = str(self._context.get("phase", ""))
+        if phase == "ending":
+            return _ENTER_NOTHING, ""
+        raw = self._context.get("conversation")
+        conversation = [e for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
+        if phase == "awaiting_opening" or not conversation:
+            return _ENTER_OPENING, ""
+
+        last = conversation[-1]
+        if last.get("speaker") != "candidate":
+            self._interviewer.restore(conversation)
+            return _ENTER_LISTENING, ""
+
+        # The last answer is the loop's to finish or respond to, so the
+        # history handed over stops before it. Restoring it as well would
+        # put it in front of the model twice.
+        self._interviewer.restore(conversation[:-1])
+        if last.get("open"):
+            raw_ids = last.get("segment_ids")
+            self._turns.resume(
+                [str(i) for i in raw_ids] if isinstance(raw_ids, list) else [],
+                str(last.get("text", "")),
+                int(cast(int, last.get("start_ms", 0)) or 0),
+                self._clock.now_ms(),
+            )
+            return _ENTER_LISTENING, ""
+        return _ENTER_ANSWERING, str(last.get("text", ""))
 
     async def _resume_owed_speech(self) -> bool:
         """Speak the directive a previous worker left owed, if there is one.

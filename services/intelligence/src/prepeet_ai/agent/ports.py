@@ -152,6 +152,18 @@ class Interviewer(Protocol):
         """The next question, or None when the interview is over."""
         ...
 
+    def restore(self, conversation: list[dict[str, object]]) -> None:
+        """Take up an interview another worker was running.
+
+        Handed the projection's conversation, oldest first, as it was heard:
+        each entry has a speaker, the text, the interviewer's action, and
+        `open` on an answer still being given. Called once, before anything
+        is asked, and only when the session is already under way. An
+        interviewer that kept no history still has to advance past what was
+        asked, or a restart would ask it all again.
+        """
+        ...
+
     def context_changed(self, context: dict[str, object]) -> None:
         """Take the projection as it now stands, after the session folded.
 

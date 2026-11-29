@@ -185,6 +185,16 @@ func register(ctx context.Context, email, name string) (workspace, error) {
 	if err != nil {
 		return workspace{}, fmt.Errorf("registering: %w", err)
 	}
+	// Verified, because that is the ordinary state of an owner managing a
+	// workspace, and changing a colleague's role requires it. Left unverified,
+	// the control requests were refused for the address rather than the tenant,
+	// so every attack below was refused for a reason other than the one it
+	// tests. Through the admin pool because the verification flow is
+	// identity's to test, not this suite's.
+	if _, err := adminPool.Exec(ctx,
+		`UPDATE identity.users SET email_verified = true WHERE id = $1`, outcome.UserID); err != nil {
+		return workspace{}, fmt.Errorf("confirming the address: %w", err)
+	}
 	session, err := service.Authenticate(ctx, email, password)
 	if err != nil {
 		return workspace{}, fmt.Errorf("authenticating: %w", err)

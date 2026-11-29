@@ -1793,15 +1793,19 @@ func (x *EvaluateSessionRequest) GetEvidence() []*StoredEvidence {
 type StoredEvidence struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The server-controlled identifier the assessment cites.
-	Id           string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The rubric competency the span is evidence about, so the assessor can
+	// only cite it under the competency it was stored against.
 	CompetencyId string `protobuf:"bytes,2,opt,name=competency_id,json=competencyId,proto3" json:"competency_id,omitempty"`
 	// supporting, contradictory, claim_unverified or gap.
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
-	// The candidate turn the span was quoted from, and the exact quote.
+	// The candidate turn the span was quoted from.
 	SegmentSequence uint32 `protobuf:"varint,4,opt,name=segment_sequence,json=segmentSequence,proto3" json:"segment_sequence,omitempty"`
-	Quote           string `protobuf:"bytes,5,opt,name=quote,proto3" json:"quote,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The exact words quoted from that turn, unedited, so a citation always
+	// shows the candidate what they actually said.
+	Quote         string `protobuf:"bytes,5,opt,name=quote,proto3" json:"quote,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StoredEvidence) Reset() {

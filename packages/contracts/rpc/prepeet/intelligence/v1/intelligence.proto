@@ -677,13 +677,18 @@ message StoredEvidence {
   // The server-controlled identifier the assessment cites.
   string id = 1;
 
+  // The rubric competency the span is evidence about, so the assessor can
+  // only cite it under the competency it was stored against.
   string competency_id = 2;
 
   // supporting, contradictory, claim_unverified or gap.
   string kind = 3;
 
-  // The candidate turn the span was quoted from, and the exact quote.
+  // The candidate turn the span was quoted from.
   uint32 segment_sequence = 4;
+
+  // The exact words quoted from that turn, unedited, so a citation always
+  // shows the candidate what they actually said.
   string quote = 5;
 }
 

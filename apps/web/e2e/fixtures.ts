@@ -87,7 +87,18 @@ export async function setTheme(
   page: import("@playwright/test").Page,
   theme: "light" | "dark",
 ): Promise<void> {
+  // Record the choice where the product reads it, not only on the attribute.
+  // The theme store re-applies the stored preference whenever a toggle mounts,
+  // so an attribute set on its own was put back to the default by any toggle
+  // that hydrated after this ran, and the wait below never saw it agree.
   await page.evaluate((chosen) => {
+    const key = "prepeet.theme";
+    try {
+      window.localStorage.setItem(key, chosen);
+    } catch {
+      // Storage can be unavailable; the cookie and the attribute still hold.
+    }
+    document.cookie = `${key}=${chosen}; path=/; SameSite=Lax`;
     document.documentElement.setAttribute("data-theme", chosen);
   }, theme);
 

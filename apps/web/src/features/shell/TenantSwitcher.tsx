@@ -77,7 +77,9 @@ export function TenantSwitcher({
   );
 
   return (
-    <div>
+    // min-w-0 so the trigger's cap is a ceiling rather than a floor: a flex
+    // item is otherwise never narrower than its contents.
+    <div className="min-w-0">
       <Select.Root
         value={activeTenantId ?? undefined}
         disabled={switching}
@@ -97,7 +99,7 @@ export function TenantSwitcher({
           }
           aria-label="Active workspace"
         >
-          <span className="truncate">
+          <span className="min-w-0 truncate">
             <Select.Value placeholder="Choose a workspace">
               {active?.tenantName}
             </Select.Value>

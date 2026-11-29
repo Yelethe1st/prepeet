@@ -276,8 +276,13 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header
           className={
-            "sticky top-0 z-50 flex h-topbar items-center gap-2.5 border-b border-border " +
-            "bg-bg/90 px-4 backdrop-blur sm:px-6"
+            // A minimum height, and wrapping, rather than a fixed row. At
+            // ordinary sizes it is the prototype's one 60px row. At 320px with
+            // text at 200% the menu, crumb, switcher and theme toggle do not fit
+            // on one line, and the choice is a second row or squeezing the
+            // switcher below a usable target; reflow says take the row.
+            "sticky top-0 z-50 flex min-h-topbar flex-wrap items-center gap-2.5 " +
+            "border-b border-border bg-bg/90 px-4 py-2 backdrop-blur sm:px-6"
           }
         >
           {/*
@@ -317,7 +322,12 @@ export function AppShell({
             </p>
           )}
 
-          <div className="ml-auto flex items-center gap-1">
+          {/*
+            min-w-0 so this group can give up width. Without it the group was
+            as wide as its contents, the switcher's 45vw cap was its floor, and
+            the theme toggle beside it pushed the bar past 320px at 200% text.
+          */}
+          <div className="ml-auto flex min-w-0 items-center gap-1">
             <TenantSwitcher
               memberships={user.memberships}
               activeTenantId={user.activeTenantId}

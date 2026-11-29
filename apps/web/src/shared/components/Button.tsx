@@ -50,10 +50,15 @@ export interface ButtonProps extends Omit<
  * The values are the prototype's, by way of the tokens Tailwind is configured
  * from: `bg-primary` resolves through `--primary`, so a change to the palette in
  * tokens.css arrives here without this file being touched.
+ *
+ * A label may wrap. It used to be held on one line, which at 320px with text
+ * at 200% made "Start a practice interview" 364px wide and scrolled the page
+ * sideways, the reflow failure WCAG 1.4.10 names. A label that fits is still
+ * one line; one that does not wraps, centred, rather than leaving the viewport.
  */
 const base =
-  "inline-flex items-center gap-2 font-semibold leading-none " +
-  "whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex items-center gap-2 font-semibold leading-none text-center " +
+  "transition-colors disabled:cursor-not-allowed disabled:opacity-60";
 
 const variants: Record<ButtonVariant, string> = {
   primary: "bg-primary text-primary-fg hover:bg-primary-hover",

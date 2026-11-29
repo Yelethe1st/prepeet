@@ -15,7 +15,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import anthropic
-import httpx
+
+# The transport both SDKs are built on. Their errors carry its request and
+# response types, so the doubles here are made of the same ones.
+import httpx2 as httpx
 import openai
 import pytest
 

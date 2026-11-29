@@ -38,6 +38,10 @@ dev = [
     # passed to grpc would prove only that the call was made with the shape
     # the test expected, which is the thing already believed.
     "trustme>=1.1",
+    # The gateway contract tests build provider errors from the HTTP types the
+    # SDKs carry, so they import the transport directly rather than through
+    # whichever SDK happens to bring it.
+    "httpx2>=2.12",
 ]
 voice = [
     "livekit-plugins-cartesia>=1.0",

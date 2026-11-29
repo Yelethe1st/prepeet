@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/identity"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/authz"
@@ -123,6 +124,32 @@ func TestRotationDoesNotCountAsProvingWhoYouAre(t *testing.T) {
 	if !rotated.AuthenticatedAt.Equal(session.AuthenticatedAt) {
 		t.Errorf("authenticated at moved from %v to %v on a rotation",
 			session.AuthenticatedAt, rotated.AuthenticatedAt)
+	}
+}
+
+func TestASessionReportsTheTimesItStored(t *testing.T) {
+	// PostgreSQL keeps microseconds and Go's clock on Linux has nanoseconds.
+	// A session built from the clock rather than the stored row reported an
+	// authentication time the database did not hold, so the same session read
+	// back a moment later disagreed with itself by a fraction of a microsecond.
+	// macOS clocks stop at microseconds, which is why this hid locally; the
+	// clock here carries nanoseconds on every platform.
+	ctx := context.Background()
+	base := time.Now().UTC().Truncate(time.Second).Add(871493530 * time.Nanosecond)
+	service := identity.NewService(identity.NewRepository(pool), func() time.Time { return base })
+	session := register(t, service, uniqueAddress())
+
+	stored, err := service.Lookup(ctx, session.SessionToken)
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if !session.AuthenticatedAt.Equal(stored.AuthenticatedAt) {
+		t.Errorf("signing in reported authenticated at %v and the database holds %v",
+			session.AuthenticatedAt, stored.AuthenticatedAt)
+	}
+	if !session.ExpiresAt.Equal(stored.ExpiresAt) {
+		t.Errorf("signing in reported expiry %v and the database holds %v",
+			session.ExpiresAt, stored.ExpiresAt)
 	}
 }
 

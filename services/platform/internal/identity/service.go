@@ -316,7 +316,12 @@ const DefaultRegion = "eu-west-2"
 // differ from every other process in the system. Normalising at the single
 // point of use makes that independent of how the service was wired.
 func (s *Service) clock() time.Time {
-	return s.now().UTC()
+	// To the microsecond, which is what PostgreSQL keeps. A session is
+	// answered from the values written rather than read back, so a clock
+	// finer than storage reported times the database did not hold: on Linux,
+	// whose clock has nanoseconds, a session disagreed with itself when read
+	// again. One precision for every time this service hands out.
+	return s.now().UTC().Truncate(time.Microsecond)
 }
 
 // Register creates an account, or does nothing and says the same thing.

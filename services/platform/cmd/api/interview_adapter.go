@@ -1935,7 +1935,9 @@ func (a interviewAdapter) closeCoverage(ctx context.Context, session interview.S
 
 	reason := interview.UnreachedNotScheduled
 	switch origin {
-	case interview.SealByGraceExpiry:
+	case interview.SealByGraceExpiry, interview.SealByProviderFailure:
+		// Either way the interview stopped before it could reach them, and
+		// neither is the plan deciding not to ask.
 		reason = interview.UnreachedInterruption
 	case interview.SealByDeadline:
 		reason = interview.UnreachedTimeExpired
@@ -2527,9 +2529,10 @@ func (a interviewAdapter) EndAsService(ctx context.Context, sessionID, candidate
 // The candidate's own completion arrives from the browser and grace expiry
 // from the server's own timer, so neither is here.
 var serviceEndings = map[string]interview.SealOrigin{
-	"interviewer": interview.SealByInterviewer,
-	"deadline":    interview.SealByDeadline,
-	"retake":      interview.SealByRetake,
+	"interviewer":      interview.SealByInterviewer,
+	"deadline":         interview.SealByDeadline,
+	"retake":           interview.SealByRetake,
+	"provider_failure": interview.SealByProviderFailure,
 }
 
 // IngestServiceEvents lands the agent's events under the candidate it

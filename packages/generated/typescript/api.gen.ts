@@ -4102,9 +4102,11 @@ export interface components {
              * @description Which ending this is. The candidate's own completion and a
              *     grace expiry are the other two, and neither arrives here: one
              *     comes from the browser and one from the server's own timer.
+             *     provider_failure is the interviewer unable to carry on, which
+             *     is announced as terminated rather than completed.
              * @enum {string}
              */
-            reason: "interviewer" | "deadline" | "retake";
+            reason: "interviewer" | "deadline" | "retake" | "provider_failure";
         };
         ServiceEventBatch: {
             /**

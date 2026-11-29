@@ -59,15 +59,15 @@ func spokenAndRunning(t *testing.T, session interview.Session) (interview.Sessio
 	return running, ack.Accepted
 }
 
-func TestEachOfTheFiveEndingsSealsExactlyOnce(t *testing.T) {
-	// Every origin the epic names, each on its own session, each producing
-	// one seal that records which ending it was. Recording the origin is not
-	// bookkeeping: an interview the candidate ended and one the clock ended
-	// are identical in the transcript, and only one of them is somebody who
-	// chose to stop.
+func TestEachEndingSealsExactlyOnce(t *testing.T) {
+	// Every origin, each on its own session, each producing one seal that
+	// records which ending it was. Recording the origin is not bookkeeping:
+	// an interview the candidate ended and one the clock ended are identical
+	// in the transcript, and only one of them is somebody who chose to stop.
 	for _, origin := range []interview.SealOrigin{
 		interview.SealByCandidate, interview.SealByInterviewer,
 		interview.SealByDeadline, interview.SealByRetake, interview.SealByGraceExpiry,
+		interview.SealByProviderFailure,
 	} {
 		t.Run(string(origin), func(t *testing.T) {
 			eachMode(t, func(t *testing.T, seeded interview.Session) {
@@ -118,6 +118,7 @@ func TestRacingAnyTwoEndingsStillSealsOnce(t *testing.T) {
 		{interview.SealByInterviewer, interview.SealByDeadline},
 		{interview.SealByDeadline, interview.SealByGraceExpiry},
 		{interview.SealByRetake, interview.SealByCandidate},
+		{interview.SealByProviderFailure, interview.SealByCandidate},
 	}
 
 	for _, pair := range pairs {
@@ -298,4 +299,46 @@ func lastCompletionActor(t *testing.T, session interview.Session) string {
 		}
 	})
 	return actor
+}
+
+func TestAProviderFailureIsAnnouncedAsTerminatedRatherThanCompleted(t *testing.T) {
+	// The interview ended because the system could not carry it, which is
+	// neither the candidate finishing nor the candidate leaving. Announced as
+	// completed, a reader of the record would take whatever was not asked as
+	// something the plan chose not to ask; as expired, as a candidate who
+	// walked away. Terminated is the contract's word for neither.
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		completer := interview.NewCompleter(store)
+		session, _ := spokenAndRunning(t, seeded)
+
+		receipt, err := completer.Seal(ctx, interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByProviderFailure,
+		})
+		if err != nil {
+			t.Fatalf("sealing: %v", err)
+		}
+		if receipt.SealedBy != interview.SealByProviderFailure {
+			t.Fatalf("sealed_by = %q", receipt.SealedBy)
+		}
+
+		conn, err := pgx.Connect(ctx, adminURL)
+		if err != nil {
+			t.Fatalf("admin connect: %v", err)
+		}
+		defer conn.Close(ctx)
+		var completion string
+		if err := conn.QueryRow(ctx, `
+				SELECT payload->>'completion' FROM integration.outbox
+				WHERE event_type = 'interview.session_completed.v1'
+				  AND payload->>'session_id' = $1`, session.ID).Scan(&completion); err != nil {
+			t.Fatalf("outbox read: %v", err)
+		}
+		if completion != "terminated" {
+			t.Fatalf("completion = %q, want terminated", completion)
+		}
+	})
 }

@@ -162,7 +162,7 @@ func (c *Completer) WithMedia(recorder Recorder, prober Prober) *Completer {
 	return c
 }
 
-// SealOrigin is which of the five endings asked for the seal (ICT-10).
+// SealOrigin is which ending asked for the seal (ICT-10).
 //
 // The record has to say which, because converging every ending on one seal
 // makes them indistinguishable otherwise, and the difference matters to a
@@ -186,6 +186,12 @@ const (
 	SealByRetake SealOrigin = "retake"
 	// SealByGraceExpiry is a reconnection window lapsing (SES-06).
 	SealByGraceExpiry SealOrigin = "grace_expiry"
+	// SealByProviderFailure is the interviewer unable to carry on: a model,
+	// recognition or speech provider that failed past what the interview can
+	// absorb. Not the candidate finishing and not the candidate leaving, and
+	// the record has to say which, because whatever was not asked was not
+	// asked for a reason that has nothing to do with them.
+	SealByProviderFailure SealOrigin = "provider_failure"
 )
 
 // completionKind maps an origin onto the outbox event's published vocabulary.
@@ -195,8 +201,14 @@ const (
 // to the candidate; who asked for the ending is a different question and does
 // not belong in an enum evaluation reads.
 func (o SealOrigin) completionKind() string {
-	if o == SealByGraceExpiry {
+	switch o {
+	case SealByGraceExpiry:
 		return "expired"
+	case SealByProviderFailure:
+		// The contract's word for an ending the system imposed. Completed
+		// would read the unasked plan as the plan's choice, and expired as
+		// a candidate who walked away.
+		return "terminated"
 	}
 	return "completed"
 }

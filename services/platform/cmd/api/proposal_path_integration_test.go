@@ -433,6 +433,9 @@ func TestAnUnreachedItemIsClosedWithWhatActuallyEndedTheInterview(t *testing.T) 
 	for origin, reason := range map[string]interview.UnreachedReason{
 		"interviewer": interview.UnreachedNotScheduled,
 		"deadline":    interview.UnreachedTimeExpired,
+		// The interviewer broke, and nothing it did not reach is the plan's
+		// choice or the candidate's absence.
+		"provider_failure": interview.UnreachedInterruption,
 	} {
 		t.Run(origin, func(t *testing.T) {
 			ctx := context.Background()

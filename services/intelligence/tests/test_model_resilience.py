@@ -21,6 +21,7 @@ import asyncio
 import pytest
 
 from prepeet_ai.agent.model import ModelConfig, ModelConfigError, ModelInterviewer, validate
+from prepeet_ai.agent.ports import InterviewerUnavailableError
 from prepeet_ai.agent.timeline import Brief
 
 BRIEF = Brief(
@@ -168,17 +169,22 @@ class TestAFailingProvider:
         asyncio.run(body())
 
     def test_a_provider_that_never_recovers_ends_the_interview(self) -> None:
-        """A fallback loop would keep a candidate answering nothing forever."""
+        """A fallback loop would keep a candidate answering nothing forever.
+
+        Ended by saying the provider is gone, not by answering None: None is
+        the interview being complete, and a broken provider read that way was
+        sealed as an interviewer that had finished the plan.
+        """
 
         async def body() -> None:
             subject = interviewer(Flaky(failures=99))
 
             await subject.opening()
-            outcomes = [await subject.next_question(f"answer {i}") for i in range(5)]
+            for i in range(5):
+                await subject.next_question(f"answer {i}")
 
-            assert None in outcomes, "the interview never ended"
-
-        asyncio.run(body())
+        with pytest.raises(InterviewerUnavailableError):
+            asyncio.run(body())
 
     def test_a_recovery_resets_the_patience(self) -> None:
         """One failure now and one much later is not a broken provider."""
@@ -228,6 +234,8 @@ class TestAFailingProvider:
                 turns.append(turn)
                 if turn is None:
                     break
+                # Counted when heard, as the conversation reports it.
+                subject.heard(turn.text, turn.action)
 
             assert len([t for t in turns if t is not None]) <= 2
 

@@ -27,6 +27,7 @@ from prepeet_ai.agent.ports import (
     ACTION_GIVE_DISCLOSURE,
     ControllerTimeline,
     Interviewer,
+    InterviewerUnavailableError,
     SpeechToText,
     Spoken,
     TextToSpeech,
@@ -257,6 +258,15 @@ class Conversation:
         # loop reads it and ends with the deadline's own reason rather than
         # waiting for a candidate who has been told nothing to leave.
         self._out_of_time = False
+        # Set when something the interview depends on failed past what it can
+        # absorb: recognition, speech, or the interviewer's provider. The seal
+        # then says so, rather than recording an ordinary ending for an
+        # interview that broke.
+        self._failed = False
+        # The recogniser's error, caught where the stream is pumped. That task
+        # is never awaited, so an error left there vanished and a dead
+        # recogniser looked exactly like a candidate who stopped talking.
+        self._speech_error: BaseException | None = None
 
     @property
     def _controlled(self) -> bool:
@@ -627,6 +637,8 @@ class Conversation:
             try:
                 async for segment in self._stt.segments():
                     await queue.put(segment)
+            except Exception as error:
+                self._speech_error = error
             finally:
                 # The sentinel goes in even if recognition failed: the
                 # interview still has to end, and one that hung waiting for a
@@ -776,54 +788,16 @@ class Conversation:
         abandoned an interview they had completed.
         """
         try:
-            await self._note_reconstruction()
-            entry, answered = self._take_up()
-            if entry == _ENTER_NOTHING:
-                return
-            if not await self._resume_owed_speech():
-                if entry == _ENTER_OPENING:
-                    if self._controlled:
-                        await self._give_owed_disclosures()
-                    opening = await self._interviewer.opening()
-                    await self._offer(self._bound(opening))
-                elif entry == _ENTER_ANSWERING:
-                    # The candidate finished and is waiting. Asked now,
-                    # against the session as it stands, rather than after
-                    # they say something more to prompt it.
-                    await self._refresh_context()
-                    turn = await self._interviewer.next_question(answered)
-                    if turn is None:
-                        return
-                    await self._offer(self._bound(turn))
-            if self._ended or self._ran_out_of_time():
-                await self._end_once()
-                return
-
-            async for heard in self._listen():
-                # An empty answer list is mid-answer: the candidate is still
-                # speaking, and asking now is what this mechanism exists to
-                # stop.
-                if isinstance(heard, SpeechSignal):
-                    answers = await self._told(heard)
-                elif heard is None:
-                    answers = await self._quiet()
-                else:
-                    answers = await self._hear(heard)
-                for answer in answers:
-                    if self._controlled:
-                        await self._refresh_context()
-                    turn = await self._interviewer.next_question(answer.text)
-                    if turn is None:
-                        return
-                    await self._offer(self._bound(turn))
-                    if self._ended or self._ran_out_of_time():
-                        return
-
-            # The audio ended. Whatever was still open is the last thing they
-            # said and belongs in the record; nothing is asked after it,
-            # because there is nobody left to hear the question.
-            if final := self._turns.close():
-                await self._boundary(final)
+            await self._converse()
+        except InterviewerUnavailableError:
+            logger.exception("the interviewer can decide nothing more; ending the interview")
+            self._failed = True
+        except Exception:
+            # Recognition, speech or the platform failing mid-interview. The
+            # candidate is still in the room and the record has to say this
+            # interview broke, not that it finished.
+            logger.exception("the interview could not continue")
+            self._failed = True
         finally:
             # In a finally block because an interview left by an exception is
             # still an interview that has ended, and one sealed by the server
@@ -831,6 +805,63 @@ class Conversation:
             # server is idempotent, so a seal another ending already performed
             # converges rather than conflicting.
             await self._end_once()
+
+    async def _converse(self) -> None:
+        """The interview itself; run() decides how it ended."""
+        await self._note_reconstruction()
+        entry, answered = self._take_up()
+        if entry == _ENTER_NOTHING:
+            return
+        if not await self._resume_owed_speech():
+            if entry == _ENTER_OPENING:
+                if self._controlled:
+                    await self._give_owed_disclosures()
+                opening = await self._interviewer.opening()
+                await self._offer(self._bound(opening))
+            elif entry == _ENTER_ANSWERING:
+                # The candidate finished and is waiting. Asked now,
+                # against the session as it stands, rather than after
+                # they say something more to prompt it.
+                await self._refresh_context()
+                turn = await self._interviewer.next_question(answered)
+                if turn is None:
+                    return
+                await self._offer(self._bound(turn))
+        if self._ended or self._ran_out_of_time():
+            await self._end_once()
+            return
+
+        async for heard in self._listen():
+            # An empty answer list is mid-answer: the candidate is still
+            # speaking, and asking now is what this mechanism exists to
+            # stop.
+            if isinstance(heard, SpeechSignal):
+                answers = await self._told(heard)
+            elif heard is None:
+                answers = await self._quiet()
+            else:
+                answers = await self._hear(heard)
+            for answer in answers:
+                if self._controlled:
+                    await self._refresh_context()
+                turn = await self._interviewer.next_question(answer.text)
+                if turn is None:
+                    return
+                await self._offer(self._bound(turn))
+                if self._ended or self._ran_out_of_time():
+                    return
+
+        # The audio ended. Whatever was still open is the last thing they
+        # said and belongs in the record; nothing is asked after it,
+        # because there is nobody left to hear the question.
+        if final := self._turns.close():
+            await self._boundary(final)
+        # Ended by the recogniser failing rather than by the candidate
+        # leaving. Raised here, after their last words are recorded, so
+        # the answer they were giving is in the record and the seal says
+        # the interview broke.
+        if self._speech_error is not None:
+            raise self._speech_error
 
     async def _end_once(self) -> None:
         """Ask the platform to seal, at most once for this conversation.
@@ -849,7 +880,13 @@ class Conversation:
             # the words for us.
             await self._give_owed_disclosures(due_now_only=False)
         self._ended = True
-        await self._timeline.end("deadline" if self._out_of_time else self._ending)
+        if self._out_of_time:
+            reason = "deadline"
+        elif self._failed:
+            reason = "provider_failure"
+        else:
+            reason = self._ending
+        await self._timeline.end(reason)
 
     async def _give_owed_disclosures(self, *, due_now_only: bool = True) -> bool:
         """Deliver the disclosures owed at this moment, verbatim.

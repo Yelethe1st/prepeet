@@ -9,7 +9,7 @@ import pytest
 
 from prepeet_ai.agent.conversation import Conversation
 from prepeet_ai.agent.model import Completion, ModelInterviewer, system_prompt
-from prepeet_ai.agent.ports import Turn
+from prepeet_ai.agent.ports import InterviewerUnavailableError, Turn
 from test_agent import FakeClock, FakeSTT, FakeTimeline, FakeTTS
 from test_model_interviewer import BRIEF, CONTEXT, FakeModel
 
@@ -23,7 +23,9 @@ def test_unusable_replies_exhaust_the_failure_budget(reply: str | Completion) ->
     async def exercise() -> None:
         assert await model.next_question("Which decision?") is not None
         assert await model.next_question("I asked you to clarify.") is not None
-        assert await model.next_question("Are you listening?") is None
+        # Exhausted, which is a provider failure rather than an ending.
+        with pytest.raises(InterviewerUnavailableError):
+            await model.next_question("Are you listening?")
 
     asyncio.run(exercise())
 

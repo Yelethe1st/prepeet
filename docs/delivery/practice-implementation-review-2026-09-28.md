@@ -139,6 +139,24 @@ controller from a failed read; provide bounded recovery and a visible unavailabl
 Exercise timeout, authentication error, malformed JSON, empty output, STT failure and TTS failure
 through the real startup path. Evaluation must not interpret missing audio as weak performance.
 
+**Platform and agent addressed 2026-11-29.** `provider_failure` is a seal origin, announced as
+`terminated`, and closes unreached coverage as an interruption
+([0082_provider_failure_seal.sql](../../services/platform/platform/database/sql/0082_provider_failure_seal.sql)).
+Startup is decided by [startup.py](../../services/intelligence/src/prepeet_ai/agent/startup.py):
+missing speech, an unreadable controller, an unreadable brief or a model that cannot be built is a
+named failure sealed as `provider_failure`; the script runs only under `PREPEET_INTERVIEWER=scripted`,
+which `make dev` sets when no route is named. A failed controller read is retried once and raised;
+an empty projection is still a deliberately uncontrolled session. The loop seals as
+`provider_failure` when recognition dies, speech fails, or the interviewer is past its failure
+allowance, which now raises `InterviewerUnavailableError` instead of answering None. Empty, malformed
+and cut-off replies climb the same ladder as exceptions, so the approved second route is tried.
+Evidence: [test_agent_startup.py](../../services/intelligence/tests/test_agent_startup.py),
+[test_agent_provider_failure.py](../../services/intelligence/tests/test_agent_provider_failure.py),
+`TestAProviderFailureIsAnnouncedAsTerminatedRatherThanCompleted` and the `provider_failure` case of
+`TestAnUnreachedItemIsClosedWithWhatActuallyEndedTheInterview`. Not yet done: the candidate-facing
+unavailable state and retry in the web application, and the failures exercised through a real
+LiveKit job rather than the startup function.
+
 ### P1 — Turn completion controls and speech quality
 
 - Push-to-talk release is posted to the browser timeline, but unlike Done answering it is not

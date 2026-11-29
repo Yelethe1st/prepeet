@@ -136,6 +136,16 @@ class Turn:
     binding: dict[str, object] | None = None
 
 
+class InterviewerUnavailableError(Exception):
+    """The interviewer cannot decide anything more: its provider is gone.
+
+    Raised rather than answered as None, because None is the interview being
+    complete. A model that stopped answering and was read as finished sealed
+    the session as though the plan were done, and whatever it never asked
+    read as the plan's choice.
+    """
+
+
 ACTION_GIVE_DISCLOSURE = "give_obliged_disclosure"
 """The one action the agent speaks itself, never the model.
 

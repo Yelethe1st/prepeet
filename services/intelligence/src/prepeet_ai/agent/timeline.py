@@ -90,12 +90,17 @@ class PlatformTimeline:
         describe the session's current state, and every folded event leaves
         that state - including the interviewer's own accepted directive.
 
-        An unreadable projection answers empty, as at join, and the caller
-        keeps the one it has. Returning empty here must never be read as "no
-        controller"; that distinction is the caller's to protect and
-        `Conversation._refresh_context` is where it is.
+        An unreadable projection answers empty here, unlike at join, and the
+        caller keeps the one it has. Returning empty here must never be read
+        as "no controller"; that distinction is the caller's to protect and
+        `Conversation._refresh_context` is where it is. At join there is no
+        projection to keep, so the worker reads through fetch_context and a
+        failure is a failure.
         """
-        return await fetch_context(self._target)
+        try:
+            return await fetch_context(self._target)
+        except ContextUnavailableError:
+            return {}
 
     async def report_speech(
         self, directive_id: str, event: str, heard_text: str = ""
@@ -209,17 +214,28 @@ async def fetch_brief(target: TimelineTarget) -> Brief:
     return await asyncio.to_thread(_fetch_brief_blocking, target)
 
 
+class ContextUnavailableError(Exception):
+    """The controller's projection could not be read.
+
+    Distinct from a session with no controller, which the platform answers
+    with an empty projection on purpose. Treating a failed read as that would
+    run a session the platform meant to control without the controller, and
+    the candidate would hear words nothing had authorized.
+    """
+
+
 async def fetch_context(target: TimelineTarget) -> dict[str, object]:
     """Read the controller's projection: what the model reasons from (ICT-13).
 
-    An empty dict when the platform serves none, because the controller rolls
-    out per boundary and a session without a projection is one the agent still
-    has to run. The prompt falls back to the brief alone.
+    An empty dict when the platform runs this session without a controller,
+    which it says with an empty projection. ContextUnavailableError when the read
+    failed, after one retry: a failed read is not a session without a
+    controller, and the caller decides what a failure means where it is.
     """
     return await asyncio.to_thread(_fetch_context_blocking, target)
 
 
-def _fetch_context_blocking(target: TimelineTarget) -> dict[str, object]:
+def _fetch_context_blocking(target: TimelineTarget, attempts: int = 2) -> dict[str, object]:
     base = target.api_url.rstrip("/")
     url = (
         f"{base}/api/v1/internal/interviews/{target.session_id}/context"
@@ -228,16 +244,16 @@ def _fetch_context_blocking(target: TimelineTarget) -> dict[str, object]:
     request = urllib.request.Request(
         url, headers={"Authorization": f"Bearer {target.service_token}"}
     )
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            document = json.loads(response.read())
-    except (urllib.error.HTTPError, OSError, ValueError):
-        # Deliberately swallowed. A projection the platform cannot serve is a
-        # less informed interview; an interview that fails to start because
-        # its projection could not be fetched is no interview at all, and the
-        # candidate is already in the room.
-        return {}
-    return dict(document) if isinstance(document, dict) else {}
+    failure: Exception | None = None
+    for _ in range(max(attempts, 1)):
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                document = json.loads(response.read())
+        except (urllib.error.HTTPError, OSError, ValueError) as error:
+            failure = error
+            continue
+        return dict(document) if isinstance(document, dict) else {}
+    raise ContextUnavailableError(str(failure))
 
 
 def _fetch_brief_blocking(target: TimelineTarget) -> Brief:

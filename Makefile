@@ -489,7 +489,16 @@ AGENT_ENV = LIVEKIT_URL="ws://localhost:$${PREPEET_LIVEKIT_PORT:-7880}" \
 	LIVEKIT_API_KEY="devkey" \
 	LIVEKIT_API_SECRET="devsecret-devsecret-devsecret" \
 	PREPEET_API_URL="http://localhost:8080" \
-	PREPEET_AGENT_TOKEN="dev-agent-token-dev-agent-token"
+	PREPEET_AGENT_TOKEN="dev-agent-token-dev-agent-token" \
+	PREPEET_INTERVIEWER="$${PREPEET_INTERVIEWER:-$$(if [ -n "$$PREPEET_LLM_PROVIDER" ]; then echo model; else echo scripted; fi)}"
+
+# PREPEET_INTERVIEWER above is the interviewer the local stack runs: the model
+# when a route is configured, the script when not, chosen by name. The worker
+# no longer falls back to the script on its own, because a deployed worker
+# that did turned a broken model configuration into three canned questions
+# sealed as a finished interview. Decided by the shell rather than by make,
+# because the route is usually set in .env, which only the recipe's shell
+# reads. An explicit PREPEET_INTERVIEWER wins over both.
 
 .PHONY: local-up
 local-up: ## Start PostgreSQL, LocalStack and Temporal locally
@@ -661,6 +670,13 @@ dev: ## Start the whole stack: infrastructure, migrations, content, deployables,
 	echo; \
 	printf '  model route      %s\n' "$${PREPEET_LLM_PROVIDER:-none: every evaluation stage runs its deterministic floor}"; \
 	printf '  controller       %s\n' "$${PREPEET_CONTROLLER_STAGE:-current-only: the structured controller is off}"; \
+	if [ -n "$$PREPEET_INTERVIEWER" ]; then \
+		printf '  interviewer      %s\n' "$$PREPEET_INTERVIEWER"; \
+	elif [ -n "$$PREPEET_LLM_PROVIDER" ]; then \
+		printf '  interviewer      %s\n' "model"; \
+	else \
+		printf '  interviewer      %s\n' "scripted: no model route is configured"; \
+	fi; \
 	if [ -n "$$PREPEET_OAUTH_GOOGLE_CLIENT_ID" ]; then \
 		printf '  oauth            %s\n' "google configured"; \
 	else \

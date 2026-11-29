@@ -9,7 +9,6 @@ under test, which is why the conversation logic lives elsewhere.
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 from prepeet_ai.agent.ports import TranscriptSegment, TranscriptWord
@@ -109,17 +108,3 @@ def segment_from_deepgram(  # pragma: no cover - mapping over a live plugin even
         confidence=confidence,
         words=timed,
     )
-
-
-class NoSpeech:
-    """The absent hearing port.
-
-    Yields nothing, so a misconfigured deployment runs a silent interview
-    rather than a crashing one; the worker logs why.
-    """
-
-    async def segments(self) -> AsyncIterator[TranscriptSegment]:
-        """Yield nothing."""
-        nothing: tuple[TranscriptSegment, ...] = ()
-        for segment in nothing:  # pragma: no cover - the empty generator idiom
-            yield segment

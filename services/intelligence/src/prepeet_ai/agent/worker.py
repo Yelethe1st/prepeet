@@ -161,9 +161,11 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     from prepeet_ai.agent.conversation import Conversation
     from prepeet_ai.agent.model import ModelConfig, ModelInterviewer, completer_from_config
     from prepeet_ai.agent.ports import Interviewer
-    from prepeet_ai.agent.providers import NoSpeech, ProviderConfig
-    from prepeet_ai.agent.scripted import ScriptedInterviewer
+    from prepeet_ai.agent.providers import ProviderConfig
+    from prepeet_ai.agent.startup import StartupFailure, prepare
     from prepeet_ai.agent.timeline import (
+        Brief,
+        ContextUnavailableError,
         PlatformTimeline,
         TimelineTarget,
         fetch_brief,
@@ -203,15 +205,72 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     # behaviour depend on which interviewer was running: the same candidate
     # with the same accommodation would have been interruptible or not
     # according to whether an unrelated environment variable was set.
-    context: dict[str, object] = {}
+    gathered_context: dict[str, object] | Exception
     try:
-        context = await fetch_context(timeline_target)
-    except Exception:
-        # An uncontrolled session, which is a less informed interview
-        # rather than a failed one. Interruption stays off: nobody decided
-        # this session's policy, and inventing one is the false-cutoff
-        # problem arriving through the back door.
-        logger.exception("no controller context; the interview runs uncontrolled")
+        gathered_context = await fetch_context(timeline_target)
+    except ContextUnavailableError as error:
+        gathered_context = error
+    context = gathered_context if isinstance(gathered_context, dict) else {}
+
+    # The brief is read whether or not a model runs, because it also says
+    # whether this is a retake. A retake's seal has to say so, and it used to
+    # say "interviewer" for every session because the only reader of the
+    # brief was the model branch.
+    brief: Brief | Exception
+    try:
+        brief = await fetch_brief(timeline_target)
+    except Exception as error:
+        brief = error
+
+    def build(brief: Brief, config: ModelConfig, context: dict[str, object]) -> Interviewer:
+        """The model interviewer, with the fallback route only if qualified.
+
+        Capability enforcement at the dispatch point. A primary route with no
+        verified qualification record is said out loud rather than refused,
+        because the rollout stage is what decides whether an unqualified route
+        may run practice interviews; the fallback route is refused outright,
+        since equivalence that was not measured is not equivalence.
+        """
+        if not qualified(config):
+            logger.warning(
+                "the primary route has no verified qualification record",
+                extra={"model_version": config.version},
+            )
+        fallback = ModelConfig.fallback_from_env(os.environ)
+        complete_fallback = None
+        if fallback is not None and qualified(fallback):
+            complete_fallback = completer_from_config(fallback)
+        elif fallback is not None:
+            logger.warning(
+                "a fallback route is named and has no verified qualification "
+                "record; it will not be used",
+                extra={"model_version": fallback.version},
+            )
+        return ModelInterviewer(
+            brief=brief,
+            complete=completer_from_config(config),
+            complete_fallback=complete_fallback,
+            fallback_version=fallback.version if fallback is not None else "",
+            context=context,
+            version=config.version,
+            timeout_seconds=config.timeout_seconds,
+        )
+
+    providers = ProviderConfig.from_env()
+    outcome = prepare(
+        env=os.environ,
+        context=gathered_context,
+        brief=brief,
+        speech_configured=providers.complete,
+        build_model=build,
+    )
+    if isinstance(outcome, StartupFailure):
+        # Sealed as what it is. The candidate is in the room and nothing will
+        # speak to them; an ordinary ending here was a broken interview
+        # recorded as a finished one.
+        logger.error("the interview cannot start: %s", outcome.reason)
+        await timeline.end("provider_failure")
+        return
 
     barge_in = BargeInPolicy.from_context(context)
     logger.info(
@@ -222,76 +281,10 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             "policy_version": barge_in.version,
         },
     )
-
-    providers = ProviderConfig.from_env()
-    if not providers.complete:
-        logger.error(
-            "providers not configured (PREPEET_DEEPGRAM_API_KEY, PREPEET_CARTESIA_API_KEY); "
-            "the interviewer will speak nothing and hear nothing"
-        )
-        stt = NoSpeech()
-        tts = _SilentSpeaker()
-    else:
-        stt, tts = _live_providers(ctx, room, clock, providers, barge_in, speech_rate_of(context))
-
-    interviewer: Interviewer = ScriptedInterviewer(
-        "Welcome to your practice interview. When you are ready, tell me about a piece "
-        "of work you led recently.",
-        [
-            "What was the hardest decision in that work, and what did you weigh?",
-            "What would you do differently next time?",
-        ],
-    )
-    # The brief is read whether or not a model runs, because it also says
-    # whether this is a retake. A retake's seal has to say so, and it
-    # used to say "interviewer" for every session because the only reader
-    # of the brief was the model branch.
-    brief = None
-    try:
-        brief = await fetch_brief(timeline_target)
-    except Exception:
-        logger.exception("no brief; the session ends as an interviewer ending")
-
-    model_config = ModelConfig.from_env(os.environ)
-    if model_config is not None and brief is not None:
-        try:
-            # Capability enforcement at the dispatch point. A primary
-            # route with no verified qualification record is said out
-            # loud rather than refused, because the rollout stage is
-            # what decides whether an unqualified route may run practice
-            # interviews; the fallback route is refused outright, since
-            # equivalence that was not measured is not equivalence.
-            if not qualified(model_config):
-                logger.warning(
-                    "the primary route has no verified qualification record",
-                    extra={"model_version": model_config.version},
-                )
-            fallback = ModelConfig.fallback_from_env(os.environ)
-            complete_fallback = None
-            if fallback is not None and qualified(fallback):
-                complete_fallback = completer_from_config(fallback)
-            elif fallback is not None:
-                logger.warning(
-                    "a fallback route is named and has no verified qualification "
-                    "record; it will not be used",
-                    extra={"model_version": fallback.version},
-                )
-            interviewer = ModelInterviewer(
-                brief=brief,
-                complete=completer_from_config(model_config),
-                complete_fallback=complete_fallback,
-                fallback_version=fallback.version if fallback is not None else "",
-                context=context,
-                version=model_config.version,
-                timeout_seconds=model_config.timeout_seconds,
-            )
-        except Exception:  # the scripted floor is the fallback
-            logger.exception(
-                "model interviewer unavailable; falling back to the scripted interviewer"
-            )
+    stt, tts = _live_providers(ctx, room, clock, providers, barge_in, speech_rate_of(context))
 
     conversation = Conversation(
-        interviewer=interviewer,
+        interviewer=outcome.interviewer,
         stt=stt,
         tts=tts,
         timeline=timeline,
@@ -300,8 +293,8 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         # durable directive before it is spoken. Without one the loop runs
         # exactly as it did, which is what makes the rollout in ICT-14 a
         # per-boundary switch rather than a flag day.
-        context=context,
-        ending="retake" if brief is not None and brief.redo_question else "interviewer",
+        context=outcome.context,
+        ending=outcome.ending,
     )
 
     @room.on("data_received")
@@ -342,12 +335,6 @@ def main() -> None:  # pragma: no cover - LiveKit process entrypoint
             request_fnc=request_fnc,
         )
     )
-
-
-class _SilentSpeaker:  # pragma: no cover - misconfiguration fallback
-    async def speak(self, text: str) -> int:
-        logger.info("would say: %s", text)
-        return 100 * len(text.split())
 
 
 def _live_providers(  # pragma: no cover

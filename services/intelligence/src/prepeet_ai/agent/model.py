@@ -26,7 +26,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TypedDict
 
-from prepeet_ai.agent.ports import ACTION_GIVE_DISCLOSURE, Turn
+from prepeet_ai.agent.ports import ACTION_GIVE_DISCLOSURE, InterviewerUnavailableError, Turn
 from prepeet_ai.agent.timeline import Brief
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,13 @@ OPENING_PROMPT = "The candidate has joined. Greet them briefly and ask your firs
 QUESTION_ACTIONS = frozenset(
     {"ask_question", "follow_up", "clarify_transcript", "transition_topic"}
 )
+
+
+class _Unusable:
+    """A route answered, and nothing it answered can be asked."""
+
+
+_UNUSABLE = _Unusable()
 
 MAX_QUESTION_TOKENS = 2000
 """The reply's whole budget, which on a reasoning model includes its thinking.
@@ -787,6 +794,13 @@ class ModelInterviewer:
         the client so the guarantee holds for any provider, including one whose
         SDK ignores the argument.
 
+        The ladder: the primary route; the approved second route, once, when
+        the primary raised or answered with nothing usable; then the plan's own
+        template. Unusable means empty, cut off, or not the shape asked for,
+        which are failures as much as an exception is. The second route used
+        to be tried only for exceptions, so a primary that answered badly went
+        straight to a template and the qualified equivalent was never asked.
+
         remember=False sends the message for this decision only: the note
         explaining a refusal is said once and is not part of the exchange.
 
@@ -799,8 +813,9 @@ class ModelInterviewer:
         if not remember:
             messages.append({"role": "user", "content": user_text})
         started = time.monotonic()
-        route, version = "interviewer-primary", self.version
         prompt = system_prompt(self.brief, self.context, self._citable())
+
+        reading: Turn | _Unusable | None = _UNUSABLE
         try:
             raw = await asyncio.wait_for(
                 self.complete(prompt, messages), timeout=self.timeout_seconds
@@ -819,18 +834,33 @@ class ModelInterviewer:
                 exc_info=error,
                 extra={"model_version": self.version},
             )
+        else:
+            reading = self._read(raw, "interviewer-primary", self.version, started)
+
+        if isinstance(reading, _Unusable):
             answered = await self._second_route(prompt, started, messages)
-            if answered is None:
-                self._consecutive_failures += 1
-                logger.warning(
-                    "asking a fallback question",
-                    extra={"consecutive_failures": self._consecutive_failures},
+            if answered is not None:
+                reading = self._read(
+                    answered, "interviewer-fallback", self.fallback_version, started
                 )
-                # The history keeps the candidate's turn but not a question
-                # the model never asked, so a recovered provider sees a
-                # truthful exchange rather than words attributed to it.
-                return self._fallback()
-            raw, route, version = answered, "interviewer-fallback", self.fallback_version
+
+        if isinstance(reading, _Unusable):
+            self._consecutive_failures += 1
+            logger.warning(
+                "asking a fallback question",
+                extra={"consecutive_failures": self._consecutive_failures},
+            )
+            # The history keeps the candidate's turn but not a question the
+            # model never asked, so a recovered provider sees a truthful
+            # exchange rather than words attributed to it.
+            return self._fallback()
+        self._consecutive_failures = 0
+        return reading
+
+    def _read(
+        self, raw: str | Completion, route: str, version: str, started: float
+    ) -> Turn | _Unusable | None:
+        """One route's reply as a turn, None for the uncontrolled end, or unusable."""
         # A provider that reports usage says so by answering a Completion.
         # Zero rather than an estimate for one that does not: an estimated
         # count summed with real ones would make the total read as measured.
@@ -846,7 +876,6 @@ class ModelInterviewer:
             # not the interviewer deciding it is finished. Reading the two as
             # the same thing let a moment's silence from a provider seal the
             # session, and the candidate was told the interview was over.
-            self._consecutive_failures += 1
             if spent.finish_reason == "length":
                 # Said separately because the remedy is different. A cut-off
                 # reply means the budget cannot afford what the prompt asks,
@@ -866,15 +895,11 @@ class ModelInterviewer:
                 )
             else:
                 logger.warning(
-                    "the interviewer's route answered with nothing; asking a fallback question",
-                    extra={
-                        "model_version": version,
-                        "consecutive_failures": self._consecutive_failures,
-                    },
+                    "the interviewer's route answered with nothing",
+                    extra={"model_version": version},
                 )
-            return self._fallback()
+            return _UNUSABLE
         if reply == END_MARKER:
-            self._consecutive_failures = 0
             if self.context:
                 return Turn(
                     text="",
@@ -895,12 +920,10 @@ class ModelInterviewer:
             structured = _parse_structured(reply)
             if structured is None:
                 logger.warning(
-                    "the interviewer's reply was not the shape asked for; "
-                    "asking a fallback question"
+                    "the interviewer's reply was not the shape asked for",
+                    extra={"model_version": version},
                 )
-                self._consecutive_failures += 1
-                return self._fallback()
-            self._consecutive_failures = 0
+                return _UNUSABLE
             return Turn(
                 text=structured.text,
                 latency_ms=latency_ms,
@@ -921,7 +944,6 @@ class ModelInterviewer:
         # A model that keeps talking past its one question gets cut to it:
         # the first paragraph is the question, the rest is not spoken.
         text = reply.split("\n\n", 1)[0].strip()
-        self._consecutive_failures = 0
         return Turn(
             text=text,
             latency_ms=latency_ms,
@@ -963,17 +985,23 @@ class ModelInterviewer:
             )
             return None
 
-    def _fallback(self) -> Turn | None:
-        """A question to carry one failed turn, or None once the provider is gone.
+    def _fallback(self) -> Turn:
+        """A question to carry one failed turn.
 
         Ending is the honest outcome for a provider that is not coming back: a
         fallback loop would have the candidate answering questions drawn from a
         list of four, which reads as an interview and is not one. The fallback
         counts against the question cap for the same reason the model's own
         questions do, so a degraded interview is not also a longer one.
+
+        Past the allowance this raises rather than answering None. None is the
+        interview being complete, and a provider that has stopped answering
+        read that way was sealed as an interviewer that had finished the plan.
         """
         if self._consecutive_failures > self.max_consecutive_failures:
-            return None
+            raise InterviewerUnavailableError(
+                f"{self._consecutive_failures} consecutive provider failures"
+            )
         text = self._fallback_text()
         # The provenance says the model did not ask this. Every turn records
         # which model asked it, so the one case where none did has to say so.

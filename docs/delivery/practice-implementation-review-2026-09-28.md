@@ -153,9 +153,10 @@ and cut-off replies climb the same ladder as exceptions, so the approved second 
 Evidence: [test_agent_startup.py](../../services/intelligence/tests/test_agent_startup.py),
 [test_agent_provider_failure.py](../../services/intelligence/tests/test_agent_provider_failure.py),
 `TestAProviderFailureIsAnnouncedAsTerminatedRatherThanCompleted` and the `provider_failure` case of
-`TestAnUnreachedItemIsClosedWithWhatActuallyEndedTheInterview`. Not yet done: the candidate-facing
-unavailable state and retry in the web application, and the failures exercised through a real
-LiveKit job rather than the startup function.
+`TestAnUnreachedItemIsClosedWithWhatActuallyEndedTheInterview`. The interview view now carries
+`seal.sealed_by`, and the complete screen leads with a cut-short notice and a new-interview link when
+it is `provider_failure`; the live screen already moves a candidate there when another party seals.
+Not yet done: the failures exercised through a real LiveKit job rather than the startup function.
 
 ### P1 — Turn completion controls and speech quality
 

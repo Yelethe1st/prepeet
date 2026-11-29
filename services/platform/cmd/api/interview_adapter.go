@@ -1076,6 +1076,7 @@ func (a interviewAdapter) GetPractice(ctx context.Context, userID, sessionID str
 				SealedAt:    receipt.SealedAt,
 				MediaStatus: receipt.MediaStatus,
 				Warnings:    receipt.Warnings,
+				SealedBy:    string(receipt.SealedBy),
 			}
 		}
 	}

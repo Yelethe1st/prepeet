@@ -336,4 +336,14 @@ gives for covering two of IAM-02's screens rather than all seven: a full-page sc
 six-thousand-pixel marketing page at zero tolerance is the highest-maintenance and lowest-signal
 baseline in the suite, and this page has no interactive state the other two tiers miss.
 
+**A gap against the prototype, 2026-11-29.** `candidate-session-complete` shows a failed evaluation
+and never an interview that broke while it ran, so a candidate whose interviewer stopped answering
+was shown the receipt of one who finished. The complete screen now leads with a notice when the seal
+says `provider_failure`: it was cut short by a problem on our side, it does not count against them,
+and a new interview is one link away. Built in the failed state's own shape and sitting above the
+stages rather than replacing them, because what was said is kept and still processed. Its action is
+secondary once results are ready, so the screen keeps one primary action. The provider-failure
+blocker in the [practice implementation review](../practice-implementation-review-2026-09-28.md) is
+the requirement.
+
 **Spec** [information-architecture.md](../../product/information-architecture.md)

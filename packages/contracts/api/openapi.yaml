@@ -6617,6 +6617,14 @@ components:
             warnings:
               type: array
               items: { type: string }
+            sealed_by:
+              type: string
+              enum: [candidate, interviewer, deadline, retake, grace_expiry, provider_failure]
+              description: |
+                Which ending sealed the session. provider_failure is an
+                interview the system could not carry, which a screen must
+                present as one that broke rather than one that finished.
+                Absent for sessions sealed before the ending was recorded.
         created_at: { type: string, format: date-time }
 
     InterviewConfig:

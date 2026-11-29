@@ -1565,6 +1565,7 @@ func TestTheSessionResponseCarriesItsCursorSealAndOrigin(t *testing.T) {
 		AcceptedSequence: 9,
 		Seal: &api.SealView{
 			SealedAt: sealed, MediaStatus: "finalized", Warnings: []string{},
+			SealedBy: "provider_failure",
 		},
 		RedoOf: &api.RedoOfView{
 			SessionID: "00000000-0000-7000-8000-0000000000e0", Sequence: 3, Question: "Again please.",
@@ -1585,6 +1586,7 @@ func TestTheSessionResponseCarriesItsCursorSealAndOrigin(t *testing.T) {
 		Seal *struct {
 			MediaStatus string   `json:"media_status"`
 			Warnings    []string `json:"warnings"`
+			SealedBy    string   `json:"sealed_by"`
 		} `json:"seal"`
 		RedoOf *struct {
 			SessionID string `json:"session_id"`
@@ -1597,6 +1599,11 @@ func TestTheSessionResponseCarriesItsCursorSealAndOrigin(t *testing.T) {
 	}
 	if body.Seal == nil || body.Seal.MediaStatus != "finalized" || body.Seal.Warnings == nil {
 		t.Fatalf("seal = %+v", body.Seal)
+	}
+	// How it ended, so the screen can tell a candidate whose interview broke
+	// that it broke, rather than presenting it as one that finished.
+	if body.Seal.SealedBy != "provider_failure" {
+		t.Fatalf("sealed_by = %q", body.Seal.SealedBy)
 	}
 	if body.RedoOf == nil || body.RedoOf.Sequence != 3 {
 		t.Fatalf("redo_of = %+v", body.RedoOf)
@@ -2105,5 +2112,33 @@ func TestReadingARecordingIsAnAuditedEvent(t *testing.T) {
 	}
 	if !sensitive["GetTranscript"] {
 		t.Fatal("the transcript read stopped being audited")
+	}
+}
+
+func TestASealFromBeforeOriginsWereRecordedSaysNothingAboutHowItEnded(t *testing.T) {
+	// "unrecorded" is the database admitting it does not know. Passed to the
+	// browser it would be a value every screen had to handle as though it
+	// meant something, so it is left out.
+	interviews := &fakeInterviews{created: api.InterviewSession{
+		ID: "00000000-0000-7000-8000-0000000000e1", Mode: "practice", State: "review_ready",
+		Config:              api.InterviewSelection{Discipline: "d", Role: "r", Shape: "s", Minutes: 5, Persona: "p"},
+		RecordingPreference: "audio_and_transcript", ConsentVersion: "1.0.0",
+		Seal: &api.SealView{
+			SealedAt: time.Date(2026, 8, 27, 14, 0, 0, 0, time.UTC), MediaStatus: "finalized",
+			Warnings: []string{}, SealedBy: "unrecorded",
+		},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := get(t, handler, "/api/v1/interviews/00000000-0000-7000-8000-0000000000e1", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	var body struct {
+		Seal map[string]any `json:"seal"`
+	}
+	decodeInto(t, response, &body)
+	if _, present := body.Seal["sealed_by"]; present {
+		t.Fatalf("an unrecorded origin reached the browser: %v", body.Seal)
 	}
 }

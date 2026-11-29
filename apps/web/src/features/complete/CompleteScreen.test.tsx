@@ -153,3 +153,53 @@ describe("failure", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
+
+describe("an interview the system could not carry", () => {
+  const broke = {
+    sealed_at: "2026-08-27T10:20:00Z",
+    media_status: "finalized" as const,
+    warnings: [],
+    sealed_by: "provider_failure" as const,
+  };
+
+  it("says it broke, that it was not them, and offers a new interview", async () => {
+    renderComplete(session({ state: "evaluating", seal: broke }));
+
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent(/cut short by a problem on our side/i);
+    // The candidate is told plainly that the unasked part is not on them,
+    // because otherwise a short interview reads as a poor one.
+    expect(notice).toHaveTextContent(/not count against you/i);
+    expect(
+      screen.getByRole("link", { name: /start a new interview/i }),
+    ).toHaveAttribute("href", "/practice");
+  });
+
+  it("still shows where the record stands, below the notice", async () => {
+    // What they did say is kept and still processed, so the stages remain;
+    // the notice frames them rather than replacing them.
+    renderComplete(session({ state: "evaluating", seal: broke }));
+
+    expect(await screen.findByText(/being evaluated/i)).toBeInTheDocument();
+  });
+
+  it("frames results that are ready as results of a partial interview", async () => {
+    renderComplete(session({ state: "review_ready", seal: broke }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /cover only what was asked before it stopped/i,
+    );
+  });
+
+  it("says nothing of the kind for an interview that finished", async () => {
+    renderComplete(
+      session({
+        state: "evaluating",
+        seal: { ...broke, sealed_by: "interviewer" },
+      }),
+    );
+
+    await screen.findByText(/being evaluated/i);
+    expect(screen.queryByText(/problem on our side/i)).not.toBeInTheDocument();
+  });
+});

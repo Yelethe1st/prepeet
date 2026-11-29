@@ -747,6 +747,10 @@ type SealView struct {
 	SealedAt    time.Time
 	MediaStatus string
 	Warnings    []string
+	// SealedBy is which ending sealed it, as the seals table records it.
+	// "unrecorded" or empty is a seal from before the ending was kept, and
+	// is not passed on.
+	SealedBy string
 }
 
 // interviews handles the /interviews operations.
@@ -858,13 +862,27 @@ func interviewSessionBody(session InterviewSession) (prepeetapi.InterviewSession
 		if warnings == nil {
 			warnings = []string{}
 		}
+		// An origin from before endings were recorded is left out rather
+		// than passed on as a value every screen would have to interpret.
+		var sealedBy *prepeetapi.InterviewSessionSealSealedBy
+		if origin := session.Seal.SealedBy; origin != "" && origin != "unrecorded" {
+			value := prepeetapi.InterviewSessionSealSealedBy(origin)
+			sealedBy = &value
+		}
 		body.Seal = &struct {
 			MediaStatus prepeetapi.InterviewSessionSealMediaStatus `json:"media_status"`
 			SealedAt    time.Time                                  `json:"sealed_at"`
-			Warnings    []string                                   `json:"warnings"`
+
+			// SealedBy Which ending sealed the session. provider_failure is an
+			// interview the system could not carry, which a screen must
+			// present as one that broke rather than one that finished.
+			// Absent for sessions sealed before the ending was recorded.
+			SealedBy *prepeetapi.InterviewSessionSealSealedBy `json:"sealed_by,omitempty"`
+			Warnings []string                                 `json:"warnings"`
 		}{
 			MediaStatus: prepeetapi.InterviewSessionSealMediaStatus(session.Seal.MediaStatus),
 			SealedAt:    session.Seal.SealedAt,
+			SealedBy:    sealedBy,
 			Warnings:    warnings,
 		}
 	}

@@ -4310,6 +4310,14 @@ export interface components {
                 /** @enum {string} */
                 media_status: "finalized" | "missing" | "none_by_choice";
                 warnings: string[];
+                /**
+                 * @description Which ending sealed the session. provider_failure is an
+                 *     interview the system could not carry, which a screen must
+                 *     present as one that broke rather than one that finished.
+                 *     Absent for sessions sealed before the ending was recorded.
+                 * @enum {string}
+                 */
+                sealed_by?: "candidate" | "interviewer" | "deadline" | "retake" | "grace_expiry" | "provider_failure";
             };
             /** Format: date-time */
             created_at: string;

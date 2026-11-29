@@ -63,7 +63,60 @@ export function CompleteScreen({ sessionId }: { sessionId: string }) {
     );
   }
 
-  return <StatusBody session={session.data} />;
+  const brokeOff = session.data.seal?.sealed_by === "provider_failure";
+  return (
+    <div className="flex flex-col gap-4">
+      {brokeOff && <CutShort session={session.data} />}
+      <StatusBody session={session.data} />
+    </div>
+  );
+}
+
+/**
+ * An interview the system could not carry, said as one.
+ *
+ * Not in the prototype, which shows a failed evaluation but never an
+ * interview that broke while it ran; recorded as a gap against it. Built in
+ * the failed state's own shape. It sits above the stages rather than in place
+ * of them, because what the candidate did say is kept and still processed,
+ * and they should see where that stands.
+ *
+ * Without it a candidate whose interviewer stopped answering was shown the
+ * same receipt as one who finished, and a short interview read as a poor one.
+ * The two sentences that matter are that it was not them and that it will
+ * not count against them.
+ */
+function CutShort({ session }: { session: InterviewSession }) {
+  const ready =
+    session.state === "review_ready" || session.state === "archived";
+  return (
+    <div
+      role="alert"
+      className="rounded-lg border border-border bg-surface p-5"
+    >
+      <h2 className="text-lg font-semibold">
+        This interview was cut short by a problem on our side
+      </h2>
+      <p className="mt-2 text-sm text-fg-2">
+        The interviewer stopped working part way through. Nothing you did caused
+        it, and it will not count against you: anything that was not asked is
+        recorded as not reached, not as something you could not answer.
+      </p>
+      {ready && (
+        <p className="mt-2 text-sm text-fg-2">
+          Your results are below. They cover only what was asked before it
+          stopped.
+        </p>
+      )}
+      <div className="mt-4">
+        {/* Secondary once results are ready, so the screen has one primary
+            action and it is the results the candidate came for. */}
+        <ButtonLink variant={ready ? "secondary" : "primary"} href="/practice">
+          Start a new interview
+        </ButtonLink>
+      </div>
+    </div>
+  );
 }
 
 function StatusBody({ session }: { session: InterviewSession }) {

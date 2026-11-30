@@ -1,29 +1,32 @@
 # Durable, Plan-Aware, Coverage-Aware Interview Controller
 
-**Status:** Proposed target architecture and migration plan  
+**Status:** Implemented in code behind a rollout stage; practice sessions run it where `PREPEET_CONTROLLER_STAGE=structured-practice`. Not yet demonstrated against live providers. See [Current implementation](#current-implementation).  
 **Owner:** Go interview, Python intelligence, web realtime, platform, security, accessibility, and AI quality teams  
-**Last updated:** 2026-09-04  
+**Last updated:** 2026-11-30  
 **Related decisions:** [ADR-0007](decisions/0007-durable-execution-with-self-hosted-temporal.md), [ADR-0012](decisions/0012-livekit-carries-live-voice.md), [ADR-0013](decisions/0013-recording-capture-format-alignment-retention.md), [ADR-0016](decisions/0016-reconnect-pause-and-reinvitation-policy.md), [ADR-0019](decisions/0019-model-providers-routing-and-budgets.md), [ADR-0020](decisions/0020-screening-disclosure-access-and-appeal.md)  
 **Related target:** [Model-Backed Evaluation, Rubric Composition, and Provider-Neutral Inference](model-backed-evaluation.md)
 
 ## Executive summary
 
-Prepeet currently runs a small asynchronous voice loop:
+When this document was written, Prepeet ran a small asynchronous voice loop,
+and a session whose rollout stage is `current-only` still does:
 
 ```text
 speak opening -> receive one final STT segment -> ask model for text -> speak -> repeat
 ```
 
-The loop proves the media, provider, transcript, timeline, recovery, sealing,
-and evaluation path end to end. It also has useful controls: provider-neutral
-interviewer ports, a hard question cap, per-call timeout, scripted fallback,
-and durable transcript/turn-boundary events.
+That loop proved the media, provider, transcript, timeline, recovery, sealing,
+and evaluation path end to end. It was not a durable interview brain: the
+model held conversational state in process memory, recognition finals were
+treated as completed answers, plan progression and coverage were prompt
+suggestions, elapsed time was not enforced, barge-in was not controlled, and a
+model returning `[END]` stopped Python without completing the session.
 
-It is not yet a durable interview brain. The model holds conversational state
-in process memory; Deepgram final segments are treated as completed answers;
-plan progression and coverage are prompt suggestions; elapsed interview time
-is not enforced in the loop; barge-in is not controlled; and a model returning
-`[END]` stops Python without authoritatively completing the session.
+The controller described below now exists in code and runs for practice
+sessions where the deployment selects `structured-practice`. What that does and
+does not establish is under [Current implementation](#current-implementation):
+the acceptance criteria are met on the paths tests exercise, and none has been
+demonstrated in a session against live providers.
 
 The target is a structured interview controller in which:
 
@@ -2327,6 +2330,14 @@ Ticked means implemented in code and exercised by tests on the path a
 session takes. It does not mean demonstrated by a completed interview; that
 count, and the two between, are kept apart in
 [the criterion matrix](../delivery/structured-controller-criterion-matrix.md).
+
+Ticks were first placed against component tests, and the
+[2026-09-28 implementation review](../delivery/practice-implementation-review-2026-09-28.md)
+found defects across the model, agent and Go boundary that those tests did not
+reach: restart recovery, proposal retries, provider-failure endings, turn
+completion and delivered coverage. Each is recorded there as addressed, with
+the tests that now cross the boundary. The ticks stand on that evidence, and
+still not on a live session.
 
 - [x] Multiple STT final segments are assembled into stable candidate turns by
       a versioned end-of-turn policy.

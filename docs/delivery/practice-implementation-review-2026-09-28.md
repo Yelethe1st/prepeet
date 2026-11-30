@@ -254,6 +254,14 @@ Required delivery: candidate-visible criteria and session selection, immutable g
 personal-requirement evaluation and observations, then explainable optional history-driven targeting.
 Keep role breadth and privacy isolation; do not turn targeted practice into the entire interview.
 
+**Partly addressed 2026-11-30.** Candidate facts are now pinned in `interview.grounding_pin` the first
+time a practice interview reads its grounding, and read from the pin after that, so a profile edit
+no longer changes a running interview's brief (`pinnedFacts` in
+[interview_adapter.go](../../services/platform/cmd/api/interview_adapter.go); evidence
+[grounding_pin_integration_test.go](../../services/platform/cmd/api/grounding_pin_integration_test.go)).
+The job description was already frozen in the session config. Not yet done: candidate-visible
+criteria and their selection, personal-requirement evaluation, and history-driven targeting.
+
 ### P2 — Results exist, but coaching depth and live-failure attribution are limited
 
 Results, transcript/audio evidence, sufficient/insufficient states, a linked redo session, articulation,
@@ -273,6 +281,13 @@ behind fact-preservation validation, and explicit results framing for incomplete
 Retakes must be exercised under the structured controller as one question/answer, including the required
 closing disclosure and no remaining full-interview coverage obligations falsely blamed on the candidate.
 
+**Partly addressed 2026-11-30.** `coaching-2` replaces `coaching-1`: each statement names the
+competency its span was read against, says "was read as" rather than asserting, and mentions a
+figure only when the quote contains one; a supporting span without a figure no longer suppresses the
+outcome question ([coaching.go](../../services/platform/internal/evaluation/coaching.go)). The
+complete screen already frames a provider-failed practice session as cut short. Not yet done:
+semantic rewrite support, and a retake exercised under the structured controller end to end.
+
 ### P2 — Documentation and test claims overstate readiness
 
 The controller architecture says both that implementation is complete and that no deployment enables
@@ -283,6 +298,12 @@ The passing original tests missed ordering across the model/agent/Go boundary. T
 real model-generated proposal against the actual controller after real recognition. The browser tests
 cover screens, not a full provider-backed interview. A release gate needs one composed, grounded
 practice session driven through the actual cross-language protocol and a measured provider route.
+
+**Partly addressed 2026-11-30.** The controller architecture no longer describes itself as a proposal
+or the pre-controller loop as what runs; its status names the rollout stage, and its acceptance
+criteria say what the ticks rest on ([structured-interview-controller.md](../architecture/structured-interview-controller.md)).
+Not yet done: a sweep of every delivery checkbox for library-only claims, and the composed,
+provider-backed release gate.
 
 ## Recommended implementation order
 

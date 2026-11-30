@@ -25,6 +25,11 @@ type TranscriptWord struct {
 	StartMs    int     `json:"start_ms"`
 	EndMs      int     `json:"end_ms"`
 	Confidence float64 `json:"confidence"`
+	// Estimated marks a word the agent placed because the recogniser gave it no
+	// alignment. Delivery measures pauses from word timing, and a gap beside an
+	// estimated word is not one the candidate is known to have taken, so the
+	// mark travels with the word into evaluation.
+	Estimated bool `json:"estimated,omitempty"`
 }
 
 // transcriptPayload is the wire shape of a transcript segment event.

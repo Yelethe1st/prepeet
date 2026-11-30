@@ -2103,10 +2103,32 @@ func candidateSegmentIDs(events []interview.ControlEvent) map[string]bool {
 // what closes a turn is silence past the candidate's own tolerance, an
 // explicit ending, or the length bound. The events carry the first two; the
 // gaps between segments carry the silence.
+//
+// An ending the browser recorded is held rather than folded where it lands.
+// The candidate presses done when they finish speaking, and the final for
+// what they had just said is usually recognised after the press, so it sits
+// later in the record. Folded at once, the press closed the answer without
+// that sentence and the sentence opened an answer of its own. Held, it closes
+// the answer when the record settles it: the agent's own boundary, which it
+// posts after waiting out the same flush and which then speaks for the
+// ending; the interviewer speaking; or the end of the record, which is a
+// worker that stopped before posting its boundary.
 func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolicy) []interview.SpeechSignal {
 	var signals []interview.SpeechSignal
 	var lastSpeechMS int64
 	var haveSpeech bool
+	var held *interview.SpeechSignal
+
+	// release folds a held ending, timed at the last thing said before it.
+	release := func() {
+		if held == nil {
+			return
+		}
+		held.AtMS = lastSpeechMS
+		signals = append(signals, *held)
+		held = nil
+		haveSpeech = false
+	}
 
 	for _, event := range events {
 		switch event.Type {
@@ -2125,6 +2147,7 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 				// The interviewer speaking is the end of the candidate's
 				// turn by construction: a question could not have been asked
 				// while they were still answering.
+				release()
 				if haveSpeech {
 					signals = append(signals, interview.SpeechSignal{
 						Kind: interview.SignalSilence,
@@ -2151,22 +2174,21 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 		case "candidate.push_to_talk_released":
 			// The candidate let go of the key, which is them saying they
 			// have finished. Deliberate, and so better information than
-			// any threshold over their audio: it closes the turn at the
-			// moment they said so rather than after a silence.
-			signals = append(signals, interview.SpeechSignal{
-				Kind: interview.SignalPushToTalkReleased, AtMS: lastSpeechMS,
-			})
-			haveSpeech = false
+			// any threshold over their audio. Held until the record settles
+			// the answer, so the sentence still being recognised is part of
+			// it; a second press before then is the same ending.
+			if held == nil {
+				held = &interview.SpeechSignal{Kind: interview.SignalPushToTalkReleased}
+			}
 
 		case "candidate.done_answering":
 			// The accessible explicit ending, from a control the candidate
 			// can reach. Deliberate, like a release, and the only ending
 			// there is for somebody whose turn mode does not close on
-			// silence.
-			signals = append(signals, interview.SpeechSignal{
-				Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS,
-			})
-			haveSpeech = false
+			// silence. Held the same way.
+			if held == nil {
+				held = &interview.SpeechSignal{Kind: interview.SignalDoneAnswering}
+			}
 
 		case "turn.boundary":
 			// The agent's own assembled boundary, which says how the answer
@@ -2182,6 +2204,10 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 			if err := json.Unmarshal(event.Payload, &boundary); err != nil || boundary.Speaker != "candidate" {
 				continue
 			}
+			// The agent's boundary is the ending it saw after its own
+			// flush, so it speaks for any press still held rather than
+			// closing the answer a second time.
+			held = nil
 			signals = append(signals, boundarySignal(boundary.CompletionKind, lastSpeechMS, pacing))
 			haveSpeech = false
 
@@ -2195,6 +2221,7 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 			})
 		}
 	}
+	release()
 	return signals
 }
 

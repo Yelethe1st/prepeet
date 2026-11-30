@@ -1,0 +1,572 @@
+{
+  "about": "Recognitions and the transcript.segment.final payloads the agent posts for them. Written by services/intelligence/tests/test_recognized_segments.py from segment_from_recognition; every payload is validated by services/platform/internal/interview/transcript_recognized_test.go.",
+  "cases": [
+    {
+      "name": "every word aligned",
+      "input": {
+        "text": "we migrated payments",
+        "words": [
+          [
+            "we",
+            0.0,
+            0.2,
+            0.9
+          ],
+          [
+            "migrated",
+            0.2,
+            0.8,
+            0.95
+          ],
+          [
+            "payments",
+            0.8,
+            1.4,
+            0.8
+          ]
+        ],
+        "offset_ms": 10000,
+        "confidence": 0.9,
+        "span": [
+          0.0,
+          1.4
+        ],
+        "heard_at_ms": 11600
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "we migrated payments",
+        "start_ms": 10000,
+        "end_ms": 11400,
+        "confidence": 0.9,
+        "words": [
+          {
+            "w": "we",
+            "start_ms": 10000,
+            "end_ms": 10200,
+            "confidence": 0.9
+          },
+          {
+            "w": "migrated",
+            "start_ms": 10200,
+            "end_ms": 10800,
+            "confidence": 0.95
+          },
+          {
+            "w": "payments",
+            "start_ms": 10800,
+            "end_ms": 11400,
+            "confidence": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "name": "one word in the middle without alignment",
+      "input": {
+        "text": "we migrated payments",
+        "words": [
+          [
+            "we",
+            0.0,
+            0.2,
+            0.9
+          ],
+          [
+            "migrated",
+            null,
+            null,
+            0.95
+          ],
+          [
+            "payments",
+            0.8,
+            1.4,
+            0.8
+          ]
+        ],
+        "offset_ms": 10000,
+        "confidence": 0.9,
+        "span": [
+          0.0,
+          1.4
+        ],
+        "heard_at_ms": 11600
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "we migrated payments",
+        "start_ms": 10000,
+        "end_ms": 11400,
+        "confidence": 0.9,
+        "words": [
+          {
+            "w": "we",
+            "start_ms": 10000,
+            "end_ms": 10200,
+            "confidence": 0.9
+          },
+          {
+            "w": "migrated",
+            "start_ms": 10200,
+            "end_ms": 10800,
+            "confidence": 0.95,
+            "estimated": true
+          },
+          {
+            "w": "payments",
+            "start_ms": 10800,
+            "end_ms": 11400,
+            "confidence": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "name": "the first word without alignment",
+      "input": {
+        "text": "so we shipped",
+        "words": [
+          [
+            "so",
+            null,
+            null,
+            0.7
+          ],
+          [
+            "we",
+            0.5,
+            0.7,
+            0.9
+          ],
+          [
+            "shipped",
+            0.7,
+            1.2,
+            0.9
+          ]
+        ],
+        "offset_ms": 2000,
+        "confidence": 0.85,
+        "span": [
+          0.1,
+          1.2
+        ],
+        "heard_at_ms": 3400
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "so we shipped",
+        "start_ms": 2100,
+        "end_ms": 3200,
+        "confidence": 0.85,
+        "words": [
+          {
+            "w": "so",
+            "start_ms": 2100,
+            "end_ms": 2500,
+            "confidence": 0.7,
+            "estimated": true
+          },
+          {
+            "w": "we",
+            "start_ms": 2500,
+            "end_ms": 2700,
+            "confidence": 0.9
+          },
+          {
+            "w": "shipped",
+            "start_ms": 2700,
+            "end_ms": 3200,
+            "confidence": 0.9
+          }
+        ]
+      }
+    },
+    {
+      "name": "the last word without alignment and no span",
+      "input": {
+        "text": "it shipped late",
+        "words": [
+          [
+            "it",
+            0.0,
+            0.3,
+            0.9
+          ],
+          [
+            "shipped",
+            0.3,
+            0.9,
+            0.9
+          ],
+          [
+            "late",
+            null,
+            null,
+            0.6
+          ]
+        ],
+        "offset_ms": 0,
+        "confidence": 0.8,
+        "span": null,
+        "heard_at_ms": 1200
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "it shipped late",
+        "start_ms": 0,
+        "end_ms": 1200,
+        "confidence": 0.8,
+        "words": [
+          {
+            "w": "it",
+            "start_ms": 0,
+            "end_ms": 300,
+            "confidence": 0.9
+          },
+          {
+            "w": "shipped",
+            "start_ms": 300,
+            "end_ms": 900,
+            "confidence": 0.9
+          },
+          {
+            "w": "late",
+            "start_ms": 900,
+            "end_ms": 1200,
+            "confidence": 0.6,
+            "estimated": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "no word aligned, the alternative's span known",
+      "input": {
+        "text": "three words here",
+        "words": [
+          [
+            "three",
+            null,
+            null,
+            0.9
+          ],
+          [
+            "words",
+            null,
+            null,
+            0.9
+          ],
+          [
+            "here",
+            null,
+            null,
+            0.9
+          ]
+        ],
+        "offset_ms": 5000,
+        "confidence": 0.9,
+        "span": [
+          1.0,
+          2.5
+        ],
+        "heard_at_ms": 7800
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "three words here",
+        "start_ms": 6000,
+        "end_ms": 7500,
+        "confidence": 0.9,
+        "words": [
+          {
+            "w": "three",
+            "start_ms": 6000,
+            "end_ms": 6500,
+            "confidence": 0.9,
+            "estimated": true
+          },
+          {
+            "w": "words",
+            "start_ms": 6500,
+            "end_ms": 7000,
+            "confidence": 0.9,
+            "estimated": true
+          },
+          {
+            "w": "here",
+            "start_ms": 7000,
+            "end_ms": 7500,
+            "confidence": 0.9,
+            "estimated": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "no word aligned and no span: placed before the moment it arrived",
+      "input": {
+        "text": "nothing aligned",
+        "words": [
+          [
+            "nothing",
+            null,
+            null,
+            0.9
+          ],
+          [
+            "aligned",
+            null,
+            null,
+            0.9
+          ]
+        ],
+        "offset_ms": 5000,
+        "confidence": 0.9,
+        "span": null,
+        "heard_at_ms": 9000
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "nothing aligned",
+        "start_ms": 8400,
+        "end_ms": 9000,
+        "confidence": 0.9,
+        "words": [
+          {
+            "w": "nothing",
+            "start_ms": 8400,
+            "end_ms": 8700,
+            "confidence": 0.9,
+            "estimated": true
+          },
+          {
+            "w": "aligned",
+            "start_ms": 8700,
+            "end_ms": 9000,
+            "confidence": 0.9,
+            "estimated": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "a final with text and no words at all",
+      "input": {
+        "text": "yes exactly",
+        "words": [],
+        "offset_ms": 1000,
+        "confidence": 0.88,
+        "span": [
+          0.4,
+          1.0
+        ],
+        "heard_at_ms": 2300
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "yes exactly",
+        "start_ms": 1400,
+        "end_ms": 2000,
+        "confidence": 0.88,
+        "words": [
+          {
+            "w": "yes",
+            "start_ms": 1400,
+            "end_ms": 1700,
+            "confidence": 0.88,
+            "estimated": true
+          },
+          {
+            "w": "exactly",
+            "start_ms": 1700,
+            "end_ms": 2000,
+            "confidence": 0.88,
+            "estimated": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "a word with no width",
+      "input": {
+        "text": "uh huh",
+        "words": [
+          [
+            "uh",
+            0.5,
+            0.5,
+            0.6
+          ],
+          [
+            "huh",
+            0.5,
+            0.9,
+            0.7
+          ]
+        ],
+        "offset_ms": 0,
+        "confidence": 0.65,
+        "span": [
+          0.5,
+          0.9
+        ],
+        "heard_at_ms": 1100
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "uh huh",
+        "start_ms": 500,
+        "end_ms": 900,
+        "confidence": 0.65,
+        "words": [
+          {
+            "w": "uh",
+            "start_ms": 500,
+            "end_ms": 501,
+            "confidence": 0.6
+          },
+          {
+            "w": "huh",
+            "start_ms": 500,
+            "end_ms": 900,
+            "confidence": 0.7
+          }
+        ]
+      }
+    },
+    {
+      "name": "a word that ends before it starts",
+      "input": {
+        "text": "backwards word",
+        "words": [
+          [
+            "backwards",
+            0.9,
+            0.4,
+            0.9
+          ],
+          [
+            "word",
+            0.9,
+            1.3,
+            0.9
+          ]
+        ],
+        "offset_ms": 0,
+        "confidence": 0.9,
+        "span": [
+          0.4,
+          1.3
+        ],
+        "heard_at_ms": 1500
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "backwards word",
+        "start_ms": 400,
+        "end_ms": 1300,
+        "confidence": 0.9,
+        "words": [
+          {
+            "w": "backwards",
+            "start_ms": 400,
+            "end_ms": 900,
+            "confidence": 0.9,
+            "estimated": true
+          },
+          {
+            "w": "word",
+            "start_ms": 900,
+            "end_ms": 1300,
+            "confidence": 0.9
+          }
+        ]
+      }
+    },
+    {
+      "name": "confidences outside the unit interval",
+      "input": {
+        "text": "overconfident",
+        "words": [
+          [
+            "overconfident",
+            0.0,
+            0.6,
+            1.4
+          ]
+        ],
+        "offset_ms": 0,
+        "confidence": -0.2,
+        "span": [
+          0.0,
+          0.6
+        ],
+        "heard_at_ms": 800
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "overconfident",
+        "start_ms": 0,
+        "end_ms": 600,
+        "confidence": 0.0,
+        "words": [
+          {
+            "w": "overconfident",
+            "start_ms": 0,
+            "end_ms": 600,
+            "confidence": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "name": "a stream that began at the very start of the room clock",
+      "input": {
+        "text": "first words",
+        "words": [
+          [
+            "first",
+            null,
+            null,
+            0.9
+          ],
+          [
+            "words",
+            null,
+            null,
+            0.9
+          ]
+        ],
+        "offset_ms": 0,
+        "confidence": 0.9,
+        "span": null,
+        "heard_at_ms": 1
+      },
+      "payload": {
+        "speaker": "candidate",
+        "text": "first words",
+        "start_ms": 0,
+        "end_ms": 2,
+        "confidence": 0.9,
+        "words": [
+          {
+            "w": "first",
+            "start_ms": 0,
+            "end_ms": 1,
+            "confidence": 0.9,
+            "estimated": true
+          },
+          {
+            "w": "words",
+            "start_ms": 1,
+            "end_ms": 2,
+            "confidence": 0.9,
+            "estimated": true
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -157,8 +157,19 @@ def _tokens(text: str) -> list[str]:
 
 
 def _pauses(words: list[dict[str, Any]]) -> list[int]:
+    """The silences between heard words.
+
+    A word marked estimated was placed by the agent because the recogniser
+    gave it no alignment, so the gap on either side of it is where the
+    estimate fell rather than a silence anybody measured. Those gaps are left
+    out. No calculator version change: estimated words could not reach here
+    before the agent started marking them, so no earlier input measures
+    differently.
+    """
     gaps: list[int] = []
     for earlier, later in pairwise(words):
+        if earlier.get("estimated") or later.get("estimated"):
+            continue
         gap = int(later["start_ms"]) - int(earlier["end_ms"])
         if gap > 0:
             gaps.append(gap)

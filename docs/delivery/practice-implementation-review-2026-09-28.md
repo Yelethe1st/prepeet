@@ -181,6 +181,30 @@ Acceptance: long pauses, delayed finals, mid-sentence finalization, zero/missing
 explicit-only mode, disconnect during an answer and barge-in all preserve one complete answer and
 its truthful quality metadata.
 
+**Addressed 2026-11-30.** Push-to-talk release now goes onto the room's data channel beside done
+answering ([LiveScreen.tsx](../../apps/web/src/features/live/LiveScreen.tsx)), and the worker reads
+both through `controller_signal` ([worker.py](../../services/intelligence/src/prepeet_ai/agent/worker.py)).
+An explicit ending is held in `Conversation._listen` for `flush_after_done_ms`: a final for speech
+that began before the press joins the answer, speech begun after it releases the ending at once,
+and leaving inside the window still records it. The server's `speechSignals` holds a browser-recorded
+ending the same way until the agent's boundary, the interviewer speaking, or the end of the record,
+so a late final no longer splits one answer into two in the projection. Interim and start-of-speech
+events reach the loop as `SpeechActivity`, which keeps it listening and moves where the assembler
+measures silence from. `segment_from_recognition` replaces `segment_from_deepgram`: missing word
+timing stays missing in `words_of` and is estimated between aligned neighbours, the alternative's
+span, or the arrival time; zero-width words get one millisecond; a final with no words keeps its
+text as estimated words. Estimated words carry `estimated: true` through Go's `TranscriptWord` into
+evaluation, and articulation leaves gaps beside them out of its pause counts. The payloads cross the
+real validator through `packages/contracts/interaction/recognized-segments.json`. Evidence:
+[test_agent_turn_completion.py](../../services/intelligence/tests/test_agent_turn_completion.py),
+[test_recognized_segments.py](../../services/intelligence/tests/test_recognized_segments.py),
+[transcript_recognized_test.go](../../services/platform/internal/interview/transcript_recognized_test.go),
+[speech_signals_test.go](../../services/platform/cmd/api/speech_signals_test.go). Not yet done: these
+paths exercised against a live Deepgram stream, and disconnect during an answer and barge-in were not
+re-tested beyond the existing suites. One gap found and left: under explicit mode, the interviewer
+speaking does not close an answer the server's fold has open when no ending was recorded, because it
+folds as silence, which explicit mode ignores.
+
 ### P1 — Coverage records opportunity before speech is delivered
 
 `SubmitProposal` records coverage targets as opportunities immediately after accepting the directive.

@@ -67,11 +67,12 @@ def test_every_word_of_an_answer_survives_in_order() -> None:
 def test_a_word_without_timings_does_not_take_the_answer_down_with_it() -> None:
     # The timings are NOT_GIVEN, not zero, when a provider omits them, and a
     # sentinel multiplied by a thousand is a TypeError that costs the whole
-    # answer. One word missing its alignment is worth less precision, never
-    # the sentence it was part of.
+    # answer. Missing stays missing: zero placed the word at the start of the
+    # audio stream, outside its own segment, and the platform refused the
+    # sentence for it. segment_from_recognition estimates it instead.
     alternative = _Alternative([_TimedString("unaligned")], confidence=0.42)
 
-    assert words_of(alternative) == [("unaligned", 0.0, 0.0, 0.42)]
+    assert words_of(alternative) == [("unaligned", None, None, 0.42)]
 
 
 def test_an_alternative_with_no_words_is_empty_rather_than_an_error() -> None:

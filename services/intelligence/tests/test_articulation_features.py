@@ -92,6 +92,26 @@ class TestHonestFloors:
         assert got.status == "not_assessable"
         assert "NO_WORD_TIMING" in got.warnings
 
+    def test_a_gap_beside_an_estimated_word_is_not_a_pause(self) -> None:
+        """Placed by the agent, not heard, so the space around it was not measured.
+
+        The recogniser sometimes gives a word no alignment and the agent
+        estimates one so the sentence is kept. The gap that estimate leaves
+        against its neighbours is an artefact of where it was put, and
+        counting it would tell a candidate they paused where they may not
+        have.
+        """
+        words = [
+            {"w": "we", "start_ms": 0, "end_ms": 200, "confidence": 0.9},
+            {"w": "um", "start_ms": 1_200, "end_ms": 1_300, "confidence": 0.9, "estimated": True},
+            {"w": "moved", "start_ms": 2_500, "end_ms": 2_900, "confidence": 0.9},
+            {"w": "it", "start_ms": 3_000, "end_ms": 3_200, "confidence": 0.9},
+        ]
+        got = turn_features({**_turn(3), "words": words})
+        # Only moved -> it was heard on both sides.
+        assert got.pause_count == 1
+        assert got.max_pause_ms == 100
+
     def test_low_confidence_transcript_is_not_assessable(self) -> None:
         """An unreliable transcript yields no rate a coach may quote."""
         turn = dict(_turn(3))

@@ -24,6 +24,7 @@ from prepeet_ai.agent.turns import (
     FINAL_SEGMENT,
     PACING_POLICY_VERSION,
     SILENCE,
+    SPEECH_ACTIVITY,
     CandidateTurn,
     PacingPolicy,
     SpeechSignal,
@@ -306,6 +307,31 @@ class TestWhatTheAssemblerWillNotDo:
 
         assert turn is not None
         assert turn.completion_kind == BY_EXPLICIT_DONE
+
+    def test_speech_not_yet_finalized_moves_where_silence_is_measured_from(self) -> None:
+        """A long sentence has no final until it ends, and is not a pause.
+
+        The recogniser's interim results arrive as activity. Silence measured
+        from the last final alone closed an answer in the middle of a
+        sentence that had simply not been finalized yet.
+        """
+        assembler = TurnAssembler(PacingPolicy(silence_tolerance_ms=2_000))
+        assembler.consume(
+            SpeechSignal(
+                kind=FINAL_SEGMENT,
+                segment_id="s1",
+                text="we rebuilt the pipeline",
+                start_ms=0,
+                end_ms=1_000,
+                confidence=0.9,
+            )
+        )
+        assert assembler.consume(SpeechSignal(kind=SPEECH_ACTIVITY, at_ms=2_500)) is None
+
+        assert assembler.consume(SpeechSignal(kind=SILENCE, at_ms=3_500)) is None
+        closed = assembler.consume(SpeechSignal(kind=SILENCE, at_ms=4_500))
+        assert closed is not None
+        assert closed.text == "we rebuilt the pipeline"
 
 
 class TestTheTurnMode:

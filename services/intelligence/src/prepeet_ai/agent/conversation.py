@@ -28,6 +28,7 @@ from prepeet_ai.agent.ports import (
     ControllerTimeline,
     Interviewer,
     InterviewerUnavailableError,
+    SpeechActivity,
     SpeechToText,
     Spoken,
     TextToSpeech,
@@ -39,7 +40,9 @@ from prepeet_ai.agent.ports import (
 from prepeet_ai.agent.turns import (
     DONE_ANSWERING,
     FINAL_SEGMENT,
+    PUSH_TO_TALK_RELEASED,
     SILENCE,
+    SPEECH_ACTIVITY,
     CandidateTurn,
     PacingPolicy,
     SpeechSignal,
@@ -66,16 +69,25 @@ def segment_payload(segment: TranscriptSegment) -> dict[str, object]:
         "start_ms": segment.start_ms,
         "end_ms": segment.end_ms,
         "confidence": segment.confidence,
-        "words": [
-            {
-                "w": word.text,
-                "start_ms": word.start_ms,
-                "end_ms": word.end_ms,
-                "confidence": word.confidence,
-            }
-            for word in segment.words
-        ],
+        "words": [_word_payload(word) for word in segment.words],
     }
+
+
+def _word_payload(word: TranscriptWord) -> dict[str, object]:
+    """One word on the wire, marked when its timing is an estimate.
+
+    The mark is omitted rather than false for an aligned word, so a payload
+    from a provider that aligned everything is exactly what it always was.
+    """
+    payload: dict[str, object] = {
+        "w": word.text,
+        "start_ms": word.start_ms,
+        "end_ms": word.end_ms,
+        "confidence": word.confidence,
+    }
+    if word.estimated:
+        payload["estimated"] = True
+    return payload
 
 
 logger = logging.getLogger(__name__)
@@ -93,6 +105,14 @@ _ENTER_ANSWERING = "answering"
 _ENTER_NOTHING = "nothing"
 
 _STREAM_ENDED: TranscriptSegment | None = None
+
+# One thing the listening loop hands the conversation: a final, a moment of
+# speech not yet final, a deliberate signal from the candidate, or None for a
+# quiet room.
+Heard = TranscriptSegment | SpeechActivity | SpeechSignal | None
+
+# The signals by which the candidate ends an answer themselves.
+_EXPLICIT_ENDINGS = frozenset({DONE_ANSWERING, PUSH_TO_TALK_RELEASED})
 """The sentinel that ends the listening queue.
 
 None rather than a marker object because a queue of optional segments already
@@ -243,12 +263,16 @@ class Conversation:
         # listening. None outside the loop, so a signal from a room nobody is
         # listening to is dropped rather than queued for a conversation that
         # has ended.
-        self._signals: asyncio.Queue[TranscriptSegment | SpeechSignal | None] | None = None
+        self._signals: asyncio.Queue[Heard] | None = None
         # How long to wait for a recognition before treating the room as
         # quiet. The assembler's own tolerance, so the moment the agent
         # notices an answer ended is the moment the policy says it ended;
         # floored so a policy of zero cannot spin.
         self._quiet_after_s = max(pacing.effective_silence_ms, 250) / 1_000
+        # How long an explicit ending waits for recognition still in flight.
+        # Recognition runs behind speech, so when the candidate says they are
+        # done, the last thing they said is usually not final yet.
+        self._flush_s = max(pacing.flush_after_done_ms, 0) / 1_000
         # Whether this conversation has asked the platform to seal. One
         # interview has one ending, and an agent that does not know whether
         # it has ended the interview is one that may speak into a sealed one.
@@ -603,18 +627,30 @@ class Conversation:
         self._interviewer.heard(heard, action)
 
     def done_answering(self) -> None:
-        """The candidate said, by a control they can reach, that the answer is over.
+        """The candidate said, by a control they can reach, that the answer is over."""
+        self._explicitly_ended(DONE_ANSWERING)
+
+    def push_to_talk_released(self) -> None:
+        """The candidate let go of the talk key, which is them saying they are done.
+
+        Used to reach only the browser's timeline, so under explicit mode a
+        push-to-talk candidate had no way to end an answer the agent would
+        hear.
+        """
+        self._explicitly_ended(PUSH_TO_TALK_RELEASED)
+
+    def _explicitly_ended(self, kind: str) -> None:
+        """Queue an explicit ending beside the recognitions.
 
         Arrives from the room's data channel rather than from recognition, so
-        it is queued beside the recognitions and folded in order: a done that
-        jumped the queue would close the answer before the last thing they
-        said had been recognised, and that sentence would open the next turn
-        instead of finishing this one.
+        it is folded in order with them, and then held for the flush window
+        (see _listen) so the sentence still being recognised finishes this
+        answer rather than opening the next.
         """
         if self._signals is not None:
-            self._signals.put_nowait(SpeechSignal(kind=DONE_ANSWERING, at_ms=self._clock.now_ms()))
+            self._signals.put_nowait(SpeechSignal(kind=kind, at_ms=self._clock.now_ms()))
 
-    async def _listen(self) -> AsyncIterator[TranscriptSegment | SpeechSignal | None]:
+    async def _listen(self) -> AsyncIterator[Heard]:
         """Yield each recognition, and None where the room has gone quiet.
 
         The quiet is why this exists rather than a plain `async for`. A
@@ -629,8 +665,23 @@ class Conversation:
         because timing out on `__anext__` cancels it, and cancelling an async
         generator mid-step can leave it unusable. Cancelling a queue read
         costs nothing.
+
+        An explicit ending is held here rather than yielded, for up to the
+        policy's flush window. Recognition runs behind speech: when somebody
+        presses done, the sentence they just finished is usually still being
+        recognised, and an ending folded at once closed the answer without
+        it and let it open an answer of its own. While an ending is held:
+        - a final for speech that began before the press is part of this
+          answer, and is yielded ahead of the ending;
+        - a final for speech that began after it is the next answer, so the
+          ending goes first and stops waiting;
+        - a second press is the same ending;
+        - quiet is not reported, because the candidate has already said how
+          this answer ends.
+        The ending is yielded when the window closes, or when the stream
+        does, so leaving straight after pressing done still records it.
         """
-        queue: asyncio.Queue[TranscriptSegment | SpeechSignal | None] = asyncio.Queue()
+        queue: asyncio.Queue[Heard] = asyncio.Queue()
         self._signals = queue
 
         async def pump() -> None:
@@ -647,16 +698,37 @@ class Conversation:
                 await queue.put(_STREAM_ENDED)
 
         pumping = asyncio.create_task(pump())
+        loop = asyncio.get_running_loop()
+        held: SpeechSignal | None = None
+        flushed_by = 0.0
         try:
             while True:
+                wait = self._quiet_after_s if held is None else max(0.0, flushed_by - loop.time())
                 try:
-                    segment = await asyncio.wait_for(queue.get(), self._quiet_after_s)
+                    heard = await asyncio.wait_for(queue.get(), wait)
                 except TimeoutError:
-                    yield None
+                    if held is not None:
+                        yield held
+                        held = None
+                    else:
+                        yield None
                     continue
-                if segment is _STREAM_ENDED:
+                if heard is _STREAM_ENDED:
+                    if held is not None:
+                        yield held
                     return
-                yield segment
+                if isinstance(heard, SpeechSignal) and heard.kind in _EXPLICIT_ENDINGS:
+                    if held is None:
+                        held, flushed_by = heard, loop.time() + self._flush_s
+                    continue
+                if (
+                    held is not None
+                    and isinstance(heard, TranscriptSegment)
+                    and heard.start_ms > held.at_ms
+                ):
+                    yield held
+                    held = None
+                yield heard
         finally:
             self._signals = None
             pumping.cancel()
@@ -669,6 +741,16 @@ class Conversation:
         await self._boundary(closed)
         self._heard_until = None
         return [closed]
+
+    def _still_speaking(self, activity: SpeechActivity) -> list[CandidateTurn]:
+        """Note that the candidate is talking, though nothing is final yet.
+
+        Nothing is recorded, because interim text is a guess the final
+        replaces. It moves the moment silence is measured from, and closes
+        nothing.
+        """
+        self._turns.consume(SpeechSignal(kind=SPEECH_ACTIVITY, at_ms=activity.at_ms))
+        return []
 
     async def _quiet(self) -> list[CandidateTurn]:
         """Fold a moment of silence, answering the answer it ended.
@@ -835,7 +917,9 @@ class Conversation:
             # An empty answer list is mid-answer: the candidate is still
             # speaking, and asking now is what this mechanism exists to
             # stop.
-            if isinstance(heard, SpeechSignal):
+            if isinstance(heard, SpeechActivity):
+                answers = self._still_speaking(heard)
+            elif isinstance(heard, SpeechSignal):
                 answers = await self._told(heard)
             elif heard is None:
                 answers = await self._quiet()

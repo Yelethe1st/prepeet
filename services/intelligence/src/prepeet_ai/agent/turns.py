@@ -37,6 +37,10 @@ PUSH_TO_TALK_RELEASED = "push_to_talk_released"
 DONE_ANSWERING = "done_answering"
 CONNECTION_LOST = "connection_lost"
 CONNECTION_RESUMED = "connection_resumed"
+# Speech heard and not yet finalized. The live loop's alone: the server folds
+# the record, where every utterance is final, and never sees one. It moves the
+# moment silence is measured from and nothing else.
+SPEECH_ACTIVITY = "speech_activity"
 
 # Why a turn ended, which is a fact a reviewer needs and not a detail.
 BY_SILENCE = "silence_timeout"
@@ -208,6 +212,10 @@ class TurnAssembler:
                 return None
             if signal.at_ms - self._last_speech_ms >= self._tolerance:
                 return self._close(BY_SILENCE)
+            return None
+
+        if signal.kind == SPEECH_ACTIVITY:
+            self._last_speech_ms = max(self._last_speech_ms, signal.at_ms)
             return None
 
         if signal.kind == PUSH_TO_TALK_RELEASED:

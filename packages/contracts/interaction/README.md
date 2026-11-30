@@ -76,6 +76,27 @@ and a record from a compliant route.
   shape the two languages disagreed about fails there rather than on the first
   attempt to qualify a real route.
 
+## recognized-segments.json
+
+Recognitions as the provider hands them over, and the
+`transcript.segment.final` payloads the agent posts for them. The direction is
+the reverse of the tables above: Python writes the file and Go judges it.
+
+- **Generated** from `segment_from_recognition` by
+  [`test_recognized_segments.py`](../../../services/intelligence/tests/test_recognized_segments.py).
+  Regenerate with
+  `PREPEET_UPDATE_CONTRACTS=1 uv run pytest tests/test_recognized_segments.py`.
+- **Validated**, every payload, by `validateTranscriptPayload` in
+  [`transcript_recognized_test.go`](../../../services/platform/internal/interview/transcript_recognized_test.go).
+
+The platform refuses a final unless every word sits inside it with a span of
+its own, and a recogniser can return a word with no alignment, with no width,
+or a final with no words at all. The cases are those shapes. A mapping change
+that produces something the platform refuses is a red Go test rather than a
+sentence missing from somebody's interview. Words whose timing the agent had to
+estimate carry `"estimated": true`, and delivery leaves the gaps beside them
+out of its pause counts.
+
 ## What is not here
 
 The observation itself. Whether a given second of audio counts as the candidate

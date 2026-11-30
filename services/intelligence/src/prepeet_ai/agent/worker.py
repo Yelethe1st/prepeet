@@ -11,6 +11,7 @@ Run with: uv run python -m prepeet_ai.agent.worker dev
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 from dataclasses import dataclass
@@ -115,7 +116,6 @@ def qualified(config: Any) -> bool:
     different route is not this route's: the file says which model it was
     written for.
     """
-    import json
     from pathlib import Path
 
     from prepeet_ai.evals.qualify import verify_record
@@ -299,29 +299,45 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
     @room.on("data_received")
     def _on_data(packet: Any) -> None:
-        """The candidate's explicit done, over the room's data channel.
-
-        The browser's button publishes a small packet on the controller
-        topic. It is the only ending available to somebody whose turn
-        mode does not close on silence, and the one the specification
-        names as the accessible ending: a control they can reach, rather
-        than a threshold over their audio.
-        """
-        try:
-            if getattr(packet, "topic", None) != CONTROLLER_TOPIC:
-                return
-            participant = getattr(packet, "participant", None)
-            if participant is not None and participant.identity == INTERVIEWER_IDENTITY:
-                return
-            import json
-
-            message = json.loads(bytes(packet.data).decode())
-        except (ValueError, UnicodeDecodeError, AttributeError):
-            return
-        if isinstance(message, dict) and message.get("type") == "done_answering":
+        """The candidate's explicit endings, over the room's data channel."""
+        signal = controller_signal(packet)
+        if signal == "done_answering":
             conversation.done_answering()
+        elif signal == "push_to_talk_released":
+            conversation.push_to_talk_released()
 
     await conversation.run()
+
+
+_CONTROLLER_SIGNALS = frozenset({"done_answering", "push_to_talk_released"})
+
+
+def controller_signal(packet: object) -> str | None:
+    """The explicit ending a data packet carries, or None.
+
+    The browser publishes a small packet on the controller topic when the
+    candidate presses done or lets go of the talk key. These are the only
+    endings for somebody whose turn mode does not close on silence, and the
+    accessible ones the specification names: a control they can reach,
+    rather than a threshold over their audio.
+
+    Anything not from the candidate's controls is ignored, including a
+    packet from the interviewer's own identity: the agent cannot end the
+    answer it is waiting for.
+    """
+    try:
+        if getattr(packet, "topic", None) != CONTROLLER_TOPIC:
+            return None
+        participant = getattr(packet, "participant", None)
+        if participant is not None and participant.identity == INTERVIEWER_IDENTITY:
+            return None
+        message = json.loads(bytes(packet.data).decode())  # type: ignore[attr-defined]
+    except (ValueError, UnicodeDecodeError, AttributeError, TypeError):
+        return None
+    if not isinstance(message, dict):
+        return None
+    kind = message.get("type")
+    return kind if kind in _CONTROLLER_SIGNALS else None
 
 
 def main() -> None:  # pragma: no cover - LiveKit process entrypoint
@@ -349,10 +365,12 @@ def _live_providers(  # pragma: no cover
     whether somebody is speaking over a question they cannot stop.
     """
     from livekit import rtc
+    from livekit.agents import stt as agents_stt
     from livekit.plugins import cartesia, deepgram
 
     from prepeet_ai.agent.barge_in import InterviewerSpeech, SpeechMeter
-    from prepeet_ai.agent.providers import segment_from_deepgram, words_of
+    from prepeet_ai.agent.ports import SpeechActivity
+    from prepeet_ai.agent.providers import segment_from_recognition, span_of, words_of
 
     stt_plugin = deepgram.STT(api_key=providers.deepgram_api_key, model="nova-3")
     # The voice's rate is the projection's, for a candidate reading captions
@@ -450,16 +468,29 @@ def _live_providers(  # pragma: no cover
             heard = 0
             try:
                 async for event in stream:
-                    if event.type != agents_stt_final():
+                    if event.type in (
+                        agents_stt.SpeechEventType.START_OF_SPEECH,
+                        agents_stt.SpeechEventType.INTERIM_TRANSCRIPT,
+                    ):
+                        # Speech not final yet: the candidate is still
+                        # talking, which silence has to be measured from.
+                        yield SpeechActivity(at_ms=clock.now_ms())
                         continue
-                    heard += 1
+                    if event.type != agents_stt.SpeechEventType.FINAL_TRANSCRIPT:
+                        continue
                     alternative = event.alternatives[0]
-                    yield segment_from_deepgram(
+                    segment = segment_from_recognition(
                         alternative.text,
                         words_of(alternative),
-                        offset_ms,
-                        alternative.confidence,
+                        offset_ms=offset_ms,
+                        confidence=alternative.confidence,
+                        span=span_of(alternative),
+                        heard_at_ms=clock.now_ms(),
                     )
+                    if segment is None:
+                        continue
+                    heard += 1
+                    yield segment
             except Exception:
                 # Same silence as the pump: this generator is consumed by a
                 # task the conversation never awaits, so a recogniser that
@@ -581,13 +612,6 @@ def _live_providers(  # pragma: no cover
         )
 
     return Hearing(), speaker
-
-
-def agents_stt_final() -> Any:  # pragma: no cover
-    """The plugin's final-transcript event type, imported lazily."""
-    from livekit.agents import stt
-
-    return stt.SpeechEventType.FINAL_TRANSCRIPT
 
 
 if __name__ == "__main__":  # pragma: no cover

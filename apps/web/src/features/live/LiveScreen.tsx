@@ -81,6 +81,27 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
     }),
     [],
   );
+  // The candidate ending their own answer, by releasing the talk key or by
+  // saying they are done. Each goes two ways: into the timeline, so the
+  // record and the server's own assembly see it and it survives a
+  // reconnection the way a segment does; and onto the room's data channel,
+  // because the agent assembles turns live and cannot wait for the timeline
+  // to tell it the candidate has finished.
+  const endAnswer = useCallback(
+    (kind: "done_answering" | "push_to_talk_released"): void => {
+      timeline.current?.record(`candidate.${kind}`);
+      void connection.current?.room.localParticipant
+        ?.publishData?.(
+          new TextEncoder().encode(JSON.stringify({ type: kind })),
+          {
+            reliable: true,
+            topic: "controller",
+          },
+        )
+        ?.catch(() => undefined);
+    },
+    [],
+  );
   const subscribeSpeakers = useCallback(
     (onChange: (speaker: Speaker) => void): (() => void) => {
       const room = connection.current?.room;
@@ -487,27 +508,10 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
           onEndConfirmed={() => void endInterview()}
           // Releasing the key is the candidate saying they have finished,
           // and the assembler closes their turn on it rather than waiting
-          // out a silence. Recorded through the same buffered timeline as
-          // everything else, so a release survives a reconnection the way a
-          // segment does.
-          onDoneSpeaking={() =>
-            timeline.current?.record("candidate.push_to_talk_released")
-          }
-          // The explicit ending goes two ways. Into the timeline, so the
-          // record and the server's own assembly see it; and onto the room's
-          // data channel, because the agent assembles turns live and cannot
-          // wait for the timeline to tell it the candidate has finished.
-          onDoneAnswering={() => {
-            timeline.current?.record("candidate.done_answering");
-            void connection.current?.room.localParticipant
-              ?.publishData?.(
-                new TextEncoder().encode(
-                  JSON.stringify({ type: "done_answering" }),
-                ),
-                { reliable: true, topic: "controller" },
-              )
-              ?.catch(() => undefined);
-          }}
+          // out a silence. It used to reach only the record, so under an
+          // explicit turn mode the interviewer never heard it.
+          onDoneSpeaking={() => endAnswer("push_to_talk_released")}
+          onDoneAnswering={() => endAnswer("done_answering")}
         />
       ) : (
         // The session read failed but the room is up: the interview works,

@@ -21,6 +21,10 @@ class TranscriptWord:
     start_ms: int
     end_ms: int
     confidence: float
+    # Placed by estimate rather than by the provider, because it gave no
+    # alignment. Delivery measures pauses from word timing, and a gap beside
+    # an estimated word is not one the candidate necessarily took.
+    estimated: bool = False
 
 
 @dataclass(frozen=True)
@@ -35,11 +39,30 @@ class TranscriptSegment:
     words: tuple[TranscriptWord, ...] = field(default_factory=tuple)
 
 
-class SpeechToText(Protocol):
-    """Final candidate segments, as they are recognised."""
+@dataclass(frozen=True)
+class SpeechActivity:
+    """The recogniser hearing speech it has not finalized yet.
 
-    def segments(self) -> AsyncIterator[TranscriptSegment]:
-        """Yield final segments on the room clock until the candidate leaves."""
+    Nothing to record: interim text is a guess the final replaces. What it
+    carries is the fact that the candidate is still talking, which a loop
+    measuring silence from the last final cannot otherwise know. A long
+    sentence produces no final until it ends, and without this the answer
+    closed in the middle of it.
+    """
+
+    at_ms: int
+
+
+class SpeechToText(Protocol):
+    """Candidate speech, as it is recognised."""
+
+    def segments(self) -> AsyncIterator[TranscriptSegment | SpeechActivity]:
+        """Yield final segments on the room clock until the candidate leaves.
+
+        Interleaved with SpeechActivity wherever the recogniser hears speech
+        it has not finalized, so silence is measured from the last thing
+        heard rather than the last thing finalized.
+        """
         ...
 
 

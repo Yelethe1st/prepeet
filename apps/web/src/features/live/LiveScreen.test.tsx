@@ -208,6 +208,82 @@ describe("failures are named with recovery steps", () => {
   });
 });
 
+describe("the candidate's own endings reach the interviewer", () => {
+  // The agent assembles answers live and cannot wait for the timeline to be
+  // polled, so both explicit endings travel over the room's data channel as
+  // well as into the record. Push-to-talk used to reach only the record, and
+  // under an explicit turn mode a push-to-talk candidate then had no way to
+  // end an answer the interviewer would hear.
+  function roomWithData(): {
+    connection: LiveConnection;
+    published: () => { type: string; topic?: string }[];
+  } {
+    const sent: { type: string; topic?: string }[] = [];
+    const room = {
+      localParticipant: {
+        setMicrophoneEnabled: async () => undefined,
+        publishData: async (
+          data: Uint8Array,
+          options?: { reliable?: boolean; topic?: string },
+        ) => {
+          const message = JSON.parse(new TextDecoder().decode(data)) as {
+            type: string;
+          };
+          sent.push({ type: message.type, topic: options?.topic });
+        },
+      },
+      on: () => undefined,
+      off: () => undefined,
+    } as unknown as LiveConnection["room"];
+    return {
+      connection: { room, end: async () => undefined },
+      published: () => sent,
+    };
+  }
+
+  it("sends done answering and a push-to-talk release on the controller topic", async () => {
+    freshGrant();
+    const { connection, published } = roomWithData();
+    connectLive.mockResolvedValue(connection);
+    vi.mocked(liveApi.getInterview).mockResolvedValue({
+      id: "ses-1",
+      mode: "practice",
+      state: "in_progress",
+      config: { minutes: 15, role: "rl", shape: "sh", persona: "pe" },
+    } as Awaited<ReturnType<typeof liveApi.getInterview>>);
+    const user = userEvent.setup();
+
+    render(<LiveScreen sessionId="ses-1" />);
+    await screen.findByRole("timer");
+
+    await user.click(screen.getByRole("button", { name: /done answering/i }));
+    await waitFor(() =>
+      expect(published()).toContainEqual({
+        type: "done_answering",
+        topic: "controller",
+      }),
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /switch to push-to-talk/i }),
+    );
+    const talk = screen.getByRole("button", {
+      name: /press and hold to talk/i,
+    });
+    await user.pointer([{ keys: "[MouseLeft>]", target: talk }]);
+    expect(published()).not.toContainEqual(
+      expect.objectContaining({ type: "push_to_talk_released" }),
+    );
+    await user.pointer(["[/MouseLeft]"]);
+    await waitFor(() =>
+      expect(published()).toContainEqual({
+        type: "push_to_talk_released",
+        topic: "controller",
+      }),
+    );
+  });
+});
+
 describe("leaving releases everything", () => {
   it("the end button confirms mode-aware, ends the connection, seals at the cursor, and lands on the receipt", async () => {
     freshGrant();

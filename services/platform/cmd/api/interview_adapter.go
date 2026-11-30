@@ -982,6 +982,17 @@ func (a interviewAdapter) CreatePractice(ctx context.Context, userID string, sel
 	if selection.JobDescription != "" {
 		settings["job_description"] = selection.JobDescription
 	}
+	// Personal requirements are pinned into the config for the same
+	// reason: the config is what composition pins into the bundle, and a
+	// requirement edited after this moment is a new version for the next
+	// session rather than a change to what this one looks for.
+	pinned, err := a.chosenRequirements(ctx, userID, selection.RequirementIDs)
+	if err != nil {
+		return api.InterviewSession{}, err
+	}
+	if len(pinned) > 0 {
+		settings["requirements"] = pinned
+	}
 	config, err := json.Marshal(settings)
 	if err != nil {
 		return api.InterviewSession{}, fmt.Errorf("encoding the selection: %w", err)
@@ -1021,6 +1032,7 @@ func (a interviewAdapter) CreatePractice(ctx context.Context, userID string, sel
 	return api.InterviewSession{
 		ID: composing.ID, Mode: composing.Mode, State: string(composing.State),
 		Config:              selection,
+		Requirements:        pinnedRequirementsOf(composing.Config),
 		RecordingPreference: composing.RecordingPreference,
 		ConsentVersion:      composing.ConsentVersion,
 		CreatedAt:           composing.CreatedAt,
@@ -1063,6 +1075,7 @@ func (a interviewAdapter) GetPractice(ctx context.Context, userID, sessionID str
 		ConnectionEpoch:     session.ConnectionEpoch,
 		AcceptedSequence:    session.AcceptedSequence,
 		RedoOf:              redoOfView(session.Config),
+		Requirements:        pinnedRequirementsOf(session.Config),
 		CreatedAt:           session.CreatedAt,
 	}
 	// The durable receipt rides the session once sealed, so the complete

@@ -6670,6 +6670,34 @@ components:
             inequality campaign equivalence exists to catch.
         recording:
           $ref: "#/components/schemas/RecordingConsent"
+        requirement_ids:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: |
+            The candidate's own active personal requirements this session
+            should look for. Each is pinned at its current version, criteria
+            included, so editing a requirement later does not change what
+            this session was looking for. At most three, because a session
+            asked to look for everything is one that looks for nothing well
+            and leaves no room for the interview itself.
+
+    PinnedRequirement:
+      type: object
+      required: [requirement_id, version, intent, criteria]
+      description: |
+        A personal requirement as it was pinned to one session: the version
+        and criteria the session looks for and its result will be reported
+        against.
+      properties:
+        requirement_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        intent: { type: string }
+        criteria:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/RequirementCriterion" }
 
     RecordingConsent:
       type: object
@@ -6724,6 +6752,12 @@ components:
           description: The lifecycle state, from session-lifecycle.md.
         config:
           $ref: "#/components/schemas/InterviewConfig"
+        requirements:
+          type: array
+          items: { $ref: "#/components/schemas/PinnedRequirement" }
+          description: |
+            The personal requirements pinned to this session, at the versions
+            it looks for. Absent for a session that pinned none.
         recording_preference:
           type: string
           enum: [audio_and_transcript, transcript_only]

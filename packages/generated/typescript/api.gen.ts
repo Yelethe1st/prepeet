@@ -4314,6 +4314,27 @@ export interface components {
              */
             job_description?: string;
             recording: components["schemas"]["RecordingConsent"];
+            /**
+             * @description The candidate's own active personal requirements this session
+             *     should look for. Each is pinned at its current version, criteria
+             *     included, so editing a requirement later does not change what
+             *     this session was looking for. At most three, because a session
+             *     asked to look for everything is one that looks for nothing well
+             *     and leaves no room for the interview itself.
+             */
+            requirement_ids?: string[];
+        };
+        /**
+         * @description A personal requirement as it was pinned to one session: the version
+         *     and criteria the session looks for and its result will be reported
+         *     against.
+         */
+        PinnedRequirement: {
+            /** Format: uuid */
+            requirement_id: string;
+            version: number;
+            intent: string;
+            criteria: components["schemas"]["RequirementCriterion"][];
         };
         /**
          * @description What the session keeps, and which consent text the choice was made
@@ -4348,6 +4369,11 @@ export interface components {
             /** @description The lifecycle state, from session-lifecycle.md. */
             state: string;
             config: components["schemas"]["InterviewConfig"];
+            /**
+             * @description The personal requirements pinned to this session, at the versions
+             *     it looks for. Absent for a session that pinned none.
+             */
+            requirements?: components["schemas"]["PinnedRequirement"][];
             /** @enum {string} */
             recording_preference: "audio_and_transcript" | "transcript_only";
             /** @description The consent text version the preference was chosen against. */

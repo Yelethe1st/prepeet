@@ -226,7 +226,7 @@ func newServer() (http.Handler, error) {
 		Catalog:     undriven{},
 		Interviews:  undriven{},
 		Billing:     undriven{},
-		Progression: undriven{}, Goals: undriven{},
+		Progression: undriven{}, Goals: undriven{}, PersonalRequirements: undriven{},
 		// The real recorder, not a stub. This suite attacks real paths, and a
 		// sensitive read that wrote no row would be a hole it exists to find.
 		SensitiveReads:          liveIdentity{service: service},
@@ -265,6 +265,10 @@ type undriven struct {
 	// are owner-scoped and belong in a candidate-facing attack this suite
 	// does not yet have.
 	api.Goals
+	// Personal requirements likewise: owner-scoped, with no tenant column for
+	// an employer attack to reach, and proven against employer authority in
+	// progression's own requirements store tests.
+	api.PersonalRequirements
 	api.TenantConfiguration
 	api.Recruiting
 	api.Invitations

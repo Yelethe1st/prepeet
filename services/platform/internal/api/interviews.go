@@ -691,6 +691,9 @@ type InterviewSelection struct {
 	// first and never changes what it covers.
 	JobDescription string
 	Recording      RecordingConsent
+	// RequirementIDs are the candidate's own active personal requirements
+	// this session should look for, pinned at creation.
+	RequirementIDs []string
 }
 
 // RecordingConsent is what the session keeps and which text said so.
@@ -731,8 +734,19 @@ type InterviewSession struct {
 	// Seal is the durable completion receipt, nil until sealed.
 	Seal *SealView
 	// RedoOf names the answer this session retakes, nil otherwise.
-	RedoOf    *RedoOfView
-	CreatedAt time.Time
+	RedoOf *RedoOfView
+	// Requirements are the personal requirements pinned to this session,
+	// at the versions it looks for.
+	Requirements []PinnedRequirementView
+	CreatedAt    time.Time
+}
+
+// PinnedRequirementView is one personal requirement as a session pinned it.
+type PinnedRequirementView struct {
+	RequirementID string
+	Version       int
+	Intent        string
+	Criteria      []RequirementCriterionView
 }
 
 // RedoOfView is a retake's origin.
@@ -796,6 +810,7 @@ func (i *interviews) CreateInterview(ctx context.Context, request prepeetapi.Cre
 		Minutes:        request.Body.Minutes,
 		Persona:        request.Body.Persona,
 		JobDescription: jobDescriptionFrom(request.Body.JobDescription),
+		RequirementIDs: requirementIDsFrom(request.Body.RequirementIds),
 		Recording: RecordingConsent{
 			Preference:     preference,
 			ConsentVersion: request.Body.Recording.ConsentVersion,
@@ -813,6 +828,45 @@ func (i *interviews) CreateInterview(ctx context.Context, request prepeetapi.Cre
 		Body:    body,
 		Headers: prepeetapi.CreateInterview201ResponseHeaders{CacheControl: NoStore},
 	}, nil
+}
+
+// requirementIDsFrom reads the chosen requirement identifiers, which the
+// request may omit.
+func requirementIDsFrom(ids *[]uuid.UUID) []string {
+	if ids == nil {
+		return nil
+	}
+	chosen := make([]string, 0, len(*ids))
+	for _, id := range *ids {
+		chosen = append(chosen, id.String())
+	}
+	return chosen
+}
+
+// pinnedRequirementsBody encodes a session's pinned requirements, or
+// nothing for a session that pinned none.
+func pinnedRequirementsBody(pinned []PinnedRequirementView) (*[]prepeetapi.PinnedRequirement, error) {
+	if len(pinned) == 0 {
+		return nil, nil
+	}
+	body := make([]prepeetapi.PinnedRequirement, 0, len(pinned))
+	for _, requirement := range pinned {
+		id, err := uuid.Parse(requirement.RequirementID)
+		if err != nil {
+			return nil, err
+		}
+		encoded := prepeetapi.PinnedRequirement{
+			RequirementID: id, Version: requirement.Version, Intent: requirement.Intent,
+			Criteria: make([]prepeetapi.RequirementCriterion, 0, len(requirement.Criteria)),
+		}
+		for _, criterion := range requirement.Criteria {
+			encoded.Criteria = append(encoded.Criteria, prepeetapi.RequirementCriterion{
+				ID: criterion.ID, Statement: criterion.Statement, Observable: criterion.Observable,
+			})
+		}
+		body = append(body, encoded)
+	}
+	return &body, nil
 }
 
 // interviewSessionBody encodes one session for the wire.
@@ -857,6 +911,11 @@ func interviewSessionBody(session InterviewSession) (prepeetapi.InterviewSession
 			SessionID openapi_types.UUID `json:"session_id"`
 		}{Question: session.RedoOf.Question, Sequence: session.RedoOf.Sequence, SessionID: origin}
 	}
+	requirements, err := pinnedRequirementsBody(session.Requirements)
+	if err != nil {
+		return prepeetapi.InterviewSession{}, err
+	}
+	body.Requirements = requirements
 	if session.Seal != nil {
 		warnings := session.Seal.Warnings
 		if warnings == nil {

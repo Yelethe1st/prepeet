@@ -225,3 +225,58 @@ func TestRequirementsNeedASession(t *testing.T) {
 		t.Fatalf("status %d", response.Code)
 	}
 }
+
+func TestChosenRequirementsReachTheCreateFlowAndComeBackPinned(t *testing.T) {
+	// The wizard sends the requirements the candidate chose; the session
+	// answers them as pinned, at the version it will look for, so the
+	// prepare screen can say what this session is looking for.
+	interviews := &fakeInterviews{created: api.InterviewSession{
+		ID: "00000000-0000-7000-8000-0000000000e1", Mode: "practice", State: "composing",
+		RecordingPreference: "transcript_only", ConsentVersion: "1.0.0",
+		Requirements: []api.PinnedRequirementView{{
+			RequirementID: personalRequirementID, Version: 2, Intent: "greet the interviewer",
+			Criteria: []api.RequirementCriterionView{{ID: "greeting", Statement: "Open with a greeting.", Observable: "The first turn greets."}},
+		}},
+		CreatedAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC),
+	}}
+	handler := serveInterviews(t, interviews)
+
+	body := strings.TrimSuffix(validCreate, "}") + `,"requirement_ids":["` + personalRequirementID + `"]}`
+	response := post(t, handler, "/api/v1/interviews", body, sessionCookie())
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	if interviews.selection == nil || len(interviews.selection.RequirementIDs) != 1 ||
+		interviews.selection.RequirementIDs[0] != personalRequirementID {
+		t.Fatalf("the chosen requirements arrived as %+v", interviews.selection)
+	}
+	var session struct {
+		Requirements []struct {
+			RequirementID string `json:"requirement_id"`
+			Version       int    `json:"version"`
+			Criteria      []struct {
+				Statement string `json:"statement"`
+			} `json:"criteria"`
+		} `json:"requirements"`
+	}
+	decodeInto(t, response, &session)
+	if len(session.Requirements) != 1 || session.Requirements[0].Version != 2 ||
+		session.Requirements[0].Criteria[0].Statement == "" {
+		t.Fatalf("the pinned requirements did not come back: %+v", session.Requirements)
+	}
+}
+
+func TestASessionWithoutRequirementsSaysNothingAboutThem(t *testing.T) {
+	interviews := &fakeInterviews{created: api.InterviewSession{
+		ID: "00000000-0000-7000-8000-0000000000e1", Mode: "practice", State: "composing",
+		RecordingPreference: "transcript_only", ConsentVersion: "1.0.0",
+		CreatedAt: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC),
+	}}
+	response := post(t, serveInterviews(t, interviews), "/api/v1/interviews", validCreate, sessionCookie())
+	if strings.Contains(response.Body.String(), `"requirements"`) {
+		t.Fatalf("an empty list would render as a session looking for nothing: %s", response.Body)
+	}
+	if interviews.selection.RequirementIDs != nil {
+		t.Fatalf("requirement ids from nowhere: %+v", interviews.selection.RequirementIDs)
+	}
+}

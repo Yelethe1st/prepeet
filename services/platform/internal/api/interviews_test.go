@@ -223,7 +223,7 @@ func serveInterviews(t *testing.T, interviews *fakeInterviews, adjust ...func(*a
 		Settings:    &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{}, Goals: &stubGoals{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
 		Environment: platformconfig.EnvironmentLocal,
 	}
 	for _, one := range adjust {

@@ -67,7 +67,7 @@ func serveLimited(t *testing.T, perAddress, perNetwork api.Limiter) http.Handler
 		Settings:    &stubSettings{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{}, Goals: &stubGoals{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
 		AttemptsPerAddress: perAddress,
 		AttemptsPerNetwork: perNetwork,
 		Environment:        config.EnvironmentLocal,

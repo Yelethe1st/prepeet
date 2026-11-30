@@ -75,7 +75,7 @@ func serveReview(t *testing.T, recruiting *stubRecruiting, reviews *stubReviews,
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
-		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{},
+		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
 		SensitiveReads: auditor, Settings: &stubSettings{},
 		ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(),
 		ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(),

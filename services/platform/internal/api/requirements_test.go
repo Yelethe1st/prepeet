@@ -25,7 +25,7 @@ func serveRequirements(t *testing.T, rec *stubRecruiting, req *stubRequirements)
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
-		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{},
+		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
 		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{},
 		ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(),
 		ReInvitations: defaultStubInvitations(), Requirements: req, RecruiterAccommodations: defaultStubInvitations(),

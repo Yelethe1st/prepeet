@@ -34,8 +34,38 @@ import (
 // not judge.
 var ErrProhibitedInference = errors.New("progression: this cannot be observed and will not be inferred")
 
+// ErrRequirementNotFound says no requirement with that id belongs to the
+// caller. Absence and another candidate's are one answer on purpose.
+var ErrRequirementNotFound = errors.New("progression: no such requirement belongs to this candidate")
+
 // ErrRequirementIncoherent refuses a requirement that cannot be tracked.
 var ErrRequirementIncoherent = errors.New("progression: the requirement is incoherent")
+
+// ErrRequirementUnclear refuses a request that resolves to nothing a
+// session can observe. It is a kind of incoherence, and errors.Is answers
+// true for both.
+var ErrRequirementUnclear = fmt.Errorf("%w: it resolves to nothing observable", ErrRequirementIncoherent)
+
+// RequirementRefusal is a request the resolver would not turn into a
+// requirement, with the sentence the candidate reads and, for a prohibited
+// inference, the name of what was declined. Typed rather than formatted
+// into a string, so a surface shows the rule's own words without parsing
+// them back out.
+type RequirementRefusal struct {
+	Kind        error
+	Explanation string
+	Prohibited  string
+}
+
+func (r *RequirementRefusal) Error() string {
+	if r.Prohibited != "" {
+		return fmt.Sprintf("%v: %s (%s)", r.Kind, r.Explanation, r.Prohibited)
+	}
+	return fmt.Sprintf("%v: %s", r.Kind, r.Explanation)
+}
+
+// Unwrap lets errors.Is match the refusal's kind.
+func (r *RequirementRefusal) Unwrap() error { return r.Kind }
 
 // A personal requirement's lifecycle. Draft exists because resolution can
 // need a conversation: a request the system could not read is a draft the
@@ -362,11 +392,14 @@ func NewRequirement(id, intent string) (PersonalRequirement, error) {
 	resolution := Resolve(intent)
 	switch resolution.Outcome {
 	case ResolutionRefused:
-		return PersonalRequirement{}, fmt.Errorf("%w: %s (%s)",
-			ErrProhibitedInference, resolution.Explanation, resolution.Prohibited)
+		return PersonalRequirement{}, &RequirementRefusal{
+			Kind: ErrProhibitedInference, Explanation: resolution.Explanation,
+			Prohibited: resolution.Prohibited,
+		}
 	case ResolutionUnclear:
-		return PersonalRequirement{}, fmt.Errorf("%w: %s",
-			ErrRequirementIncoherent, resolution.Explanation)
+		return PersonalRequirement{}, &RequirementRefusal{
+			Kind: ErrRequirementUnclear, Explanation: resolution.Explanation,
+		}
 	}
 	requirement := PersonalRequirement{
 		ID: id, Intent: intent, Status: RequirementDraft,

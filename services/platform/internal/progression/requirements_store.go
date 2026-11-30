@@ -77,7 +77,7 @@ func (s *Store) ReviseRequirement(ctx context.Context, owner Owner, requirement 
 		return fmt.Errorf("progression: revising a requirement: %w", err)
 	}
 	if touched == 0 {
-		return fmt.Errorf("progression: no requirement %q belongs to this candidate", requirement.ID)
+		return fmt.Errorf("%w: %q", ErrRequirementNotFound, requirement.ID)
 	}
 	if err := writeCriteria(ctx, q, owner, requirement); err != nil {
 		return err
@@ -121,7 +121,7 @@ func (s *Store) SetRequirementStatus(ctx context.Context, owner Owner, requireme
 		return fmt.Errorf("progression: setting a requirement's status: %w", err)
 	}
 	if touched == 0 {
-		return fmt.Errorf("progression: no requirement %q belongs to this candidate", requirementID)
+		return fmt.Errorf("%w: %q", ErrRequirementNotFound, requirementID)
 	}
 	return tx.Commit(ctx)
 }
@@ -410,7 +410,7 @@ func (s *Store) EraseRequirement(ctx context.Context, owner Owner, requirementID
 		return fmt.Errorf("progression: erasing a requirement: %w", err)
 	}
 	if removed == 0 {
-		return fmt.Errorf("progression: no requirement %q belongs to this candidate", requirementID)
+		return fmt.Errorf("%w: %q", ErrRequirementNotFound, requirementID)
 	}
 	return tx.Commit(ctx)
 }

@@ -2285,6 +2285,76 @@ export interface paths {
         patch: operations["setGoalStatus"];
         trace?: never;
     };
+    "/me/requirements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The candidate's personal requirements and their criteria
+         * @description Every requirement the candidate has written, retired ones included,
+         *     at its current version with the criteria that version resolved to.
+         *     The criteria are what a session looks for, in words the candidate
+         *     can read and disagree with, and a reframed requirement carries the
+         *     reframing so a substitution is never hidden.
+         */
+        get: operations["listMyRequirements"];
+        put?: never;
+        /**
+         * Write what a practice session should look for
+         * @description The candidate's own words are resolved into observable criteria and
+         *     the requirement is created as a draft, so they see what it resolved
+         *     to before any session uses it. A request for something the system
+         *     will not infer is refused with REQUIREMENT_PROHIBITED, or reframed
+         *     to the observable behaviour underneath it and created with the
+         *     reframing stated. A request that cannot be read as anything
+         *     observable is refused with REQUIREMENT_UNCLEAR and a suggestion.
+         */
+        post: operations["createRequirement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/requirements/{requirementId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rewrite a requirement, as its next version
+         * @description A revision is a new version with its own criteria. Earlier versions
+         *     are kept, because a result is reported against the criteria that
+         *     were pinned, and editing them in place would change what every
+         *     result already given means. Refused as creation is.
+         */
+        put: operations["reviseRequirement"];
+        post?: never;
+        /**
+         * Erase a requirement and everything recorded against it
+         * @description Erasure, not retirement: the requirement, every version's criteria
+         *     and every result recorded against it are removed. Practice history
+         *     is the candidate's private evidence about themselves, so nothing
+         *     weighs against the right to erase it.
+         */
+        delete: operations["eraseRequirement"];
+        options?: never;
+        head?: never;
+        /**
+         * Activate, pause or retire a requirement
+         * @description Only an active requirement can be selected for a session. Retiring
+         *     is final: a requirement somebody chose to leave does not start
+         *     accruing results again without being written afresh.
+         */
+        patch: operations["setRequirementStatus"];
+        trace?: never;
+    };
     "/me/progression/skills": {
         parameters: {
             query?: never;
@@ -4382,6 +4452,40 @@ export interface components {
             subject_id: string;
             /** @description Must be on the scale the server pins for this subject. */
             target_band: string;
+        };
+        RequirementIntent: {
+            /** @description What the candidate wants a session to look for, in their own words. */
+            intent: string;
+        };
+        RequirementCriterion: {
+            id: string;
+            /** @description The criterion as the candidate reads it. */
+            statement: string;
+            /** @description What an evaluator looks for in the transcript. */
+            observable: string;
+        };
+        PersonalRequirement: {
+            /** Format: uuid */
+            id: string;
+            intent: string;
+            /** @enum {string} */
+            status: "draft" | "active" | "paused" | "retired";
+            /** @description Rises with every revision. Results name the version they were judged against. */
+            version: number;
+            criteria: components["schemas"]["RequirementCriterion"][];
+            /**
+             * @description Present when the request asked for something the system will not
+             *     infer and an observable behaviour was offered instead: what was
+             *     declined, and why.
+             */
+            reframing?: string;
+            /** @description The inference that was declined, when one was. */
+            prohibited?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PersonalRequirementList: {
+            requirements: components["schemas"]["PersonalRequirement"][];
         };
         GoalList: {
             goals: components["schemas"]["GoalProgress"][];
@@ -7933,6 +8037,139 @@ export interface operations {
         };
         responses: {
             /** @description The status stands. Nothing is returned, because nothing else changed. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listMyRequirements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requirements. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalRequirementList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    createRequirement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequirementIntent"];
+            };
+        };
+        responses: {
+            /** @description The draft requirement and what it resolved to. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalRequirement"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    reviseRequirement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requirementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequirementIntent"];
+            };
+        };
+        responses: {
+            /** @description The requirement at its new version. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalRequirement"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    eraseRequirement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requirementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erased. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setRequirementStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requirementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "active" | "paused" | "retired";
+                };
+            };
+        };
+        responses: {
+            /** @description The status stands. */
             204: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControl"];

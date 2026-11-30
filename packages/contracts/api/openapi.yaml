@@ -3721,6 +3721,154 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /me/requirements:
+    get:
+      tags: [candidate]
+      operationId: listMyRequirements
+      x-prepeet-capability: candidate.practice.read_own
+      summary: The candidate's personal requirements and their criteria
+      description: |
+        Every requirement the candidate has written, retired ones included,
+        at its current version with the criteria that version resolved to.
+        The criteria are what a session looks for, in words the candidate
+        can read and disagree with, and a reframed requirement carries the
+        reframing so a substitution is never hidden.
+      responses:
+        "200":
+          description: The requirements.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalRequirementList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [candidate]
+      operationId: createRequirement
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Write what a practice session should look for
+      description: |
+        The candidate's own words are resolved into observable criteria and
+        the requirement is created as a draft, so they see what it resolved
+        to before any session uses it. A request for something the system
+        will not infer is refused with REQUIREMENT_PROHIBITED, or reframed
+        to the observable behaviour underneath it and created with the
+        reframing stated. A request that cannot be read as anything
+        observable is refused with REQUIREMENT_UNCLEAR and a suggestion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequirementIntent"
+      responses:
+        "201":
+          description: The draft requirement and what it resolved to.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalRequirement"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /me/requirements/{requirementId}:
+    put:
+      tags: [candidate]
+      operationId: reviseRequirement
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Rewrite a requirement, as its next version
+      description: |
+        A revision is a new version with its own criteria. Earlier versions
+        are kept, because a result is reported against the criteria that
+        were pinned, and editing them in place would change what every
+        result already given means. Refused as creation is.
+      parameters:
+        - name: requirementId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequirementIntent"
+      responses:
+        "200":
+          description: The requirement at its new version.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalRequirement"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [candidate]
+      operationId: setRequirementStatus
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Activate, pause or retire a requirement
+      description: |
+        Only an active requirement can be selected for a session. Retiring
+        is final: a requirement somebody chose to leave does not start
+        accruing results again without being written afresh.
+      parameters:
+        - name: requirementId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [active, paused, retired]
+      responses:
+        "204":
+          description: The status stands.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [candidate]
+      operationId: eraseRequirement
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Erase a requirement and everything recorded against it
+      description: |
+        Erasure, not retirement: the requirement, every version's criteria
+        and every result recorded against it are removed. Practice history
+        is the candidate's private evidence about themselves, so nothing
+        weighs against the right to erase it.
+      parameters:
+        - name: requirementId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Erased.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /me/progression/skills:
     get:
       tags: [progression]
@@ -6731,6 +6879,62 @@ components:
         target_band:
           type: string
           description: Must be on the scale the server pins for this subject.
+
+    RequirementIntent:
+      type: object
+      required: [intent]
+      properties:
+        intent:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: What the candidate wants a session to look for, in their own words.
+
+    RequirementCriterion:
+      type: object
+      required: [id, statement, observable]
+      properties:
+        id: { type: string }
+        statement:
+          type: string
+          description: The criterion as the candidate reads it.
+        observable:
+          type: string
+          description: What an evaluator looks for in the transcript.
+
+    PersonalRequirement:
+      type: object
+      required: [id, intent, status, version, criteria, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        intent: { type: string }
+        status: { type: string, enum: [draft, active, paused, retired] }
+        version:
+          type: integer
+          minimum: 1
+          description: Rises with every revision. Results name the version they were judged against.
+        criteria:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/RequirementCriterion" }
+        reframing:
+          type: string
+          description: |
+            Present when the request asked for something the system will not
+            infer and an observable behaviour was offered instead: what was
+            declined, and why.
+        prohibited:
+          type: string
+          description: The inference that was declined, when one was.
+        created_at: { type: string, format: date-time }
+
+    PersonalRequirementList:
+      type: object
+      required: [requirements]
+      properties:
+        requirements:
+          type: array
+          items: { $ref: "#/components/schemas/PersonalRequirement" }
 
     GoalList:
       type: object

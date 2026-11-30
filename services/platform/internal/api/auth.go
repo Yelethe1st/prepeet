@@ -483,6 +483,31 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 		base.code = "GOAL_INCOHERENT"
 		base.message = err.Error()
 		return base
+	case errors.Is(err, ErrPersonalRequirementMissing):
+		base.status = http.StatusNotFound
+		base.code = string(prepeetapi.NOTFOUND)
+		base.message = "There is no requirement at that identifier."
+		return base
+	case errors.Is(err, ErrRequirementProhibited):
+		base.status = http.StatusBadRequest
+		base.code = "REQUIREMENT_PROHIBITED"
+		base.message = requirementExplanation(err, "That cannot be observed and will not be inferred.")
+		return base
+	case errors.Is(err, ErrRequirementUnclear):
+		base.status = http.StatusBadRequest
+		base.code = "REQUIREMENT_UNCLEAR"
+		base.message = requirementExplanation(err, "That could not be turned into something a session can observe.")
+		return base
+	case errors.Is(err, ErrRequirementIncoherent):
+		base.status = http.StatusBadRequest
+		base.code = "REQUIREMENT_INCOHERENT"
+		base.message = requirementExplanation(err, "That change is not one this requirement allows.")
+		return base
+	case errors.Is(err, ErrRequirementRequestEmpty):
+		base.status = http.StatusBadRequest
+		base.code = "REQUIREMENT_REQUEST_EMPTY"
+		base.message = "The request carried no requirement to act on."
+		return base
 	case errors.Is(err, ErrMemberMissing):
 		base.status = http.StatusNotFound
 		base.code = string(prepeetapi.NOTFOUND)

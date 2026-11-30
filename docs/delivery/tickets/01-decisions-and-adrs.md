@@ -784,3 +784,39 @@ source and fails naming both values.
 - [x] The expiry screen quotes the window of the flow the link came from, not one window for all.
 
 **Spec** [04-identity-and-authorization.md](04-identity-and-authorization.md)
+
+---
+
+### DEC-29 · Decide when an interrupted question counts as a coverage opportunity
+
+**Depends on** ICT-11, ICT-12 · **Blocks** nothing · **Provisional** 2026-11-30
+
+Coverage used to record an opportunity the moment a question was accepted. Acceptance is the
+authorization to speak, not proof anybody heard, so a voice that failed left the ledger saying the
+candidate had a chance they never had, and the scheduler stopped owing it to them. An opportunity is
+now held as `proposed` against its directive and recorded only when speech is reported. That leaves
+one case to decide: a question the candidate cut off.
+
+**Only a question spoken in full is an opportunity. An interrupted one leaves the item owed.**
+
+The practice review names interruption beside a speech failure as the case to stop counting, and the
+error is cheaper this way round. Counting a half-heard question costs the candidate a chance the
+record says they had, which evaluation then reads as something they chose not to say. Not counting
+it costs, at worst, the question again.
+
+What it costs is real: somebody who talks over a question because they already know where it is
+going has answered it, and the scheduler will still ask for that item. With barge-in on, that may
+happen often enough to sound like an interviewer that did not listen.
+
+**Provisional because the better rule needs evidence this repository does not have yet**: how often
+candidates interrupt to answer rather than to ask for a repeat. If live sessions show the first is
+common, the likely refinement is to count an interrupted question once the candidate's next answer
+closes, rather than at the interruption.
+
+**Done when**
+- [x] An accepted question is not an opportunity until it is reported spoken, held by test.
+- [x] An interrupted question leaves its item owed, held by test.
+- [x] An authorized question the interview never delivered is closed as unreached.
+- [ ] Interruption reasons are measured in live practice sessions, and this is settled or revised.
+
+**Spec** [practice-implementation-review-2026-09-28.md](../practice-implementation-review-2026-09-28.md)

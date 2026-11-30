@@ -356,45 +356,169 @@ func TestAnAcceptedDirectiveWritesTheSnapshotTheNextWorkerResumesFrom(t *testing
 	})
 }
 
+// coverageItemOf re-projects the session and reads its first coverage item,
+// with the scheduler's next required item beside it.
+func coverageItemOf(t *testing.T, adapter interviewAdapter, sessionID string) (map[string]any, any) {
+	t.Helper()
+	document, err := adapter.ControllerContext(context.Background(), sessionID, agentCandidate)
+	if err != nil {
+		t.Fatalf("re-projecting: %v", err)
+	}
+	coverage, ok := document["coverage"].([]any)
+	if !ok || len(coverage) == 0 {
+		t.Fatalf("coverage = %v", document["coverage"])
+	}
+	return coverage[0].(map[string]any), document["next_required"]
+}
+
+// askAbout submits a question targeting the plan's coverage item and returns
+// the directive it was accepted as.
+func askAbout(t *testing.T, adapter interviewAdapter, sessionID string, projected interview.ControllerContext) string {
+	t.Helper()
+	proposal := proposalFrom(projected, "What alternatives did you weigh?")
+	proposal.CoverageTargets = []api.CoverageTargetIn{
+		{ItemID: "systems-design", Dimensions: []string{"tradeoffs"}},
+	}
+	outcome, err := adapter.SubmitProposal(context.Background(), sessionID, agentCandidate, proposal)
+	if err != nil {
+		t.Fatalf("submitting: %v", err)
+	}
+	if outcome.Directive == nil {
+		t.Fatalf("the question was not accepted: %s %s", outcome.ReasonCode, outcome.Detail)
+	}
+	return outcome.Directive.DirectiveID
+}
+
+func speak(t *testing.T, adapter interviewAdapter, sessionID, directiveID, ending, heard string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := adapter.ReportSpeech(ctx, sessionID, agentCandidate, directiveID, "started", ""); err != nil {
+		t.Fatalf("starting speech: %v", err)
+	}
+	if _, err := adapter.ReportSpeech(ctx, sessionID, agentCandidate, directiveID, ending, heard); err != nil {
+		t.Fatalf("reporting %s: %v", ending, err)
+	}
+}
+
 func TestCoverageAccumulatesAcrossTheConversation(t *testing.T) {
 	// The ledger was rebuilt empty on every request, so the model was always
 	// told nothing had been covered however long the interview ran. Folding
 	// it from durable events makes it accumulate, and makes it re-derivable
 	// from the transcript rather than a second record to disagree with it.
 	eachBriefMode(t, func(t *testing.T, mode string) {
-		ctx := context.Background()
 		session, projected := liveSession(t, mode)
 		adapter := controllerAdapter()
 
-		if projected.Coverage[0].Status != interview.CoverageNotStarted {
-			t.Fatalf("the ledger did not start empty: %+v", projected.Coverage[0])
+		if item, _ := coverageItemOf(t, adapter, session.ID); item["status"] != string(interview.CoverageNotStarted) {
+			t.Fatalf("the ledger did not start empty: %+v", item)
 		}
 
-		proposal := proposalFrom(projected, "What alternatives did you weigh?")
-		proposal.CoverageTargets = []api.CoverageTargetIn{
-			{ItemID: "systems-design", Dimensions: []string{"tradeoffs"}},
-		}
-		if _, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal); err != nil {
-			t.Fatalf("submitting: %v", err)
-		}
+		directive := askAbout(t, adapter, session.ID, projected)
+		speak(t, adapter, session.ID, directive, "completed", "What alternatives did you weigh?")
 
-		document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
-		if err != nil {
-			t.Fatalf("re-projecting: %v", err)
-		}
-		coverage, ok := document["coverage"].([]any)
-		if !ok || len(coverage) == 0 {
-			t.Fatalf("coverage = %v", document["coverage"])
-		}
-		item := coverage[0].(map[string]any)
+		item, next := coverageItemOf(t, adapter, session.ID)
 		if item["status"] != string(interview.CoverageOpportunityOffered) {
 			t.Fatalf("status = %v; the opportunity the interviewer gave was not recorded", item["status"])
 		}
 		// And the scheduler stops asking for what has now been offered.
-		if document["next_required"] != nil && document["next_required"] != "" {
-			t.Fatalf("next required = %v after the only item was offered", document["next_required"])
+		if next != nil && next != "" {
+			t.Fatalf("next required = %v after the only item was offered", next)
 		}
 	})
+}
+
+func TestAnAcceptedQuestionIsNotAnOpportunityUntilItIsHeard(t *testing.T) {
+	// Acceptance is the authorization to speak, not proof anybody heard. The
+	// opportunity used to be recorded the moment the question was accepted,
+	// so a voice that failed or a question cut off mid-sentence left the
+	// ledger saying the candidate had been given a chance they never had,
+	// and the scheduler stopped owing it to them.
+	ctx := context.Background()
+
+	t.Run("accepted and not yet spoken", func(t *testing.T) {
+		session, projected := liveSession(t, "practice")
+		adapter := controllerAdapter()
+
+		askAbout(t, adapter, session.ID, projected)
+
+		item, next := coverageItemOf(t, adapter, session.ID)
+		if item["status"] != string(interview.CoverageNotStarted) {
+			t.Fatalf("status = %v before a word was spoken", item["status"])
+		}
+		if next != "systems-design" {
+			t.Fatalf("next required = %v; the item is still owed", next)
+		}
+	})
+
+	t.Run("cut off before it was finished", func(t *testing.T) {
+		session, projected := liveSession(t, "practice")
+		adapter := controllerAdapter()
+
+		directive := askAbout(t, adapter, session.ID, projected)
+		speak(t, adapter, session.ID, directive, "interrupted", "What alternatives")
+
+		if item, _ := coverageItemOf(t, adapter, session.ID); item["status"] != string(interview.CoverageNotStarted) {
+			t.Fatalf("status = %v; half a question is not the opportunity the plan owes", item["status"])
+		}
+	})
+
+	t.Run("the interviewer ended before it was spoken", func(t *testing.T) {
+		// An item whose question was authorized and never delivered was not
+		// reached, and closing coverage has to say so rather than leave the
+		// accepted question standing in for an opportunity.
+		session, projected := liveSession(t, "practice")
+		adapter := controllerAdapter()
+		store := interview.NewStore(usagePool)
+		running, err := store.Get(ctx, session.ID, "practice", agentCandidate, "")
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
+		if _, err := store.Transition(ctx, running, interview.StateInProgress,
+			interview.Effects{}, interview.Actor{ID: agentCandidate, Type: "user"}); err != nil {
+			t.Fatalf("to in_progress: %v", err)
+		}
+
+		askAbout(t, adapter, session.ID, projected)
+		if _, err := adapter.EndAsService(ctx, session.ID, agentCandidate, "provider_failure"); err != nil {
+			t.Fatalf("ending: %v", err)
+		}
+
+		item, _ := coverageItemOf(t, adapter, session.ID)
+		if item["status"] != string(interview.CoverageUnreached) {
+			t.Fatalf("status = %v; an undelivered question reached nothing", item["status"])
+		}
+	})
+}
+
+func TestADeliveryReportedTwiceIsOneOpportunity(t *testing.T) {
+	// A worker retrying its report after a timeout must not count the
+	// question twice: a second "offered" would read as a follow-up the
+	// candidate was never asked, and spend a probe the stage allows.
+	ctx := context.Background()
+	session, projected := liveSession(t, "practice")
+	adapter := controllerAdapter()
+
+	directive := askAbout(t, adapter, session.ID, projected)
+	speak(t, adapter, session.ID, directive, "completed", "What alternatives did you weigh?")
+	_, _ = adapter.ReportSpeech(ctx, session.ID, agentCandidate, directive, "completed", "What alternatives did you weigh?")
+
+	events, err := adapter.events.Replay(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID, 0, 0)
+	if err != nil {
+		t.Fatalf("replaying: %v", err)
+	}
+	offered := 0
+	for _, event := range events {
+		if event.Type != "runtime.coverage.updated" {
+			continue
+		}
+		var fact interview.CoverageEvent
+		if err := json.Unmarshal(event.Payload, &fact); err == nil && fact.Kind == "offered" {
+			offered++
+		}
+	}
+	if offered != 1 {
+		t.Fatalf("%d offered facts for one delivered question", offered)
+	}
 }
 
 func TestAnExplorationClaimMustCiteTheCandidatesOwnWords(t *testing.T) {

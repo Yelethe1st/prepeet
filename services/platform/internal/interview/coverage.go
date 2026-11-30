@@ -157,14 +157,31 @@ type CoverageUpdate struct {
 // record and the replay can disagree.
 type CoverageEvent struct {
 	ItemID string `json:"item_id"`
-	// Kind is offered, responded, explored, unreached, followed_up or
-	// declined.
+	// Kind is offered, responded, explored, unreached, followed_up,
+	// declined, or proposed.
 	Kind      string            `json:"kind"`
 	Dimension string            `json:"dimension,omitempty"`
 	Status    ExplorationStatus `json:"status,omitempty"`
 	Reason    UnreachedReason   `json:"reason,omitempty"`
 	Cursor    int               `json:"cursor,omitempty"`
+	// DirectiveID names the utterance an offer or follow-up was spoken as.
+	// It is what ties an opportunity to the speech that delivered it, and
+	// what makes a delivery reported twice one opportunity.
+	DirectiveID string `json:"directive_id,omitempty"`
+	// Becomes is set on a proposed fact: the kind it turns into once the
+	// directive it rides on is heard in full.
+	Becomes string `json:"becomes,omitempty"`
 }
+
+// CoverageProposed is an opportunity authorized and not yet delivered.
+//
+// Accepting a question is the authorization to speak, not proof anybody
+// heard it. The opportunity used to be recorded at acceptance, so a voice
+// that failed or a question cut off mid-sentence left the ledger saying the
+// candidate had a chance they never had, and the scheduler stopped owing it.
+// The proposed fact keeps the decision the validator made, against the ledger
+// as it stood, and changes nothing until the directive is spoken.
+const CoverageProposed = "proposed"
 
 // Apply folds one durable coverage fact into the ledger.
 //
@@ -185,6 +202,9 @@ func (c *Coverage) Apply(event CoverageEvent) error {
 		return c.FollowedUp(event.ItemID)
 	case "declined":
 		return c.Declined(event.ItemID)
+	case CoverageProposed:
+		// Waiting on delivery; see CoverageProposed.
+		return nil
 	case "explored":
 		entry, known := c.entries[event.ItemID]
 		if !known {

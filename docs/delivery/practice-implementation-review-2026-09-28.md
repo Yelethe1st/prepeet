@@ -213,6 +213,18 @@ leave coverage looking more complete than the delivered interview. The disclosur
 same distinction for disclosures; coverage needs its own corresponding change. Also, sending coverage
 fields now enables the mechanism but is not proof that real model routes choose correct targets.
 
+**Addressed 2026-11-30.** An accepted proposal's offers and follow-ups are now written as `proposed`
+coverage facts naming their directive, which the ledger does not count. `ReportSpeech` turns them
+into `offered` or `followed_up` when the directive is reported spoken in full, through the ledger and
+at most once per directive ([interview_adapter.go](../../services/platform/cmd/api/interview_adapter.go),
+`awaitingDelivery` and `deliverCoverage`). An interrupted question leaves its item owed, which is
+DEC-29, provisional. A question authorized and never delivered is closed as unreached at the end.
+Explorations and declines still land at acceptance, because they read the answer already given.
+Evidence: `TestAnAcceptedQuestionIsNotAnOpportunityUntilItIsHeard` and
+`TestADeliveryReportedTwiceIsOneOpportunity` in
+[proposal_path_integration_test.go](../../services/platform/cmd/api/proposal_path_integration_test.go).
+Not yet done: whether real model routes choose correct targets, which this does not touch.
+
 Source: [interview_adapter.go](../../services/platform/cmd/api/interview_adapter.go), functions
 `SubmitProposal` and `coverageFacts`.
 

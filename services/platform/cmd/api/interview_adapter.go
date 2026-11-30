@@ -1358,9 +1358,11 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	// What this proposal changed about the ledger, written after the
 	// directive because coverage describes an interview that is happening: an
 	// opportunity recorded for a question that was never authorized would say
-	// the candidate had a chance they did not get.
+	// the candidate had a chance they did not get. And an opportunity is held
+	// as proposed until the question is heard (see deliverCoverage), because
+	// authorized is not the same as asked either.
 	if facts := coverageFacts(outcome.Normalized, ledger, candidateSegmentIDs(events)); len(facts) > 0 {
-		a.recordCoverage(ctx, session, facts)
+		a.recordCoverage(ctx, session, awaitingDelivery(facts, directive.ID))
 	}
 	// Acceptance is not delivery. The fold records the obligation only from
 	// a final segment containing its complete pinned words and obligation id.
@@ -1429,6 +1431,9 @@ func (a interviewAdapter) ReportSpeech(ctx context.Context, sessionID, candidate
 		}
 		if err := a.sessions.FinishSpeech(ctx, session, directiveID, status, heardText); err != nil {
 			return api.DirectiveStateView{}, err
+		}
+		if status == interview.DirectiveSpoken {
+			a.deliverCoverage(ctx, session, directiveID)
 		}
 		return api.DirectiveStateView{
 			DirectiveID: directiveID, Status: string(status), Claimed: true,
@@ -2066,6 +2071,87 @@ func coverageFacts(proposal interview.ActionProposal, ledger *interview.Coverage
 		})
 	}
 	return facts
+}
+
+// awaitingDelivery holds the opportunities in a proposal's facts until the
+// directive they ride on is heard.
+//
+// Offers and follow-ups depend on the question reaching the candidate, so
+// they are written as proposed facts naming the directive. Explorations and
+// declines are readings of the answer already given, which happened whether
+// or not the next question is ever spoken, and stand as they are.
+func awaitingDelivery(facts []interview.CoverageEvent, directiveID string) []interview.CoverageEvent {
+	held := make([]interview.CoverageEvent, 0, len(facts))
+	for _, fact := range facts {
+		if fact.Kind == "offered" || fact.Kind == "followed_up" {
+			fact = interview.CoverageEvent{
+				ItemID: fact.ItemID, Kind: interview.CoverageProposed, Becomes: fact.Kind,
+				Cursor: fact.Cursor, DirectiveID: directiveID,
+			}
+		}
+		held = append(held, fact)
+	}
+	return held
+}
+
+// deliverCoverage turns a spoken directive's proposed opportunities into
+// recorded ones.
+//
+// Only a directive spoken in full. A question cut off by the candidate is
+// not the opportunity the plan owes, so the item stays owed and the
+// scheduler asks for it again; a question never spoken at all is closed as
+// unreached when the interview ends. Erring this way costs a candidate a
+// repeated question at worst, and erring the other way costs them a chance
+// the record says they had.
+//
+// Not fatal, for recordCoverage's reason. Idempotent, because a worker may
+// report the same delivery twice, and a second offer would read as a
+// follow-up nobody asked.
+func (a interviewAdapter) deliverCoverage(ctx context.Context, session interview.Session, directiveID string) {
+	plan, err := a.boundPlan(ctx, session)
+	if err != nil {
+		return
+	}
+	events, err := a.events.Replay(ctx, session.ID, session.Mode,
+		session.CandidateID, session.TenantID, 0, 0)
+	if err != nil {
+		return
+	}
+	var proposed []interview.CoverageEvent
+	for _, event := range events {
+		if event.Type != "runtime.coverage.updated" {
+			continue
+		}
+		var fact interview.CoverageEvent
+		if err := json.Unmarshal(event.Payload, &fact); err != nil || fact.DirectiveID != directiveID {
+			continue
+		}
+		if fact.Kind != interview.CoverageProposed {
+			// Already delivered.
+			return
+		}
+		proposed = append(proposed, fact)
+	}
+	if len(proposed) == 0 {
+		return
+	}
+
+	ledger := coverageFrom(plan, events)
+	var delivered []interview.CoverageEvent
+	for _, fact := range proposed {
+		real := interview.CoverageEvent{
+			ItemID: fact.ItemID, Kind: fact.Becomes, Cursor: fact.Cursor, DirectiveID: directiveID,
+		}
+		// Through the ledger, so a fact it can no longer take is not
+		// written: the item was offered by another directive in between.
+		if err := ledger.Apply(real); err != nil {
+			continue
+		}
+		delivered = append(delivered, real)
+	}
+	if len(delivered) > 0 {
+		a.recordCoverage(ctx, session, delivered)
+	}
 }
 
 // candidateSegmentIDs is the set of segments the candidate authored.

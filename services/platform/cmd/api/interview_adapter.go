@@ -315,7 +315,7 @@ func resolveInsight(document json.RawMessage, kind, key string) (generatedInsigh
 }
 
 // Review derives the coaching for the owner's evaluated session. The
-// derivation is pure and gated: coaching-1 over the stored evidence and
+// derivation is pure and gated: the coaching floor over the stored evidence and
 // the sealed input, held to the fact-preservation gate before serving. A
 // gate refusal or a missing input is a stated absence with the evaluation
 // intact, exactly as PRC-02's third box demands - never a failed request.

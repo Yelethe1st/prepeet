@@ -76,6 +76,14 @@ contradictions, each with its own neutral wording. The rewrite is typed parts on
 quote or placeholder - assembled ONLY from the candidate's own sentences plus bracketed
 questions, and a strong answer earns silence, never filler.
 
+**coaching-2 replaced it on 2026-11-30.** coaching-1's wording was not neutral after all: every
+supporting span was told it was "a concrete, measured outcome" and every gap that it was named
+"honestly", whatever the words, and the span's kind is only the extractor's reading. Each statement
+now names the competency the span was read against, says "was read as" rather than asserting, and
+mentions a figure only when the quote contains one. A supporting span with no figure no longer
+excuses the outcome question in the rewrite. Coaching is derived rather than stored, so earlier
+sessions show coaching-2 on their next read, under its own version name.
+
 ValidateCoaching is the gate that outlives the floor: every quote must be an exact substring of
 its own candidate turn, and a placeholder must be a bracketed question containing no digits,
 because a number inside brackets is a fact wearing them. Attacked three ways (invented sentence,

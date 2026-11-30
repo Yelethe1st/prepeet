@@ -9,7 +9,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 )
 
-// coaching-1: PRC-02's deterministic floor. Every statement carries the
+// coaching-1, and now coaching-2: PRC-02's deterministic floor. Every statement carries the
 // exact quote it is about, the rewrite is assembled ONLY from the
 // candidate's own sentences plus visibly bracketed questions, and a turn
 // with nothing useful to say gets nothing - never filler.
@@ -177,4 +177,108 @@ func answerBySequence(t *testing.T, review evaluation.Review, sequence int) eval
 	}
 	t.Fatalf("no answer for turn %d", sequence)
 	return evaluation.AnswerCoaching{}
+}
+
+// coaching-2: a statement says only what the span and its competency
+// support. coaching-1 told every supporting span it was "a concrete,
+// measured outcome" and every gap that it was named "honestly", whatever the
+// words were. Evidence extraction decides a span's kind, and a model-backed
+// extractor can call a sentence supporting with no outcome in it at all, so
+// the kind alone justifies neither claim. The statement now names the
+// competency the span was read against, says it was read that way rather
+// than that it is so, and mentions a figure only when the quote has one.
+
+func spanOf(kind, quote string) evaluation.StoredSpan {
+	return evaluation.StoredSpan{ID: "sp", Span: evaluation.Span{
+		CompetencyID: "systems-design", Kind: kind, SegmentSequence: 7, Quote: quote,
+		CharStart: 0, CharEnd: len(quote), ExtractionVersion: "evidence-model-1",
+	}}
+}
+
+func coachOne(t *testing.T, kind, quote string) evaluation.AnswerCoaching {
+	t.Helper()
+	input := coachingInput()
+	input.Turns = append(input.Turns, evaluation.Turn{Sequence: 7, Speaker: "candidate", Text: quote})
+	return answerBySequence(t, evaluation.Coach(input, []evaluation.StoredSpan{spanOf(kind, quote)}), 7)
+}
+
+func TestASupportingSpanWithNoFigureIsNotCalledMeasured(t *testing.T) {
+	answer := coachOne(t, "supporting", "I worked closely with the platform team on the queue design.")
+
+	statement := answer.Strengths[0].Statement
+	if strings.Contains(strings.ToLower(statement), "measured") {
+		t.Fatalf("a span with no figure was told it was measured: %q", statement)
+	}
+	if !strings.Contains(statement, "Systems design") {
+		t.Fatalf("the statement does not say what it was evidence of: %q", statement)
+	}
+}
+
+func TestAFigureIsMentionedOnlyWhenTheQuoteHasOne(t *testing.T) {
+	with := coachOne(t, "supporting", "Latency dropped 40 percent after the change.")
+	without := coachOne(t, "supporting", "The change made the checkout faster.")
+
+	if !strings.Contains(with.Strengths[0].Statement, "figure") {
+		t.Fatalf("a quoted figure went unremarked: %q", with.Strengths[0].Statement)
+	}
+	if strings.Contains(without.Strengths[0].Statement, "includes a specific figure") {
+		t.Fatalf("a figure was claimed for a quote with none: %q", without.Strengths[0].Statement)
+	}
+}
+
+func TestAGapIsDescribedWithoutJudgingTheCandidate(t *testing.T) {
+	answer := coachOne(t, "gap", "I have not worked on distributed systems at that scale.")
+
+	statement := strings.ToLower(answer.Gaps[0].Statement)
+	for _, judgement := range []string{"honest", "admit"} {
+		if strings.Contains(statement, judgement) {
+			t.Fatalf("the gap statement characterises the candidate (%q): %q", judgement, statement)
+		}
+	}
+	if !strings.Contains(answer.Gaps[0].Statement, "Systems design") {
+		t.Fatalf("the gap does not say which competency it is about: %q", answer.Gaps[0].Statement)
+	}
+}
+
+func TestEveryStatementSaysItIsAReadingNotAVerdict(t *testing.T) {
+	for _, kind := range []string{"supporting", "claim_unverified", "gap", "contradictory"} {
+		answer := coachOne(t, kind, "I led the migration of the billing service.")
+		for _, point := range append(answer.Strengths, answer.Gaps...) {
+			if !strings.Contains(point.Statement, "was read as") {
+				t.Fatalf("%s: the statement presents the extractor's reading as fact: %q", kind, point.Statement)
+			}
+		}
+	}
+}
+
+func TestAnUnmeasuredStrengthDoesNotExcuseAMissingOutcome(t *testing.T) {
+	// coaching-1 skipped the outcome question whenever the answer had any
+	// supporting span, on the assumption that supporting meant measured.
+	quote := "I worked with the team on it. I am good at systems design tradeoffs."
+	input := coachingInput()
+	input.Turns = append(input.Turns, evaluation.Turn{Sequence: 7, Speaker: "candidate", Text: quote})
+	review := evaluation.Coach(input, []evaluation.StoredSpan{
+		spanOf("supporting", "I worked with the team on it."),
+		spanOf("claim_unverified", "I am good at systems design tradeoffs."),
+	})
+
+	answer := answerBySequence(t, review, 7)
+	asked := false
+	for _, part := range answer.Rewrite {
+		if part.Kind == "placeholder" && strings.Contains(part.Text, "What changed as a result?") {
+			asked = true
+		}
+	}
+	if !asked {
+		t.Fatalf("no outcome was asked for, though nothing in the answer measured one: %+v", answer.Rewrite)
+	}
+	if err := evaluation.ValidateCoaching(input, review); err != nil {
+		t.Fatalf("the review fails its own gate: %v", err)
+	}
+}
+
+func TestTheReviewNamesTheCoachThatWroteIt(t *testing.T) {
+	if review := evaluation.Coach(coachingInput(), coachingSpans()); review.CoachingVersion != "coaching-2" {
+		t.Fatalf("coaching version = %q; the wording changed, so the name must", review.CoachingVersion)
+	}
 }

@@ -1,6 +1,6 @@
 package evaluation
 
-// Coaching: PRC-02's deterministic floor, coaching-1.
+// Coaching: PRC-02's deterministic floor, coaching-2.
 //
 // Coaching is derived, never stored: a pure function of the sealed input
 // and the stored evidence, so it re-derives identically forever and a
@@ -11,6 +11,15 @@ package evaluation
 // fact because it has no vocabulary to invent one with. ValidateCoaching
 // is the gate that outlives the floor: when a model writes the rewrite,
 // the same arithmetic holds it to the candidate's words.
+//
+// coaching-2 says only what the span and its competency support. coaching-1
+// told every supporting span it was "a concrete, measured outcome" and every
+// gap that it was named "honestly", whatever the words were. A span's kind is
+// the extractor's reading, and a model-backed extractor can call a sentence
+// supporting with no outcome in it, so the kind alone justifies neither
+// claim. Each statement now names the competency it was read against, says
+// it was read that way rather than that it is so, and mentions a figure only
+// when the quote contains one.
 
 import (
 	"errors"
@@ -20,7 +29,7 @@ import (
 )
 
 // CoachingVersion names this derivation on every review.
-const CoachingVersion = "coaching-1"
+const CoachingVersion = "coaching-2"
 
 // Review is one session's coaching, answer by answer.
 type Review struct {
@@ -71,6 +80,10 @@ func Coach(input SealedInput, spans []StoredSpan) Review {
 	for _, turn := range input.Turns {
 		turns[turn.Sequence] = turn
 	}
+	names := map[string]string{}
+	for _, competency := range input.Competencies {
+		names[competency.ID] = competency.Name
+	}
 
 	sequences := make([]int, 0, len(bySequence))
 	for sequence := range bySequence {
@@ -90,38 +103,47 @@ func Coach(input SealedInput, spans []StoredSpan) Review {
 			Gaps:      []CoachingPoint{},
 			Rewrite:   []RewritePart{},
 		}
-		needsOutcome, needsGrounding := false, false
+		needsOutcome, needsGrounding, measured := false, false, false
 		for _, span := range bySequence[sequence] {
+			competency := names[span.CompetencyID]
+			if competency == "" {
+				competency = span.CompetencyID
+			}
+			figure := quotesAFigure(span.Quote)
 			switch span.Kind {
 			case "supporting":
-				answer.Strengths = append(answer.Strengths, CoachingPoint{
-					Statement: "You backed this with a concrete, measured outcome. Keep leading with it.",
-					Quote:     span.Quote,
-				})
+				statement := fmt.Sprintf("This was read as evidence of %s.", competency)
+				if figure {
+					statement += " It includes a specific figure; keep it when you tell this again."
+					measured = true
+				} else {
+					statement += " If there was a result you could put a number or an outcome on, say it."
+				}
+				answer.Strengths = append(answer.Strengths, CoachingPoint{Statement: statement, Quote: span.Quote})
 			case "claim_unverified":
 				answer.Gaps = append(answer.Gaps, CoachingPoint{
-					Statement: "This is a claim about yourself with nothing a listener could check. Ground it in one specific moment.",
+					Statement: fmt.Sprintf("This was read as a claim about %s with no example a listener could check. Ground it in one specific moment.", competency),
 					Quote:     span.Quote,
 				})
 				answer.Rewrite = append(answer.Rewrite, RewritePart{Kind: "quote", Text: span.Quote})
 				needsGrounding = true
 			case "gap":
 				answer.Gaps = append(answer.Gaps, CoachingPoint{
-					Statement: "You named the limit of your experience honestly. Decide in advance what your nearest relevant example is.",
+					Statement: fmt.Sprintf("This was read as where your experience of %s runs out. Decide in advance which nearby example you would offer.", competency),
 					Quote:     span.Quote,
 				})
 			case "contradictory":
 				answer.Gaps = append(answer.Gaps, CoachingPoint{
-					Statement: "This conflicts with something you said elsewhere. Settle which version is precise before the next interview.",
+					Statement: fmt.Sprintf("This was read as conflicting with something you said elsewhere about %s. Settle which version is precise before the next interview.", competency),
 					Quote:     span.Quote,
 				})
 			}
 		}
-		// An answer that made claims without a single measured outcome is
+		// An answer that made claims without a single quoted figure is
 		// missing its ending; the rewrite asks for it rather than writing
-		// one.
-		hasSupport := len(answer.Strengths) > 0
-		if needsGrounding && !hasSupport {
+		// one. A supporting span with no figure in it does not count:
+		// supporting is the extractor's reading, not a measurement.
+		if needsGrounding && !measured {
 			needsOutcome = true
 		}
 		if needsGrounding {
@@ -133,6 +155,13 @@ func Coach(input SealedInput, spans []StoredSpan) Review {
 		answers = append(answers, answer)
 	}
 	return Review{SessionID: input.SessionID, CoachingVersion: CoachingVersion, Answers: answers}
+}
+
+// quotesAFigure reports whether a quote states a number, which is the only
+// thing that licenses calling it measured.
+func quotesAFigure(quote string) bool {
+	return strings.ContainsAny(quote, "0123456789") ||
+		strings.Contains(strings.ToLower(quote), "percent")
 }
 
 // ErrCoachingUnpreserving refuses coaching that does not trace to the

@@ -621,7 +621,7 @@ routes:
   coaching:
     primary: local-vllm
     model: approved-local-model
-    fallback: coaching-1
+    fallback: coaching-2
 budgets:
   evidence-extraction: 100
   requirement-extraction: 40

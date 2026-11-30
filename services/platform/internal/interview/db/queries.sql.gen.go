@@ -299,6 +299,18 @@ func (q *Queries) GetDirectiveInFlight(ctx context.Context, sessionID string) (G
 	return i, err
 }
 
+const getGroundingPin = `-- name: GetGroundingPin :one
+SELECT facts FROM interview.grounding_pin
+WHERE session_id = $1::uuid
+`
+
+func (q *Queries) GetGroundingPin(ctx context.Context, sessionID string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getGroundingPin, sessionID)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
 const getLoopMetrics = `-- name: GetLoopMetrics :one
 SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        model_version, sealed_by, questions_asked, candidate_turns,
@@ -1396,6 +1408,32 @@ func (q *Queries) PersistCursor(ctx context.Context, arg PersistCursorParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const pinGrounding = `-- name: PinGrounding :exec
+INSERT INTO interview.grounding_pin (session_id, candidate_id, tenant_id, facts)
+VALUES ($1::uuid, $2::uuid,
+        nullif($3::text, '')::uuid, $4::jsonb)
+ON CONFLICT (session_id) DO NOTHING
+`
+
+type PinGroundingParams struct {
+	SessionID   string
+	CandidateID string
+	TenantID    string
+	Facts       []byte
+}
+
+// Written once. A second writer, a restarted worker racing the one it
+// replaced, leaves the first pin standing and reads it back.
+func (q *Queries) PinGrounding(ctx context.Context, arg PinGroundingParams) error {
+	_, err := q.db.Exec(ctx, pinGrounding,
+		arg.SessionID,
+		arg.CandidateID,
+		arg.TenantID,
+		arg.Facts,
+	)
+	return err
 }
 
 const proposalOutcomesFor = `-- name: ProposalOutcomesFor :many

@@ -584,3 +584,15 @@ SELECT session_id::text AS session_id, mode, shape, model_version, sealed_by,
 FROM interview.loop_metrics
 WHERE measured_at >= sqlc.arg(since)::timestamptz
 ORDER BY measured_at;
+
+-- name: PinGrounding :exec
+-- Written once. A second writer, a restarted worker racing the one it
+-- replaced, leaves the first pin standing and reads it back.
+INSERT INTO interview.grounding_pin (session_id, candidate_id, tenant_id, facts)
+VALUES (sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
+        nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(facts)::jsonb)
+ON CONFLICT (session_id) DO NOTHING;
+
+-- name: GetGroundingPin :one
+SELECT facts FROM interview.grounding_pin
+WHERE session_id = sqlc.arg(session_id)::uuid;

@@ -50,13 +50,13 @@ const minGroundingConfidence = 0.6
 
 // GroundingFact is one thing a person's document said about them.
 type GroundingFact struct {
-	Kind  string
-	Value string
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 	// Corrected is the person's own version, where they have told us the
 	// extraction was wrong. Preferred over Value always: asking about the
 	// uncorrected reading is ignoring somebody to their face.
-	Corrected  string
-	Confidence float64
+	Corrected  string  `json:"corrected,omitempty"`
+	Confidence float64 `json:"confidence"`
 }
 
 // text answers what should actually be said about this fact.

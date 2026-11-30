@@ -443,6 +443,78 @@ func ReadyEvent(session Session, effects Effects, actor Actor) (*outbox.Event, e
 // One row per session. Snapshot history would be a second record of the
 // interview, and a second record is a second thing to disagree with the
 // events; if a snapshot is ever wrong the answer is the event stream.
+// GroundingPin answers the facts a session is pinned to, and whether it has
+// been pinned at all.
+func (s *Store) GroundingPin(ctx context.Context, session Session) ([]GroundingFact, bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("interview: beginning the grounding read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return nil, false, err
+	}
+	stored, err := db.New(tx).GetGroundingPin(ctx, session.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("interview: reading the grounding pin: %w", err)
+	}
+	var pinned []GroundingFact
+	if err := json.Unmarshal(stored, &pinned); err != nil {
+		return nil, false, fmt.Errorf("interview: decoding the grounding pin: %w", err)
+	}
+	return pinned, true, nil
+}
+
+// PinGrounding freezes the candidate facts a session is grounded in, and
+// answers the facts it is pinned to.
+//
+// Called with what the profile says now. The first call for a session writes
+// it; every later one, including a racing worker's, gets the first back. The
+// answer is therefore the brief the interview has had all along, which is the
+// point: a profile edited mid-interview must not change what the interviewer
+// was told between one question and the next.
+func (s *Store) PinGrounding(ctx context.Context, session Session, facts []GroundingFact) ([]GroundingFact, error) {
+	if facts == nil {
+		facts = []GroundingFact{}
+	}
+	body, err := json.Marshal(facts)
+	if err != nil {
+		return nil, fmt.Errorf("interview: encoding the grounding pin: %w", err)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("interview: beginning the grounding pin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return nil, err
+	}
+	queries := db.New(tx)
+	if err := queries.PinGrounding(ctx, db.PinGroundingParams{
+		SessionID: session.ID, CandidateID: session.CandidateID,
+		TenantID: session.TenantID, Facts: body,
+	}); err != nil {
+		return nil, fmt.Errorf("interview: writing the grounding pin: %w", err)
+	}
+	stored, err := queries.GetGroundingPin(ctx, session.ID)
+	if err != nil {
+		return nil, fmt.Errorf("interview: reading the grounding pin: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("interview: committing the grounding pin: %w", err)
+	}
+	var pinned []GroundingFact
+	if err := json.Unmarshal(stored, &pinned); err != nil {
+		return nil, fmt.Errorf("interview: decoding the grounding pin: %w", err)
+	}
+	return pinned, nil
+}
+
 func (s *Store) SaveRuntimeSnapshot(ctx context.Context, session Session, state RuntimeState) error {
 	body, err := json.Marshal(state)
 	if err != nil {

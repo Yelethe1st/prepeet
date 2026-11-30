@@ -45,7 +45,7 @@ type interviewAdapter struct {
 	// grounds a practice interview in the work they have actually done. Nil
 	// where grounding is not wired, and a nil reader leaves a session
 	// ungrounded rather than failing it.
-	candidates *candidate.Documents
+	candidates candidateFacts
 	// history is the candidate's own prior observations, which decide which
 	// competency a practice session reaches first (PRC-06). Read rather than
 	// held, so a session composed today sees what yesterday's measured.
@@ -2779,13 +2779,46 @@ func (a interviewAdapter) groundingFor(
 		inputs.JobRequirements = jobLines(config.JobDescription)
 	}
 
-	if a.candidates != nil {
-		facts, err := a.candidates.EffectiveFacts(ctx, session.CandidateID)
-		if err == nil {
-			inputs.Facts = groundingFacts(facts)
-		}
-	}
+	inputs.Facts = a.pinnedFacts(ctx, session)
 	return interview.BuildGrounding(inputs)
+}
+
+// pinnedFacts is what the interview was told about the candidate, frozen the
+// first time it asked.
+//
+// The live profile is read only until a pin exists. An edit made after that,
+// or a document reviewed mid-interview, belongs to the next session, because
+// this one's questions were chosen from what the interviewer had been told.
+//
+// A profile that cannot be read is not pinned: an empty pin would freeze an
+// outage into the brief, and the next read may succeed. A pin that cannot be
+// written leaves this read grounded in the live profile, which is what every
+// read did before pins existed, rather than failing the question.
+func (a interviewAdapter) pinnedFacts(ctx context.Context, session interview.Session) []interview.GroundingFact {
+	if a.candidates == nil {
+		return nil
+	}
+	// The pin first, so a pinned session never reads the profile again.
+	if pinned, found, err := a.sessions.GroundingPin(ctx, session); err == nil && found {
+		return pinned
+	}
+	live, err := a.candidates.EffectiveFacts(ctx, session.CandidateID)
+	if err != nil {
+		return nil
+	}
+	facts := groundingFacts(live)
+	pinned, err := a.sessions.PinGrounding(ctx, session, facts)
+	if err != nil {
+		return facts
+	}
+	return pinned
+}
+
+// candidateFacts is what grounding reads of a person's own documents.
+// *candidate.Documents in production; an interface so a test can edit a
+// profile between two reads without uploading and extracting a document.
+type candidateFacts interface {
+	EffectiveFacts(ctx context.Context, userID string) ([]candidate.EffectiveFact, error)
 }
 
 // jobLines splits an advert into the sentences a model is shown.

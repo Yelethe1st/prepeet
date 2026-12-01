@@ -65,6 +65,10 @@ type Interviews interface {
 	// evaluation has not landed; ErrSessionMissing when the session is
 	// not the caller's to see.
 	Results(ctx context.Context, userID, sessionID string) (EvaluationResultView, error)
+	// RequirementOutcomes answers what the session showed about each
+	// personal requirement it pinned, in pin order, with an unjudged entry
+	// for one whose outcome is not recorded yet.
+	RequirementOutcomes(ctx context.Context, userID, sessionID string) ([]SessionRequirementOutcomeView, error)
 	// CreateRedo creates the retake session for one of the caller's own
 	// answers. Refusals arrive as *StartRefusedError with their codes.
 	CreateRedo(ctx context.Context, userID, sessionID string, sequence int) (InterviewSession, error)
@@ -739,6 +743,22 @@ type InterviewSession struct {
 	// at the versions it looks for.
 	Requirements []PinnedRequirementView
 	CreatedAt    time.Time
+}
+
+// SessionRequirementOutcomeView is one pinned requirement and, once judged,
+// what the session showed about it.
+type SessionRequirementOutcomeView struct {
+	RequirementID string
+	Version       int
+	Intent        string
+	Criteria      []RequirementCriterionView
+	Judged        bool
+	Outcome       string
+	Reason        string
+	Demonstrated  []string
+	Missing       []string
+	Evidence      []string
+	NextActions   []string
 }
 
 // PinnedRequirementView is one personal requirement as a session pinned it.
@@ -2237,3 +2257,69 @@ func jobDescriptionFrom(supplied *string) string {
 	}
 	return strings.TrimSpace(*supplied)
 }
+
+// GetRequirementOutcomes answers what a practice session showed about the
+// personal requirements it pinned.
+func (i *interviews) GetRequirementOutcomes(ctx context.Context, request prepeetapi.GetRequirementOutcomesRequestObject) (prepeetapi.GetRequirementOutcomesResponseObject, error) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		return i.authentication.rejectedSession(ctx), nil
+	}
+	principal, err := i.authentication.identity.Lookup(ctx, presented)
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	outcomes, err := i.flows.RequirementOutcomes(ctx, principal.UserID, request.SessionID.String())
+	if err != nil {
+		return i.authentication.failed(ctx, err), nil
+	}
+	body := prepeetapi.RequirementOutcomeList{
+		Outcomes: make([]prepeetapi.SessionRequirementOutcome, 0, len(outcomes)),
+	}
+	for _, outcome := range outcomes {
+		id, err := uuid.Parse(outcome.RequirementID)
+		if err != nil {
+			return nil, err
+		}
+		encoded := prepeetapi.SessionRequirementOutcome{
+			RequirementID: id, Version: outcome.Version, Intent: outcome.Intent,
+			Judged:       outcome.Judged,
+			Criteria:     make([]prepeetapi.RequirementCriterion, 0, len(outcome.Criteria)),
+			Demonstrated: emptyIfNil(outcome.Demonstrated),
+			Missing:      emptyIfNil(outcome.Missing),
+			Evidence:     emptyIfNil(outcome.Evidence),
+			NextActions:  emptyIfNil(outcome.NextActions),
+		}
+		for _, criterion := range outcome.Criteria {
+			encoded.Criteria = append(encoded.Criteria, prepeetapi.RequirementCriterion{
+				ID: criterion.ID, Statement: criterion.Statement, Observable: criterion.Observable,
+			})
+		}
+		// Present only once judged, so an unjudged entry cannot render as
+		// a result, and a reason only where the outcome needs one.
+		if outcome.Judged && outcome.Outcome != "" {
+			value := prepeetapi.SessionRequirementOutcomeOutcome(outcome.Outcome)
+			encoded.Outcome = &value
+		}
+		if outcome.Reason != "" {
+			reason := prepeetapi.SessionRequirementOutcomeReason(outcome.Reason)
+			encoded.Reason = &reason
+		}
+		body.Outcomes = append(body.Outcomes, encoded)
+	}
+	return prepeetapi.GetRequirementOutcomes200JSONResponse{
+		Body:    body,
+		Headers: prepeetapi.GetRequirementOutcomes200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
+// emptyIfNil answers an empty list for a nil one, so the wire never says
+// "absent" where it means "none".
+func emptyIfNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+func (f failure) VisitGetRequirementOutcomesResponse(w http.ResponseWriter) error { return f.write(w) }

@@ -457,3 +457,50 @@ func TestAConfidenceSelfReportIsStoredApartFromEveryEvaluatedReading(t *testing.
 		}
 	}
 }
+
+func TestEveryOutcomeTheJudgeProducesIsOneTheSchemaAccepts(t *testing.T) {
+	// The worker records whatever requirements-judge-1 decides, and a row
+	// the schema's CHECK constraints refuse would be retried forever. So
+	// every kind the judge can produce is written for real here: achieved,
+	// partial, not demonstrated, and not assessable.
+	ctx := context.Background()
+	store := progression.NewStore(pool)
+	owner := requirementOwner(requirementCandidateID)
+	requirement := storedRequirement(t, requirementCandidateID, "greet the interviewer and ask questions")
+
+	spoke := func(sequence int, speaker, text string) progression.Utterance {
+		return progression.Utterance{Sequence: sequence, Speaker: speaker, Text: text,
+			StartMS: sequence * 1_000, EndMS: sequence*1_000 + 900}
+	}
+	sessions := map[string]progression.SessionTranscript{
+		progression.RequirementAchieved: {ClosingReached: true, Utterances: []progression.Utterance{
+			spoke(1, "interviewer", "Any questions for me?"),
+			spoke(2, "candidate", "Hello. What does the team do?"),
+		}},
+		progression.RequirementPartiallyAchieved: {ClosingReached: true, Utterances: []progression.Utterance{
+			spoke(1, "interviewer", "Any questions for me?"),
+			spoke(2, "candidate", "Hello. No, that covers it."),
+		}},
+		progression.RequirementNotDemonstrated: {ClosingReached: true, Utterances: []progression.Utterance{
+			spoke(1, "interviewer", "Any questions for me?"),
+			spoke(2, "candidate", "No, that covers it."),
+		}},
+		progression.RequirementNotAssessable: {ClosingReached: true, Utterances: []progression.Utterance{
+			spoke(1, "interviewer", "Tell me about a project."),
+			spoke(2, "candidate", "Hello. I built the billing service."),
+		}},
+	}
+	for want, transcript := range sessions {
+		t.Run(want, func(t *testing.T) {
+			outcome := progression.JudgeSession(requirement, transcript, time.Now().UTC())
+			if outcome.Outcome != want {
+				t.Fatalf("the fixture judged %s, want %s", outcome.Outcome, want)
+			}
+			outcome.SessionID = id.New().String()
+			outcome.RoleID, outcome.ShapeID = "rl_swe", "shape_technical"
+			if err := store.RecordOutcome(ctx, owner, outcome); err != nil {
+				t.Fatalf("the schema refused a %s outcome the judge produced: %v", want, err)
+			}
+		})
+	}
+}

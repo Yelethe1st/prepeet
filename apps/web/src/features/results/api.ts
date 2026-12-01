@@ -38,3 +38,21 @@ export async function getInterview(
 ): Promise<InterviewSession> {
   return apiFetch<InterviewSession>(`/interviews/${sessionId}`);
 }
+
+/** One pinned personal requirement and what the session showed about it. */
+export type SessionRequirementOutcome =
+  components["schemas"]["SessionRequirementOutcome"];
+
+/**
+ * What the session showed about the requirements the candidate chose. An
+ * entry with judged false is still being recorded; the list is empty for a
+ * session that pinned none.
+ */
+export async function getRequirementOutcomes(
+  sessionId: string,
+): Promise<SessionRequirementOutcome[]> {
+  const body = await apiFetch<components["schemas"]["RequirementOutcomeList"]>(
+    `/interviews/${sessionId}/requirement-outcomes`,
+  );
+  return body.outcomes;
+}

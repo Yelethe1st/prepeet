@@ -29,6 +29,7 @@ import {
   type EvidenceSpan,
   type TranscriptSegment,
 } from "./api";
+import { RequirementOutcomes } from "./RequirementOutcomes";
 
 /**
  * The outcome and evidence screen - PRC-01, from the prototype's
@@ -218,6 +219,8 @@ function ResultsBody({
           ))}
         </ul>
       </section>
+
+      <RequirementOutcomes sessionId={sessionId} onJump={jumpTo} />
 
       <section
         aria-labelledby="evidence-heading"

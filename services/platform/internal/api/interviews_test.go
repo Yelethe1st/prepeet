@@ -44,6 +44,12 @@ type fakeInterviews struct {
 	selection      *api.InterviewSelection
 	users          []string
 	recording      api.RecordingView
+	outcomes       []api.SessionRequirementOutcomeView
+}
+
+func (f *fakeInterviews) RequirementOutcomes(_ context.Context, userID, _ string) ([]api.SessionRequirementOutcomeView, error) {
+	f.users = append(f.users, userID)
+	return f.outcomes, f.err
 }
 
 func (f *fakeInterviews) CreatePractice(_ context.Context, userID string, selection api.InterviewSelection) (api.InterviewSession, error) {

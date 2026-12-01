@@ -353,6 +353,8 @@ a "What your sessions look for" section on the goals page, built like the goal c
 ADR-0021 keeps goals and requirements together; a checkbox list under the job description in the
 wizard's job step, which already holds what the candidate brings to a session; and an "Also looking
 for, because you asked" list in the prepare screen's brief, read from the session's pinned copy.
-[13-progression-and-goals.md](13-progression-and-goals.md) PRG-06 is the requirement.
+[13-progression-and-goals.md](13-progression-and-goals.md) PRG-06 is the requirement. On 2026-12-01 a
+fourth: the results screen gains "What you asked this session to look for" after the outcome, built
+as the outcome section's own card, with each evidence turn using the same jump to the transcript.
 
 **Spec** [information-architecture.md](../../product/information-architecture.md)

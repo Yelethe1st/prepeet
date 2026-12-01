@@ -293,7 +293,7 @@ without inviting the system to infer confidence or another prohibited trait.
 - [x] A candidate can create, edit, pause and retire a personal requirement and select it for a practice session.
 - [x] Candidate-authored intent resolves to candidate-visible, versioned, observable criteria that are pinned before session start.
 - [x] The system rejects or safely reframes a requirement that asks for personality, emotion, accent quality, inferred confidence or another prohibited inference.
-- [ ] Evaluation reports achieved, partially achieved, not demonstrated or not assessable for every selected requirement, with resolving evidence and criterion version.
+- [x] Evaluation reports achieved, partially achieved, not demonstrated or not assessable for every selected requirement, with resolving evidence and criterion version.
 - [x] A session that offered no fair opportunity to demonstrate a criterion returns not assessable and never a zero or failure.
 - [x] Results state which criteria were demonstrated, what was missing and one or two concrete next actions where useful.
 - [x] Progress metrics expose their definition, evidence, sufficiency, version and comparison basis; incompatible sessions remain separate.
@@ -301,7 +301,7 @@ without inviting the system to infer confidence or another prohibited trait.
 - [ ] Prior observations produce explainable next-session suggestions and drills, and the candidate can inspect, stop using, export or delete the private history.
 - [x] No personal requirement, observation, metric or recommendation is reachable through employer authority.
 
-**Eight of ten.** The first two boxes closed on 2026-11-30; see the end of this ticket. The two open ones are below.
+**Nine of ten.** Three boxes closed on 2026-11-30 and 2026-12-01; see the end of this ticket. The one open box is below.
 
 Migrations 0052 and 0053 and `internal/progression/requirements.go`. Goals and personal requirements
 live in progression rather than in the candidate profile, against what the domain model said;
@@ -386,6 +386,28 @@ as `requirements`, and the prepare screen shows them. The adapter now judges lif
 `requirement_pin_test.go`, and the web's `RequirementsPanel`, `Wizard` and `PrepareScreen` tests.
 The UI has no prototype; the gap is recorded under WEB-06.
 
-Still open: evaluation judging each pinned requirement, and suggestions from prior outcomes.
+**Judging, 2026-12-01.** `requirements-judge-1` (`internal/progression/requirements_judge.go`) reads
+a session for each catalogue criterion and answers two things separately: whether the session gave a
+fair chance to show it, and whether the transcript shows it. Consecutive candidate segments are
+joined into answers first, because the sealed input holds recognition segments. A requirement had a
+fair chance only if every one of its criteria did, so a partial result never blames the candidate
+for a criterion the session made no room for; a criterion with no rule is never guessed at. Closing
+counts as reachable only when the seal is the candidate's, the interviewer's or a retake's. The
+worker judges every pinned requirement when `evaluation.completed.v1` arrives, beside the
+competency observations and before the results email, skipping any requirement erased since, and
+records outcomes idempotently per session and requirement. Every kind the judge produces is written
+against the real schema's CHECK constraints in `requirements_integration_test.go`.
+`GET /interviews/{id}/requirement-outcomes` answers each pinned requirement with its outcome, an
+explicit `judged: false` while it is still being recorded, and nothing for an erased one; the
+results screen shows them under "What you asked this session to look for", with not assessable
+written as the session never making room rather than as a low result.
+
+The rules are a floor, the way evidence-1 and coaching-2 are: phrase and timing checks a candidate
+can be shown, which a model reading would replace behind the same two answers. They read words, so
+an answer whose structure or trade-offs are expressed without the phrases they look for is read as
+not shown. The outcome row records the criterion version but not which judge produced it; a second
+judge will need that column.
+
+Still open: suggestions and drills from prior requirement outcomes.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) · [product-requirements.md](../../product/product-requirements.md) · [domain-model.md](../../architecture/domain-model.md)

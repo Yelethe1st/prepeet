@@ -88,3 +88,30 @@ func TestAPinnedRequirementReadsBackFromTheSessionsOwnConfig(t *testing.T) {
 		t.Fatal("a session that pinned nothing shows requirements")
 	}
 }
+
+func TestASessionsOutcomesFollowItsPinsAndLeaveOutTheErased(t *testing.T) {
+	pinned := []api.PinnedRequirementView{
+		{RequirementID: "r-judged", Version: 2, Intent: "Greet"},
+		{RequirementID: "r-waiting", Version: 1, Intent: "Ask"},
+		{RequirementID: "r-erased", Version: 1, Intent: "Close"},
+	}
+	kept := map[string]bool{"r-judged": true, "r-waiting": true}
+	recorded := []progression.RequirementOutcome{
+		{RequirementID: "r-judged", SessionID: "ses-1", CriterionVersion: 2, Outcome: progression.RequirementAchieved,
+			Demonstrated: []string{"greeting"}, Evidence: []string{"turn:6"}},
+		// Another session's outcome for the same requirement is not this one's.
+		{RequirementID: "r-waiting", SessionID: "ses-other", Outcome: progression.RequirementNotDemonstrated},
+	}
+
+	views := sessionOutcomes("ses-1", pinned, kept, recorded)
+
+	if len(views) != 2 {
+		t.Fatalf("an erased requirement must not reappear: %+v", views)
+	}
+	if !views[0].Judged || views[0].Outcome != "achieved" || views[0].Evidence[0] != "turn:6" || views[0].Version != 2 {
+		t.Fatalf("judged = %+v", views[0])
+	}
+	if views[1].Judged || views[1].Outcome != "" {
+		t.Fatalf("another session's outcome was borrowed: %+v", views[1])
+	}
+}

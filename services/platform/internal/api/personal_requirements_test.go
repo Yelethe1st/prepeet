@@ -280,3 +280,68 @@ func TestASessionWithoutRequirementsSaysNothingAboutThem(t *testing.T) {
 		t.Fatalf("requirement ids from nowhere: %+v", interviews.selection.RequirementIDs)
 	}
 }
+
+func TestASessionsRequirementOutcomesSayWhatWasShownAndWhy(t *testing.T) {
+	interviews := &fakeInterviews{outcomes: []api.SessionRequirementOutcomeView{
+		{
+			RequirementID: personalRequirementID, Version: 2, Intent: "Greet properly", Judged: true,
+			Criteria:     []api.RequirementCriterionView{{ID: "greeting", Statement: "Open with a greeting.", Observable: "x"}},
+			Outcome:      "achieved",
+			Demonstrated: []string{"greeting"}, Evidence: []string{"turn:6"},
+		},
+		{
+			RequirementID: "00000000-0000-7000-8000-0000000000d2", Version: 1, Intent: "Ask questions", Judged: true,
+			Criteria: []api.RequirementCriterionView{{ID: "questions", Statement: "Ask a question.", Observable: "x"}},
+			Outcome:  "not_assessable", Reason: "no_fair_opportunity",
+			NextActions: []string{"Try a shape that makes room for it."},
+		},
+		{
+			RequirementID: "00000000-0000-7000-8000-0000000000d3", Version: 1, Intent: "Close well",
+			Criteria: []api.RequirementCriterionView{{ID: "closing", Statement: "Close clearly.", Observable: "x"}},
+		},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := get(t, handler, "/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/requirement-outcomes", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	var body struct {
+		Outcomes []struct {
+			Judged       bool     `json:"judged"`
+			Outcome      *string  `json:"outcome"`
+			Reason       *string  `json:"reason"`
+			Demonstrated []string `json:"demonstrated"`
+			Missing      []string `json:"missing"`
+			Evidence     []string `json:"evidence"`
+			NextActions  []string `json:"next_actions"`
+		} `json:"outcomes"`
+	}
+	decodeInto(t, response, &body)
+	if len(body.Outcomes) != 3 {
+		t.Fatalf("outcomes = %+v", body.Outcomes)
+	}
+	achieved, unassessed, waiting := body.Outcomes[0], body.Outcomes[1], body.Outcomes[2]
+	if !achieved.Judged || *achieved.Outcome != "achieved" || achieved.Evidence[0] != "turn:6" || achieved.Reason != nil {
+		t.Fatalf("achieved = %+v", achieved)
+	}
+	if *unassessed.Outcome != "not_assessable" || unassessed.Reason == nil || *unassessed.Reason != "no_fair_opportunity" {
+		t.Fatalf("a not-assessable outcome must say why: %+v", unassessed)
+	}
+	if waiting.Judged || waiting.Outcome != nil {
+		t.Fatalf("an unjudged requirement claimed an outcome: %+v", waiting)
+	}
+	// Lists are present and empty rather than absent, so a screen never has
+	// to guess whether "nothing missing" meant nothing or not yet known.
+	if waiting.Missing == nil || waiting.Evidence == nil || waiting.NextActions == nil || waiting.Demonstrated == nil {
+		t.Fatalf("lists must be empty arrays, not absent: %+v", waiting)
+	}
+}
+
+func TestRequirementOutcomesNeedTheOwnersSession(t *testing.T) {
+	handler := serveInterviews(t, &fakeInterviews{err: api.ErrSessionMissing})
+	response := get(t, handler, "/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/requirement-outcomes", sessionCookie())
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status %d", response.Code)
+	}
+}

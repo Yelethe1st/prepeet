@@ -3138,6 +3138,40 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /interviews/{sessionId}/requirement-outcomes:
+    get:
+      tags: [interview]
+      operationId: getRequirementOutcomes
+      x-prepeet-capability: session.read_own_practice
+      summary: What this session showed about the requirements the candidate chose
+      description: |
+        One entry per personal requirement the session pinned, at the
+        version it pinned, with the criteria it looked for. A judged entry
+        carries achieved, partially_achieved, not_demonstrated or
+        not_assessable, the criteria demonstrated and missing, the turns
+        that show it and at most two next actions. Not assessable always
+        carries its reason and is never a low result: it means the session
+        never made room for the requirement.
+
+        An entry not yet judged says so with judged false; outcomes are
+        recorded just after the evaluation lands. A requirement the
+        candidate has since erased is absent, because erasure removed it
+        and everything recorded with it.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: The outcomes, in the order the session pinned them.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequirementOutcomeList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /interviews/{sessionId}/delivery:
     get:
       tags: [interview]
@@ -6682,6 +6716,52 @@ components:
             this session was looking for. At most three, because a session
             asked to look for everything is one that looks for nothing well
             and leaves no room for the interview itself.
+
+    RequirementOutcomeList:
+      type: object
+      required: [outcomes]
+      properties:
+        outcomes:
+          type: array
+          items: { $ref: "#/components/schemas/SessionRequirementOutcome" }
+
+    SessionRequirementOutcome:
+      type: object
+      required: [requirement_id, version, intent, criteria, judged,
+                 demonstrated, missing, evidence, next_actions]
+      properties:
+        requirement_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        intent: { type: string }
+        criteria:
+          type: array
+          items: { $ref: "#/components/schemas/RequirementCriterion" }
+        judged:
+          type: boolean
+          description: False until the session's outcome has been recorded.
+        outcome:
+          type: string
+          enum: [achieved, partially_achieved, not_demonstrated, not_assessable]
+        reason:
+          type: string
+          enum: [no_fair_opportunity, no_evidence_offered]
+          description: Present exactly when the outcome is not_assessable.
+        demonstrated:
+          type: array
+          items: { type: string }
+          description: The criterion ids the session showed.
+        missing:
+          type: array
+          items: { type: string }
+          description: The criterion ids the session had room for and did not show.
+        evidence:
+          type: array
+          items: { type: string }
+          description: The transcript turns that show it, as turn:<sequence>.
+        next_actions:
+          type: array
+          maxItems: 2
+          items: { type: string }
 
     PinnedRequirement:
       type: object

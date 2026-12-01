@@ -205,15 +205,24 @@ func main() {
 				appBaseURL: cfg.WebBaseURL,
 				log:        log,
 			})
+			// Personal requirement outcomes (PRG-06). Assigned below, where
+			// object storage is built, because the judge reads the sealed
+			// transcript from it; nil where no bucket is configured.
+			var judge outbox.HandlerFunc
 			evaluationCompleted = func(ctx context.Context, event outbox.Pending) error {
-				// Both idempotent, so a partial failure retries into the
+				// All idempotent, so a partial failure retries into the
 				// same state: the transition is guarded by the machine,
-				// the projection by its unique rows.
+				// the projections by their unique rows.
 				if err := transition(ctx, event); err != nil {
 					return err
 				}
 				if err := project(ctx, event); err != nil {
 					return err
+				}
+				if judge != nil {
+					if err := judge(ctx, event); err != nil {
+						return err
+					}
 				}
 				// Last, and never able to fail the event: a courtesy on
 				// top of a result that already exists must not hold the
@@ -268,6 +277,8 @@ func main() {
 					sessions: interview.NewStore(pool), registry: content.NewStore(pool),
 				}
 				completer := interview.NewCompleter(interview.NewStore(pool))
+				judge = judgeRequirements(interview.NewStore(pool), completer, documents,
+					progression.NewStore(pool), time.Now)
 				evidenceActivities := evaluation.NewActivities(
 					evaluation.NewStore(pool), outbox.New(pool),
 					newEvidence(conn, documents, completer, pinned), pinned).

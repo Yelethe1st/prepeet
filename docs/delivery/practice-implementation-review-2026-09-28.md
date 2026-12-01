@@ -259,8 +259,11 @@ time a practice interview reads its grounding, and read from the pin after that,
 no longer changes a running interview's brief (`pinnedFacts` in
 [interview_adapter.go](../../services/platform/cmd/api/interview_adapter.go); evidence
 [grounding_pin_integration_test.go](../../services/platform/cmd/api/grounding_pin_integration_test.go)).
-The job description was already frozen in the session config. Not yet done: candidate-visible
-criteria and their selection, personal-requirement evaluation, and history-driven targeting.
+The job description was already frozen in the session config. Since then (2026-11-30 and
+2026-12-01), personal requirements are selectable, pinned into the session config with their
+criteria, and judged after evaluation by `requirements-judge-1`, with not assessable kept apart from
+a low result; see PRG-06 in [13-progression-and-goals.md](tickets/13-progression-and-goals.md).
+Not yet done: history-driven targeting, and a model reading of requirements behind the rule floor.
 
 ### P2 — Results exist, but coaching depth and live-failure attribution are limited
 

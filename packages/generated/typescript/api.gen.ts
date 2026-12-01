@@ -1902,6 +1902,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interviews/{sessionId}/requirement-outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What this session showed about the requirements the candidate chose
+         * @description One entry per personal requirement the session pinned, at the
+         *     version it pinned, with the criteria it looked for. A judged entry
+         *     carries achieved, partially_achieved, not_demonstrated or
+         *     not_assessable, the criteria demonstrated and missing, the turns
+         *     that show it and at most two next actions. Not assessable always
+         *     carries its reason and is never a low result: it means the session
+         *     never made room for the requirement.
+         *
+         *     An entry not yet judged says so with judged false; outcomes are
+         *     recorded just after the evaluation lands. A requirement the
+         *     candidate has since erased is absent, because erasure removed it
+         *     and everything recorded with it.
+         */
+        get: operations["getRequirementOutcomes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interviews/{sessionId}/delivery": {
         parameters: {
             query?: never;
@@ -4323,6 +4354,32 @@ export interface components {
              *     and leaves no room for the interview itself.
              */
             requirement_ids?: string[];
+        };
+        RequirementOutcomeList: {
+            outcomes: components["schemas"]["SessionRequirementOutcome"][];
+        };
+        SessionRequirementOutcome: {
+            /** Format: uuid */
+            requirement_id: string;
+            version: number;
+            intent: string;
+            criteria: components["schemas"]["RequirementCriterion"][];
+            /** @description False until the session's outcome has been recorded. */
+            judged: boolean;
+            /** @enum {string} */
+            outcome?: "achieved" | "partially_achieved" | "not_demonstrated" | "not_assessable";
+            /**
+             * @description Present exactly when the outcome is not_assessable.
+             * @enum {string}
+             */
+            reason?: "no_fair_opportunity" | "no_evidence_offered";
+            /** @description The criterion ids the session showed. */
+            demonstrated: string[];
+            /** @description The criterion ids the session had room for and did not show. */
+            missing: string[];
+            /** @description The transcript turns that show it, as turn:<sequence>. */
+            evidence: string[];
+            next_actions: string[];
         };
         /**
          * @description A personal requirement as it was pinned to one session: the version
@@ -7616,6 +7673,31 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getRequirementOutcomes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The outcomes, in the order the session pinned them. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementOutcomeList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     getDelivery: {

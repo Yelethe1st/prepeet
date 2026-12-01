@@ -333,16 +333,22 @@ class AnalyzeArticulationResponse(_message.Message):
     def __init__(self, meta: _Optional[_Union[ResponseMeta, _Mapping]] = ..., analysis: _Optional[bytes] = ...) -> None: ...
 
 class GeneratePracticeCoachingRequest(_message.Message):
-    __slots__ = ("context", "session_id", "evaluation", "policy_version")
+    __slots__ = ("context", "session_id", "evaluation", "policy_version", "manifest", "pinned_inputs", "evidence")
     CONTEXT_FIELD_NUMBER: _ClassVar[int]
     SESSION_ID_FIELD_NUMBER: _ClassVar[int]
     EVALUATION_FIELD_NUMBER: _ClassVar[int]
     POLICY_VERSION_FIELD_NUMBER: _ClassVar[int]
+    MANIFEST_FIELD_NUMBER: _ClassVar[int]
+    PINNED_INPUTS_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_FIELD_NUMBER: _ClassVar[int]
     context: RequestContext
     session_id: str
     evaluation: ObjectRef
     policy_version: str
-    def __init__(self, context: _Optional[_Union[RequestContext, _Mapping]] = ..., session_id: _Optional[str] = ..., evaluation: _Optional[_Union[ObjectRef, _Mapping]] = ..., policy_version: _Optional[str] = ...) -> None: ...
+    manifest: ObjectRef
+    pinned_inputs: _containers.RepeatedCompositeFieldContainer[PinnedArtifact]
+    evidence: _containers.RepeatedCompositeFieldContainer[StoredEvidence]
+    def __init__(self, context: _Optional[_Union[RequestContext, _Mapping]] = ..., session_id: _Optional[str] = ..., evaluation: _Optional[_Union[ObjectRef, _Mapping]] = ..., policy_version: _Optional[str] = ..., manifest: _Optional[_Union[ObjectRef, _Mapping]] = ..., pinned_inputs: _Optional[_Iterable[_Union[PinnedArtifact, _Mapping]]] = ..., evidence: _Optional[_Iterable[_Union[StoredEvidence, _Mapping]]] = ...) -> None: ...
 
 class GeneratePracticeCoachingResponse(_message.Message):
     __slots__ = ("meta", "coaching")

@@ -208,13 +208,13 @@ class TestRefusalsOverTheWire:
     ) -> None:
         """The honest answer for what does not exist yet.
 
-        And distinguishable from every real refusal. Practice coaching is
-        derived in Go today (coaching-1, PRC-02), so this capability has
-        no implementation here and says so rather than answering emptily.
+        And distinguishable from every real refusal. Reducing interview
+        events is done in Go, so this capability has no implementation here
+        and says so rather than answering emptily.
         """
         with pytest.raises(grpc.RpcError) as raised:
-            stub.GeneratePracticeCoaching(
-                intelligence_pb2.GeneratePracticeCoachingRequest(session_id="ses_1")
+            stub.ReduceInterviewEvents(
+                intelligence_pb2.ReduceInterviewEventsRequest(session_id="ses_1")
             )
 
         assert raised.value.code() == grpc.StatusCode.UNIMPLEMENTED

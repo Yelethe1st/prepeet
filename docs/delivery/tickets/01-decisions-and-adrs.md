@@ -820,3 +820,48 @@ closes, rather than at the interruption.
 - [ ] Interruption reasons are measured in live practice sessions, and this is settled or revised.
 
 **Spec** [practice-implementation-review-2026-09-28.md](../practice-implementation-review-2026-09-28.md)
+
+---
+
+### DEC-30 · Decide what a model may write in a suggested answer rewrite
+
+**Depends on** PRC-02, EVL-07 · **Blocks** nothing · **Provisional** 2026-12-01
+
+practice-mode.md says a suggested rewrite never invents a candidate fact, and that missing evidence
+uses placeholders or questions. coaching-2 keeps that by construction: it can only stack quotes and
+two fixed questions. The review asked for a semantic rewrite behind fact-preservation validation,
+which needs a model, and a model that may write sentences can invent one.
+
+**A model writes in the floor's vocabulary and nothing else: exact runs of the candidate's words
+from that answer, and bracketed questions with no figures.** It chooses which sentences belong,
+orders them, and writes the questions. `ValidateCoaching`, the gate the floor already passes, holds
+every answer on every read, and an answer that fails keeps the floor's rewrite. The other answers
+keep the model's. The rewrite is asked for once per session and stored with its provenance, because
+a model asked twice answers twice. It is never shown without passing the gate.
+
+What it costs: a rewrite with no connecting words reads as fragments in a better order rather than
+as prose. Allowing connectives would need a closed list a validator can check, and every word on it
+is a place a claim could hide ("so", "which doubled").
+
+**Provisional because no route is proposed, and proposing one is not this change's to do.** The
+policy that routes coaching exists only as a test fixture
+(`services/intelligence/tests/fixtures/policy/practice-default@2.1.0.json`). Placing it in
+`artifacts-proposed` makes it a governed input: the harness records proposed policies by digest, so
+the committed report must be regenerated, and its results digest moves with its inputs. Every
+publication record quotes the digest of the run it was approved against, so that regeneration would
+leave all seven approvals pointing at a report that no longer exists. Updating them would be writing
+approvals nobody gave. And the harness grades nothing a rewrite does, so the fresh report would cover
+the policy's bytes without measuring its effect. Until someone proposes it, re-approves against a
+fresh report, and the harness can grade a rewrite, every session pins a policy with no coaching
+route, never asks a model, and shows coaching-2 exactly as before.
+
+**Done when**
+- [x] A model rewrite reaches the candidate only through `ValidateCoaching`, per answer, held by test.
+- [x] Sessions whose policy routes no coaching never call the plane and record nothing, held by test.
+- [ ] The harness grades rewrites, the routed policy is proposed, and it is approved or revised
+      against a fresh report alongside the records that report invalidates.
+- [ ] Candidates' reading of fragment rewrites is observed, and connectives are allowed or refused
+      on that evidence.
+
+**Spec** [practice-mode.md](../../product/practice-mode.md) ·
+[model-backed-evaluation.md](../../architecture/model-backed-evaluation.md)

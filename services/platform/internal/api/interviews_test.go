@@ -1092,6 +1092,30 @@ func TestTheReviewArrivesWithTypedRewriteParts(t *testing.T) {
 	}
 }
 
+// Who arranged each rewrite is on the wire, and an adapter that says nothing
+// is read as the floor: a model's arrangement is never claimed by default.
+func TestEachRewriteSaysWhoArrangedIt(t *testing.T) {
+	interviews := &fakeInterviews{review: api.ReviewView{
+		SessionID: "00000000-0000-7000-8000-0000000000e1", CoachingVersion: "coaching-2",
+		CoachingAvailable: true,
+		Answers: []api.AnswerCoachingView{
+			{Sequence: 3, RewriteSource: "model", Rewrite: []api.RewritePartView{{Kind: "quote", Text: "x"}}},
+			{Sequence: 5},
+		},
+	}}
+	response := get(t, serveInterviews(t, interviews),
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/review", sessionCookie())
+	var body struct {
+		Answers []struct {
+			RewriteSource string `json:"rewrite_source"`
+		} `json:"answers"`
+	}
+	decodeInto(t, response, &body)
+	if body.Answers[0].RewriteSource != "model" || body.Answers[1].RewriteSource != "floor" {
+		t.Fatalf("sources = %+v", body.Answers)
+	}
+}
+
 func TestACoachingFailureIsAStatedAbsenceNotAnError(t *testing.T) {
 	interviews := &fakeInterviews{review: api.ReviewView{
 		SessionID:         "00000000-0000-7000-8000-0000000000e1",

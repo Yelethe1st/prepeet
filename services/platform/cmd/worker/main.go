@@ -209,6 +209,10 @@ func main() {
 			// object storage is built, because the judge reads the sealed
 			// transcript from it; nil where no bucket is configured.
 			var judge outbox.HandlerFunc
+			// The model rewrite of the candidate's answers (PRC-02), started
+			// once the evidence it is built from is stored. Assigned where the
+			// evaluation worker is built; nil without one.
+			var coach outbox.HandlerFunc
 			evaluationCompleted = func(ctx context.Context, event outbox.Pending) error {
 				// All idempotent, so a partial failure retries into the
 				// same state: the transition is guarded by the machine,
@@ -221,6 +225,11 @@ func main() {
 				}
 				if judge != nil {
 					if err := judge(ctx, event); err != nil {
+						return err
+					}
+				}
+				if coach != nil {
+					if err := coach(ctx, event); err != nil {
 						return err
 					}
 				}
@@ -295,6 +304,13 @@ func main() {
 						sessions: interview.NewStore(pool), registry: content.NewStore(pool),
 					})
 				evaluationWorker.RegisterActivity(articulationActivities.AnalyzeAndStore)
+				evaluationWorker.RegisterWorkflow(evaluation.CoachingWorkflow)
+				coachingActivities := evaluation.NewCoachingActivities(
+					evaluation.NewStore(pool), newCoaching(conn, documents, completer, pinned)).
+					WithPolicy(bundleRubricSource{
+						sessions: interview.NewStore(pool), registry: content.NewStore(pool),
+					})
+				evaluationWorker.RegisterActivity(coachingActivities.RewriteAndStore)
 				if err := evaluationWorker.Start(); err != nil {
 					log.Error("the evaluation worker did not start", slog.String("error", err.Error()))
 					os.Exit(1)
@@ -302,6 +318,7 @@ func main() {
 				defer evaluationWorker.Stop()
 				beginEvidence := startEvidence(workflows)
 				beginArticulation := startArticulation(workflows)
+				coach = startCoaching(workflows)
 				evidence = func(ctx context.Context, event outbox.Pending) error {
 					// Two workflows, two ids, no coupling: delivery analysis can
 					// fail without the content evaluation ever hearing of it.

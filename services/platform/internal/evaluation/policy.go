@@ -38,7 +38,11 @@ const PolicySchemaVersion = "2.0"
 const (
 	FloorEvidence    = "evidence-1"
 	FloorAggregation = "aggregate-1"
-	FloorCoaching    = "coaching-1"
+	// The coaching floor is whatever Coach is, by reference rather than by a
+	// second spelling: this said coaching-1 for as long after coaching-2
+	// replaced it as nothing routed coaching, and the first policy that did
+	// was refused for falling back to the floor that actually runs.
+	FloorCoaching = CoachingVersion
 )
 
 // StageAssessment is the cognitive assessor's stage: optional, routed, and

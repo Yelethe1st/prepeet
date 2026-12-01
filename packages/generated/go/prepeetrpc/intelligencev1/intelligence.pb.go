@@ -2083,6 +2083,17 @@ type GeneratePracticeCoachingRequest struct {
 	Evaluation *ObjectRef `protobuf:"bytes,3,opt,name=evaluation,proto3" json:"evaluation,omitempty"`
 	// The coaching policy version to apply.
 	PolicyVersion string `protobuf:"bytes,4,opt,name=policy_version,json=policyVersion,proto3" json:"policy_version,omitempty"`
+	// The sealed evaluation input, by reference with a short-lived fetch URL,
+	// because a rewrite is assembled from the candidate's own sentences and
+	// only the turn text holds them. Transcript content never travels inline.
+	Manifest *ObjectRef `protobuf:"bytes,5,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	// The pinned rubric and model policy, digest-verified by Go, as on
+	// EvaluateSessionRequest. The policy names the coaching route; with none,
+	// the response is empty and the deterministic coaching stands.
+	PinnedInputs []*PinnedArtifact `protobuf:"bytes,6,rep,name=pinned_inputs,json=pinnedInputs,proto3" json:"pinned_inputs,omitempty"`
+	// The stored evidence for the session. Only a candidate turn that produced
+	// evidence is coached, the rule the deterministic floor already keeps.
+	Evidence      []*StoredEvidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2145,12 +2156,37 @@ func (x *GeneratePracticeCoachingRequest) GetPolicyVersion() string {
 	return ""
 }
 
+func (x *GeneratePracticeCoachingRequest) GetManifest() *ObjectRef {
+	if x != nil {
+		return x.Manifest
+	}
+	return nil
+}
+
+func (x *GeneratePracticeCoachingRequest) GetPinnedInputs() []*PinnedArtifact {
+	if x != nil {
+		return x.PinnedInputs
+	}
+	return nil
+}
+
+func (x *GeneratePracticeCoachingRequest) GetEvidence() []*StoredEvidence {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
 // The coaching produced.
 type GeneratePracticeCoachingResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The versions and usage every response carries.
 	Meta *ResponseMeta `protobuf:"bytes,1,opt,name=meta,proto3" json:"meta,omitempty"`
-	// The coaching content, JSON encoded against the coaching schema.
+	// The coaching content, JSON encoded against the coaching schema named in
+	// meta.schema_version. Empty means no model rewrite was made and the
+	// deterministic coaching stands. A rewrite is a recommendation: Go's
+	// ValidateCoaching holds every part of it to the candidate's own words
+	// before anyone sees it.
 	Coaching      []byte `protobuf:"bytes,2,opt,name=coaching,proto3" json:"coaching,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2349,7 +2385,7 @@ const file_prepeet_intelligence_v1_intelligence_proto_rawDesc = "" +
 	"\bmanifest\x18\x04 \x01(\v2\".prepeet.intelligence.v1.ObjectRefR\bmanifest\"t\n" +
 	"\x1bAnalyzeArticulationResponse\x129\n" +
 	"\x04meta\x18\x01 \x01(\v2%.prepeet.intelligence.v1.ResponseMetaR\x04meta\x12\x1a\n" +
-	"\banalysis\x18\x02 \x01(\fR\banalysis\"\xee\x01\n" +
+	"\banalysis\x18\x02 \x01(\fR\banalysis\"\xc1\x03\n" +
 	"\x1fGeneratePracticeCoachingRequest\x12A\n" +
 	"\acontext\x18\x01 \x01(\v2'.prepeet.intelligence.v1.RequestContextR\acontext\x12\x1d\n" +
 	"\n" +
@@ -2357,7 +2393,10 @@ const file_prepeet_intelligence_v1_intelligence_proto_rawDesc = "" +
 	"\n" +
 	"evaluation\x18\x03 \x01(\v2\".prepeet.intelligence.v1.ObjectRefR\n" +
 	"evaluation\x12%\n" +
-	"\x0epolicy_version\x18\x04 \x01(\tR\rpolicyVersion\"y\n" +
+	"\x0epolicy_version\x18\x04 \x01(\tR\rpolicyVersion\x12>\n" +
+	"\bmanifest\x18\x05 \x01(\v2\".prepeet.intelligence.v1.ObjectRefR\bmanifest\x12L\n" +
+	"\rpinned_inputs\x18\x06 \x03(\v2'.prepeet.intelligence.v1.PinnedArtifactR\fpinnedInputs\x12C\n" +
+	"\bevidence\x18\a \x03(\v2'.prepeet.intelligence.v1.StoredEvidenceR\bevidence\"y\n" +
 	" GeneratePracticeCoachingResponse\x129\n" +
 	"\x04meta\x18\x01 \x01(\v2%.prepeet.intelligence.v1.ResponseMetaR\x04meta\x12\x1a\n" +
 	"\bcoaching\x18\x02 \x01(\fR\bcoaching*O\n" +
@@ -2468,28 +2507,31 @@ var file_prepeet_intelligence_v1_intelligence_proto_depIdxs = []int32{
 	5,  // 29: prepeet.intelligence.v1.AnalyzeArticulationResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
 	2,  // 30: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.context:type_name -> prepeet.intelligence.v1.RequestContext
 	3,  // 31: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.evaluation:type_name -> prepeet.intelligence.v1.ObjectRef
-	5,  // 32: prepeet.intelligence.v1.GeneratePracticeCoachingResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
-	6,  // 33: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:input_type -> prepeet.intelligence.v1.ExtractCandidateProfileRequest
-	9,  // 34: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:input_type -> prepeet.intelligence.v1.ComposeSessionBundleRequest
-	12, // 35: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:input_type -> prepeet.intelligence.v1.ReduceInterviewEventsRequest
-	14, // 36: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:input_type -> prepeet.intelligence.v1.ProposeNextActionRequest
-	17, // 37: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:input_type -> prepeet.intelligence.v1.EvaluateTurnsRequest
-	20, // 38: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:input_type -> prepeet.intelligence.v1.EvaluateSessionRequest
-	23, // 39: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:input_type -> prepeet.intelligence.v1.AnalyzeArticulationRequest
-	25, // 40: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:input_type -> prepeet.intelligence.v1.GeneratePracticeCoachingRequest
-	7,  // 41: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:output_type -> prepeet.intelligence.v1.ExtractCandidateProfileResponse
-	11, // 42: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:output_type -> prepeet.intelligence.v1.ComposeSessionBundleResponse
-	13, // 43: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:output_type -> prepeet.intelligence.v1.ReduceInterviewEventsResponse
-	15, // 44: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:output_type -> prepeet.intelligence.v1.ProposeNextActionResponse
-	18, // 45: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:output_type -> prepeet.intelligence.v1.EvaluateTurnsResponse
-	22, // 46: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:output_type -> prepeet.intelligence.v1.EvaluateSessionResponse
-	24, // 47: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:output_type -> prepeet.intelligence.v1.AnalyzeArticulationResponse
-	26, // 48: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:output_type -> prepeet.intelligence.v1.GeneratePracticeCoachingResponse
-	41, // [41:49] is the sub-list for method output_type
-	33, // [33:41] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	3,  // 32: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.manifest:type_name -> prepeet.intelligence.v1.ObjectRef
+	10, // 33: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.pinned_inputs:type_name -> prepeet.intelligence.v1.PinnedArtifact
+	21, // 34: prepeet.intelligence.v1.GeneratePracticeCoachingRequest.evidence:type_name -> prepeet.intelligence.v1.StoredEvidence
+	5,  // 35: prepeet.intelligence.v1.GeneratePracticeCoachingResponse.meta:type_name -> prepeet.intelligence.v1.ResponseMeta
+	6,  // 36: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:input_type -> prepeet.intelligence.v1.ExtractCandidateProfileRequest
+	9,  // 37: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:input_type -> prepeet.intelligence.v1.ComposeSessionBundleRequest
+	12, // 38: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:input_type -> prepeet.intelligence.v1.ReduceInterviewEventsRequest
+	14, // 39: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:input_type -> prepeet.intelligence.v1.ProposeNextActionRequest
+	17, // 40: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:input_type -> prepeet.intelligence.v1.EvaluateTurnsRequest
+	20, // 41: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:input_type -> prepeet.intelligence.v1.EvaluateSessionRequest
+	23, // 42: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:input_type -> prepeet.intelligence.v1.AnalyzeArticulationRequest
+	25, // 43: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:input_type -> prepeet.intelligence.v1.GeneratePracticeCoachingRequest
+	7,  // 44: prepeet.intelligence.v1.IntelligenceService.ExtractCandidateProfile:output_type -> prepeet.intelligence.v1.ExtractCandidateProfileResponse
+	11, // 45: prepeet.intelligence.v1.IntelligenceService.ComposeSessionBundle:output_type -> prepeet.intelligence.v1.ComposeSessionBundleResponse
+	13, // 46: prepeet.intelligence.v1.IntelligenceService.ReduceInterviewEvents:output_type -> prepeet.intelligence.v1.ReduceInterviewEventsResponse
+	15, // 47: prepeet.intelligence.v1.IntelligenceService.ProposeNextAction:output_type -> prepeet.intelligence.v1.ProposeNextActionResponse
+	18, // 48: prepeet.intelligence.v1.IntelligenceService.EvaluateTurns:output_type -> prepeet.intelligence.v1.EvaluateTurnsResponse
+	22, // 49: prepeet.intelligence.v1.IntelligenceService.EvaluateSession:output_type -> prepeet.intelligence.v1.EvaluateSessionResponse
+	24, // 50: prepeet.intelligence.v1.IntelligenceService.AnalyzeArticulation:output_type -> prepeet.intelligence.v1.AnalyzeArticulationResponse
+	26, // 51: prepeet.intelligence.v1.IntelligenceService.GeneratePracticeCoaching:output_type -> prepeet.intelligence.v1.GeneratePracticeCoachingResponse
+	44, // [44:52] is the sub-list for method output_type
+	36, // [36:44] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_prepeet_intelligence_v1_intelligence_proto_init() }

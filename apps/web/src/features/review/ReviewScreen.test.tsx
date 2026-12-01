@@ -38,6 +38,7 @@ const review: ReviewView = {
       ],
       gaps: [],
       rewrite: [],
+      rewrite_source: "floor",
     },
     {
       sequence: 5,
@@ -59,6 +60,7 @@ const review: ReviewView = {
           text: "[Which project or moment shows this? Name it, and what happened.]",
         },
       ],
+      rewrite_source: "floor",
     },
   ],
 };
@@ -211,6 +213,30 @@ describe("the coaching", () => {
         { selector: "[data-part='quote']" },
       ),
     ).toBeInTheDocument();
+  });
+
+  it("says nothing about a model when the floor arranged the rewrite", async () => {
+    renderReview();
+
+    const claim = await screen.findByTestId("answer-5");
+    expect(within(claim).queryByText(/a model chose/i)).not.toBeInTheDocument();
+  });
+
+  it("says when a model arranged the rewrite, and what was checked", async () => {
+    const modelled: ReviewView = {
+      ...review,
+      answers: review.answers.map((answer) =>
+        answer.sequence === 5
+          ? { ...answer, rewrite_source: "model" as const }
+          : answer,
+      ),
+    };
+    renderReview(modelled);
+
+    const claim = await screen.findByTestId("answer-5");
+    expect(
+      within(claim).getByText(/a model chose and ordered these parts/i),
+    ).toHaveTextContent(/your own words from this answer/);
   });
 
   it("a strong answer reads as strength, with no rewrite offered", async () => {

@@ -46,7 +46,16 @@ type AnswerCoaching struct {
 	// Rewrite is empty when there is nothing useful to change: a strong
 	// answer earns silence, never filler.
 	Rewrite []RewritePart `json:"rewrite"`
+	// RewriteSource says who arranged the rewrite: this floor, or a model
+	// whose arrangement passed ValidateCoaching for this answer.
+	RewriteSource string `json:"rewrite_source"`
 }
+
+// Who arranged an answer's rewrite.
+const (
+	RewriteByFloor = "floor"
+	RewriteByModel = "model"
+)
 
 // CoachingPoint is one statement about one exact quote.
 type CoachingPoint struct {
@@ -68,7 +77,7 @@ const (
 	askGrounding = "[Which project or moment shows this? Name it, and what happened.]"
 )
 
-// Coach derives coaching-1 for every candidate turn that produced
+// Coach derives coaching-2 for every candidate turn that produced
 // evidence. Turns without evidence get nothing: coaching that traces to
 // nothing said would be the filler this feature exists to refuse.
 func Coach(input SealedInput, spans []StoredSpan) Review {
@@ -98,10 +107,11 @@ func Coach(input SealedInput, spans []StoredSpan) Review {
 			continue
 		}
 		answer := AnswerCoaching{
-			Sequence:  sequence,
-			Strengths: []CoachingPoint{},
-			Gaps:      []CoachingPoint{},
-			Rewrite:   []RewritePart{},
+			Sequence:      sequence,
+			Strengths:     []CoachingPoint{},
+			Gaps:          []CoachingPoint{},
+			Rewrite:       []RewritePart{},
+			RewriteSource: RewriteByFloor,
 		}
 		needsOutcome, needsGrounding, measured := false, false, false
 		for _, span := range bySequence[sequence] {
@@ -189,10 +199,14 @@ func ValidateCoaching(input SealedInput, review Review) error {
 				return fmt.Errorf("%w: answer %d quotes words not in its turn", ErrCoachingUnpreserving, answer.Sequence)
 			}
 		}
+		quoted := false
 		for _, part := range answer.Rewrite {
 			switch part.Kind {
 			case "quote":
-				if !strings.Contains(turn.Text, part.Text) {
+				quoted = true
+				// Empty is a substring of everything, so it would pass the
+				// containment test while saying nothing of the candidate's.
+				if strings.TrimSpace(part.Text) == "" || !strings.Contains(turn.Text, part.Text) {
 					return fmt.Errorf("%w: answer %d's rewrite contains words the candidate never said", ErrCoachingUnpreserving, answer.Sequence)
 				}
 			case "placeholder":
@@ -203,6 +217,11 @@ func ValidateCoaching(input SealedInput, review Review) error {
 			default:
 				return fmt.Errorf("%w: answer %d has a rewrite part of unknown kind %q", ErrCoachingUnpreserving, answer.Sequence, part.Kind)
 			}
+		}
+		// A rewrite of nothing but questions is not the candidate's answer
+		// rearranged; it is a questionnaire wearing its name.
+		if len(answer.Rewrite) > 0 && !quoted {
+			return fmt.Errorf("%w: answer %d's rewrite has none of the candidate's words", ErrCoachingUnpreserving, answer.Sequence)
 		}
 	}
 	return nil

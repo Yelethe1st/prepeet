@@ -752,6 +752,20 @@ message GeneratePracticeCoachingRequest {
 
   // The coaching policy version to apply.
   string policy_version = 4;
+
+  // The sealed evaluation input, by reference with a short-lived fetch URL,
+  // because a rewrite is assembled from the candidate's own sentences and
+  // only the turn text holds them. Transcript content never travels inline.
+  ObjectRef manifest = 5;
+
+  // The pinned rubric and model policy, digest-verified by Go, as on
+  // EvaluateSessionRequest. The policy names the coaching route; with none,
+  // the response is empty and the deterministic coaching stands.
+  repeated PinnedArtifact pinned_inputs = 6;
+
+  // The stored evidence for the session. Only a candidate turn that produced
+  // evidence is coached, the rule the deterministic floor already keeps.
+  repeated StoredEvidence evidence = 7;
 }
 
 // The coaching produced.
@@ -759,6 +773,10 @@ message GeneratePracticeCoachingResponse {
   // The versions and usage every response carries.
   ResponseMeta meta = 1;
 
-  // The coaching content, JSON encoded against the coaching schema.
+  // The coaching content, JSON encoded against the coaching schema named in
+  // meta.schema_version. Empty means no model rewrite was made and the
+  // deterministic coaching stands. A rewrite is a recommendation: Go's
+  // ValidateCoaching holds every part of it to the candidate's own words
+  // before anyone sees it.
   bytes coaching = 2;
 }

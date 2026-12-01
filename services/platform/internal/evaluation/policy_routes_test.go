@@ -1,6 +1,7 @@
 package evaluation_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -67,7 +68,7 @@ func TestAOnePointOhPolicyIsUnroutedAndStillParses(t *testing.T) {
 func TestAnIncoherentRoutedPolicyIsRefusedAtParse(t *testing.T) {
 	stages := `"stages":[{"id":"evidence","required":true,"budget_units":100},{"id":"assessment","required":false,"budget_units":80}]`
 	cases := map[string]string{
-		"a route for a stage the policy does not budget": `{"schema_version":"2.0",` + stages + `,"routes":{"coaching":{"primary":"x","fallback":"coaching-1","timeout_seconds":10,"max_output_tokens":100,"prompt_version":"p"}}}`,
+		"a route for a stage the policy does not budget": `{"schema_version":"2.0",` + stages + `,"routes":{"coaching":{"primary":"x","fallback":"coaching-2","timeout_seconds":10,"max_output_tokens":100,"prompt_version":"p"}}}`,
 		"a route with no primary":                        `{"schema_version":"2.0",` + stages + `,"routes":{"evidence":{"primary":"","fallback":"evidence-1","timeout_seconds":10,"max_output_tokens":100,"prompt_version":"p"}}}`,
 		"a route with no fallback":                       `{"schema_version":"2.0",` + stages + `,"routes":{"evidence":{"primary":"x","fallback":"","timeout_seconds":10,"max_output_tokens":100,"prompt_version":"p"}}}`,
 		"a route with no time":                           `{"schema_version":"2.0",` + stages + `,"routes":{"evidence":{"primary":"x","fallback":"evidence-1","timeout_seconds":0,"max_output_tokens":100,"prompt_version":"p"}}}`,
@@ -117,5 +118,30 @@ func TestThePublishedRoutedPolicyParses(t *testing.T) {
 	// the assessor is unaffordable, unavailable or refused.
 	if required, _, _ := policy.Stage(evaluation.StageAssessment); required {
 		t.Fatal("assessment is required; an unreachable assessor would fail every evaluation")
+	}
+}
+
+// The coaching-routed policy DEC-30 describes, held as a fixture until it is
+// proposed, routes coaching with coaching-2 beneath it: the floor that
+// actually runs. The parser named coaching-1 until a policy first routed the
+// stage, so this is the case that refused a coherent policy.
+func TestACoachingRouteFallsBackToTheFloorThatRuns(t *testing.T) {
+	body, err := os.ReadFile("../../../intelligence/tests/fixtures/policy/practice-default@2.1.0.json")
+	if err != nil {
+		t.Fatalf("reading the routed policy fixture: %v", err)
+	}
+	var envelope struct {
+		Body json.RawMessage `json:"body"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	policy, err := evaluation.ParsePolicy(envelope.Body)
+	if err != nil {
+		t.Fatalf("the routed policy was refused: %v", err)
+	}
+	route, found := policy.Route(evaluation.StageCoaching)
+	if !found || route.Fallback != evaluation.CoachingVersion || route.PromptVersion != "coaching-rewrite-prompt-1" {
+		t.Fatalf("coaching route = %+v (%v)", route, found)
 	}
 }

@@ -218,3 +218,25 @@ FROM evaluation.insight_feedback
 WHERE updated_at >= sqlc.arg(since)::timestamptz
 GROUP BY artifact_digest, policy_version, insight_kind, coalesce(dimension, '')
 ORDER BY artifact_digest, insight_kind, dimension;
+
+-- name: InsertCoachingRewrite :exec
+-- One attempt per practice session; a retried activity meets the unique
+-- session and reads the existing row back.
+INSERT INTO evaluation.coaching_rewrite
+    (id, session_id, mode, candidate_id, tenant_id, document, rewriter_version,
+     route, attempted_route, fallback_used, failure_class, model_version,
+     prompt_version, policy_version, input_digest)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(session_id)::uuid, sqlc.arg(mode)::text,
+        sqlc.arg(candidate_id)::uuid, nullif(sqlc.arg(tenant_id)::text, '')::uuid,
+        sqlc.arg(document)::jsonb, sqlc.arg(rewriter_version)::text,
+        sqlc.arg(route)::text, sqlc.arg(attempted_route)::text,
+        sqlc.arg(fallback_used)::boolean, sqlc.arg(failure_class)::text,
+        sqlc.arg(model_version)::text, sqlc.arg(prompt_version)::text,
+        sqlc.arg(policy_version)::text, sqlc.arg(input_digest)::text);
+
+-- name: GetCoachingRewrite :one
+SELECT id::text AS id, session_id::text AS session_id, document, rewriter_version,
+       route, attempted_route, fallback_used, failure_class, model_version,
+       prompt_version, policy_version, input_digest, created_at
+FROM evaluation.coaching_rewrite
+WHERE session_id = sqlc.arg(session_id)::uuid;

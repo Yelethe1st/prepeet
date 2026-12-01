@@ -3920,6 +3920,14 @@ export interface components {
                 kind: "quote" | "placeholder";
                 text: string;
             }[];
+            /**
+             * @description Who arranged the rewrite. floor is the deterministic coaching;
+             *     model is a model's arrangement that passed the same check on
+             *     this read: every part is the candidate's exact words from this
+             *     answer or a bracketed question with no figures in it.
+             * @enum {string}
+             */
+            rewrite_source: "floor" | "model";
         };
         CoachingPointView: {
             statement: string;

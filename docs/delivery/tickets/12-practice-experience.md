@@ -93,6 +93,26 @@ never an error - and the screen renders that as its own state linking back to re
 screen marks placeholders in the DOM (data-part), not just by styling, so a placeholder can
 never render as a fact; per-session patterns and drills are PRC-04's with progression.
 
+**A model may arrange the rewrite, 2026-12-01, behind the same gate.** `rewrite-model-1`
+(`services/intelligence/src/prepeet_ai/coaching/rewrite.py`) chooses which of the candidate's
+sentences belong in a stronger answer, orders them, and writes the bracketed questions where
+something is missing. It writes nothing else, which DEC-30 records. It answers
+`GeneratePracticeCoaching`, refuses anything but practice, and drops an answer containing a part
+that is not exact words from that answer or an honest question; the other answers survive. Go asks
+once per session from `CoachingWorkflow`, started when the evaluation completes, and keeps the
+answer and its provenance in `evaluation.coaching_rewrite` (migration 0084, practice only,
+immutable). The review lays it over coaching-2 answer by answer through `ApplyRewrite`, which runs
+`ValidateCoaching` on every read, and each answer says `rewrite_source` floor or model; the screen
+says when a model arranged the parts and that they were checked. The gate now also refuses an empty
+quote, which passed a substring test while saying nothing, and a rewrite with none of the
+candidate's words. The policy floor for coaching had kept the name coaching-1 and refused the first
+policy that routed the stage; it now names `CoachingVersion`.
+
+Nothing runs yet. No published or proposed policy routes coaching; the routed policy is a test
+fixture, and DEC-30 says why proposing it is an approval decision rather than a code change. Every
+session today pins a policy with no coaching route, the activity returns before calling anything,
+and the review shows coaching-2 as it did.
+
 **Spec** [practice-mode.md](../../product/practice-mode.md)
 
 ---

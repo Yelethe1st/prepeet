@@ -6098,7 +6098,7 @@ components:
 
     AnswerCoachingView:
       type: object
-      required: [sequence, strengths, gaps, rewrite]
+      required: [sequence, strengths, gaps, rewrite, rewrite_source]
       properties:
         sequence: { type: integer }
         strengths:
@@ -6118,6 +6118,14 @@ components:
                 type: string
                 enum: [quote, placeholder]
               text: { type: string }
+        rewrite_source:
+          type: string
+          enum: [floor, model]
+          description: |
+            Who arranged the rewrite. floor is the deterministic coaching;
+            model is a model's arrangement that passed the same check on
+            this read: every part is the candidate's exact words from this
+            answer or a bracketed question with no figures in it.
 
     CoachingPointView:
       type: object

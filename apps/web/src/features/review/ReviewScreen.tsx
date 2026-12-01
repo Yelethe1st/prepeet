@@ -242,6 +242,14 @@ function AnswerCard({
           <p className="mt-1 text-xs text-fg-3">
             Highlighted brackets are questions to answer, not facts: nothing in
             a rewrite is ever invented for you.
+            {/*
+              Said when a model arranged it, because a candidate deserves to
+              know which suggestions a model made, and what was checked: the
+              server held every part to their own words before sending it.
+            */}
+            {answer.rewrite_source === "model"
+              ? " A model chose and ordered these parts, and every unhighlighted part was checked to be your own words from this answer."
+              : null}
           </p>
         </div>
       )}

@@ -298,6 +298,14 @@ outcome question ([coaching.go](../../services/platform/internal/evaluation/coac
 complete screen already frames a provider-failed practice session as cut short. Not yet done:
 semantic rewrite support, and a retake exercised under the structured controller end to end.
 
+On 2026-12-01 the semantic rewrite was built behind the gate. A model arranges each answer from the
+candidate's exact words and bracketed questions only, `ValidateCoaching` holds every answer on every
+read, and a failing answer keeps coaching-2 (PRC-02, DEC-30). It stays off until a policy routing
+coaching is proposed and approved. Proposing one regenerates the evaluation report that every
+existing approval quotes, and the harness does not grade rewrites yet, so that is a decision for the
+approver rather than a change. Still not done: a retake exercised under the structured controller
+end to end.
+
 ### P2 — Documentation and test claims overstate readiness
 
 The controller architecture says both that implementation is complete and that no deployment enables

@@ -31,11 +31,13 @@ from prepeet.intelligence.v1 import intelligence_pb2, intelligence_pb2_grpc
 from prepeet.rpc.v1 import failure_pb2
 
 from prepeet_ai.articulation import service as articulation
+from prepeet_ai.coaching import rewrite as coaching
 from prepeet_ai.composition import composer
 from prepeet_ai.evaluation import assessment as cognitive
 from prepeet_ai.evaluation import service as evidence
 from prepeet_ai.evaluation.pins import read_pins
 from prepeet_ai.extraction import service as extraction
+from prepeet_ai.extraction.service import fetch_verified
 from prepeet_ai.gateway import Gateway, ModelGateway, RouteRegistry
 from prepeet_ai.transport.envelope import Failure, FailureCode, FailureError
 from prepeet_ai.transport.tracing import tracing_interceptor
@@ -304,6 +306,88 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
             analysis=analysis,
         )
 
+    def GeneratePracticeCoaching(  # noqa: N802 - the generated stub's casing
+        self,
+        request: intelligence_pb2.GeneratePracticeCoachingRequest,
+        context: grpc.ServicerContext,
+    ) -> intelligence_pb2.GeneratePracticeCoachingResponse:
+        """Rewrite evidenced answers from the candidate's own words (rewrite-model-1).
+
+        Practice only, refused for anything else: coaching a screening
+        candidate mid-pipeline would advantage whoever screened last. The
+        route is read before the transcript is fetched, so an unrouted
+        deployment never reads anybody's answers to produce nothing. An
+        empty body means no rewrite, and Go's coaching-2 stands.
+        """
+        purpose = _PURPOSES.get(request.context.purpose, "")
+        if purpose != "practice":
+            _abort_with(
+                context,
+                FailureError(
+                    Failure(
+                        code=FailureCode.INVALID_INPUT,
+                        message="coaching is practice only",
+                    )
+                ),
+            )
+            raise AssertionError("abort returns")
+        try:
+            pins = read_pins(list(request.pinned_inputs))
+            routed = pins.policy is not None and pins.policy.route(coaching.STAGE) is not None
+            turns: list[coaching.Turn] = []
+            if routed and self._gateway is not None:
+                turns = _sealed_turns(request.manifest.fetch_url, request.manifest.digest)
+        except FailureError as error:
+            _abort_with(context, error)
+            raise AssertionError("abort returns") from None
+
+        evidence = [
+            coaching.StoredEvidence(
+                id=span.id,
+                competency_id=span.competency_id,
+                kind=span.kind,
+                segment_sequence=int(span.segment_sequence),
+                quote=span.quote,
+            )
+            for span in request.evidence
+        ]
+        outcome = coaching.rewrite(
+            turns,
+            evidence,
+            pins,
+            self._gateway,
+            request_id=request.context.request_id or request.session_id,
+            purpose=purpose,
+            input_digest=request.manifest.digest,
+        )
+        body = (
+            json.dumps(outcome.document, sort_keys=True, separators=(",", ":")).encode()
+            if outcome.document is not None
+            else b""
+        )
+        return intelligence_pb2.GeneratePracticeCoachingResponse(
+            meta=intelligence_pb2.ResponseMeta(
+                schema_version=coaching.COACHING_SCHEMA_VERSION,
+                calculation_version=outcome.rewriter_version,
+                policy_version=pins.policy.version if pins.policy is not None else "none",
+                prompt_version=outcome.prompt_version,
+                model_version=outcome.model_version,
+                input_digest=request.manifest.digest,
+                output_validated=outcome.document is not None,
+                warnings=list(outcome.warnings),
+                usage=intelligence_pb2.Usage(
+                    cost_units=outcome.cost_units,
+                    provider_calls=outcome.provider_calls,
+                    latency_ms=outcome.latency_ms,
+                ),
+                route=outcome.route,
+                fallback_used=outcome.fallback_used,
+                attempted_route=outcome.attempted_route,
+                failure_class=outcome.failure_class,
+            ),
+            coaching=body,
+        )
+
     def ExtractCandidateProfile(  # noqa: N802 - the generated stub's casing
         self,
         request: intelligence_pb2.ExtractCandidateProfileRequest,
@@ -394,6 +478,40 @@ class IntelligenceService(intelligence_pb2_grpc.IntelligenceServiceServicer):  #
             bundle_revision=bundle.revision,
             bundle_body=bundle.body,
         )
+
+
+def _sealed_turns(fetch_url: str, digest: str) -> list[coaching.Turn]:
+    """Fetch and verify the sealed input, and read its turns.
+
+    Raises:
+        FailureError: INVALID_INPUT for a request missing its grant or a
+            document that is not the sealed shape; ARTIFACT_NOT_FOUND from
+            the verified fetch.
+    """
+    if not fetch_url or not digest:
+        raise FailureError(
+            Failure(
+                code=FailureCode.INVALID_INPUT,
+                message="the manifest needs a fetch URL and its digest",
+            )
+        )
+    body = fetch_verified(fetch_url, digest)
+    try:
+        return [
+            coaching.Turn(
+                sequence=int(turn["sequence"]),
+                speaker=str(turn["speaker"]),
+                text=str(turn["text"]),
+            )
+            for turn in json.loads(body)["turns"]
+        ]
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+        raise FailureError(
+            Failure(
+                code=FailureCode.INVALID_INPUT,
+                message="the manifest is not the sealed evaluation document shape",
+            )
+        ) from error
 
 
 def _competencies_of(

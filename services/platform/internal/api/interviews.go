@@ -208,6 +208,8 @@ type AnswerCoachingView struct {
 	Strengths []CoachingPointView
 	Gaps      []CoachingPointView
 	Rewrite   []RewritePartView
+	// RewriteSource says who arranged the rewrite: floor or model.
+	RewriteSource string
 }
 
 // CoachingPointView is one statement about one exact quote.
@@ -2086,10 +2088,16 @@ func (i *interviews) GetReview(ctx context.Context, request prepeetapi.GetReview
 		return out
 	}
 	for _, answer := range review.Answers {
+		source := answer.RewriteSource
+		if source == "" {
+			// An adapter that predates the field arranged nothing by model.
+			source = "floor"
+		}
 		encoded := prepeetapi.AnswerCoachingView{
-			Sequence:  answer.Sequence,
-			Strengths: points(answer.Strengths),
-			Gaps:      points(answer.Gaps),
+			Sequence:      answer.Sequence,
+			Strengths:     points(answer.Strengths),
+			Gaps:          points(answer.Gaps),
+			RewriteSource: prepeetapi.AnswerCoachingViewRewriteSource(source),
 		}
 		for _, part := range answer.Rewrite {
 			encoded.Rewrite = append(encoded.Rewrite, struct {

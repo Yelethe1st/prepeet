@@ -360,7 +360,7 @@ func (a interviewAdapter) Review(ctx context.Context, userID, sessionID string) 
 		return api.ReviewView{}, err
 	}
 
-	review := evaluation.Coach(sealed, spans)
+	review := withModelRewrite(ctx, a.results, ref, sealed, evaluation.Coach(sealed, spans))
 	if err := evaluation.ValidateCoaching(sealed, review); err != nil {
 		// The gate refused its own floor: a bug worth logging loudly, but
 		// never one that touches the stored evaluation.
@@ -380,10 +380,11 @@ func (a interviewAdapter) Review(ctx context.Context, userID, sessionID string) 
 	}
 	for _, answer := range review.Answers {
 		encoded := api.AnswerCoachingView{
-			Sequence:  answer.Sequence,
-			Strengths: points(answer.Strengths),
-			Gaps:      points(answer.Gaps),
-			Rewrite:   make([]api.RewritePartView, 0, len(answer.Rewrite)),
+			Sequence:      answer.Sequence,
+			Strengths:     points(answer.Strengths),
+			Gaps:          points(answer.Gaps),
+			Rewrite:       make([]api.RewritePartView, 0, len(answer.Rewrite)),
+			RewriteSource: answer.RewriteSource,
 		}
 		for _, part := range answer.Rewrite {
 			encoded.Rewrite = append(encoded.Rewrite, api.RewritePartView{Kind: part.Kind, Text: part.Text})
@@ -391,6 +392,31 @@ func (a interviewAdapter) Review(ctx context.Context, userID, sessionID string) 
 		view.Answers = append(view.Answers, encoded)
 	}
 	return view, nil
+}
+
+// rewriteReader is what the review needs of the stored model rewrite.
+type rewriteReader interface {
+	CoachingRewriteOf(ctx context.Context, ref evaluation.SessionRef) (evaluation.CoachingRewrite, error)
+}
+
+// withModelRewrite lays a stored model rewrite over the floor's review,
+// answer by answer behind the floor's own gate (PRC-02).
+//
+// Any failure to read or decode it leaves the floor standing, which is the
+// coaching every session had before a model rewrite existed and is correct on
+// its own: a missing improvement is not a reason to show the candidate an
+// error where their coaching should be.
+func withModelRewrite(ctx context.Context, stored rewriteReader, ref evaluation.SessionRef,
+	sealed evaluation.SealedInput, review evaluation.Review) evaluation.Review {
+	attempt, err := stored.CoachingRewriteOf(ctx, ref)
+	if err != nil {
+		return review
+	}
+	rewritten, err := evaluation.DecodeRewrite(attempt.Document)
+	if err != nil {
+		return review
+	}
+	return evaluation.ApplyRewrite(sealed, review, rewritten)
 }
 
 // recordingLinkTTL is how long a playback link lives.

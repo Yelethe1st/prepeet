@@ -151,6 +151,51 @@ func (q *Queries) GetAssessment(ctx context.Context, sessionID string) (GetAsses
 	return i, err
 }
 
+const getCoachingRewrite = `-- name: GetCoachingRewrite :one
+SELECT id::text AS id, session_id::text AS session_id, document, rewriter_version,
+       route, attempted_route, fallback_used, failure_class, model_version,
+       prompt_version, policy_version, input_digest, created_at
+FROM evaluation.coaching_rewrite
+WHERE session_id = $1::uuid
+`
+
+type GetCoachingRewriteRow struct {
+	ID              string
+	SessionID       string
+	Document        []byte
+	RewriterVersion string
+	Route           string
+	AttemptedRoute  string
+	FallbackUsed    bool
+	FailureClass    string
+	ModelVersion    string
+	PromptVersion   string
+	PolicyVersion   string
+	InputDigest     string
+	CreatedAt       time.Time
+}
+
+func (q *Queries) GetCoachingRewrite(ctx context.Context, sessionID string) (GetCoachingRewriteRow, error) {
+	row := q.db.QueryRow(ctx, getCoachingRewrite, sessionID)
+	var i GetCoachingRewriteRow
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.Document,
+		&i.RewriterVersion,
+		&i.Route,
+		&i.AttemptedRoute,
+		&i.FallbackUsed,
+		&i.FailureClass,
+		&i.ModelVersion,
+		&i.PromptVersion,
+		&i.PolicyVersion,
+		&i.InputDigest,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getResult = `-- name: GetResult :one
 SELECT id::text AS id, session_id::text AS session_id,
        rubric_reference, rubric_version, rubric_digest,
@@ -293,6 +338,61 @@ func (q *Queries) InsertAssessment(ctx context.Context, arg InsertAssessmentPara
 		arg.PromptVersion,
 		arg.PolicyVersion,
 		arg.EvidenceDigest,
+	)
+	return err
+}
+
+const insertCoachingRewrite = `-- name: InsertCoachingRewrite :exec
+INSERT INTO evaluation.coaching_rewrite
+    (id, session_id, mode, candidate_id, tenant_id, document, rewriter_version,
+     route, attempted_route, fallback_used, failure_class, model_version,
+     prompt_version, policy_version, input_digest)
+VALUES ($1::uuid, $2::uuid, $3::text,
+        $4::uuid, nullif($5::text, '')::uuid,
+        $6::jsonb, $7::text,
+        $8::text, $9::text,
+        $10::boolean, $11::text,
+        $12::text, $13::text,
+        $14::text, $15::text)
+`
+
+type InsertCoachingRewriteParams struct {
+	ID              string
+	SessionID       string
+	Mode            string
+	CandidateID     string
+	TenantID        string
+	Document        []byte
+	RewriterVersion string
+	Route           string
+	AttemptedRoute  string
+	FallbackUsed    bool
+	FailureClass    string
+	ModelVersion    string
+	PromptVersion   string
+	PolicyVersion   string
+	InputDigest     string
+}
+
+// One attempt per practice session; a retried activity meets the unique
+// session and reads the existing row back.
+func (q *Queries) InsertCoachingRewrite(ctx context.Context, arg InsertCoachingRewriteParams) error {
+	_, err := q.db.Exec(ctx, insertCoachingRewrite,
+		arg.ID,
+		arg.SessionID,
+		arg.Mode,
+		arg.CandidateID,
+		arg.TenantID,
+		arg.Document,
+		arg.RewriterVersion,
+		arg.Route,
+		arg.AttemptedRoute,
+		arg.FallbackUsed,
+		arg.FailureClass,
+		arg.ModelVersion,
+		arg.PromptVersion,
+		arg.PolicyVersion,
+		arg.InputDigest,
 	)
 	return err
 }

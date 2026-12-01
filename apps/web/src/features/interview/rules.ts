@@ -36,6 +36,11 @@ export interface Selection {
    * plan describes, which is what practice has always been.
    */
   jobDescription?: string;
+  /**
+   * The candidate's own active personal requirements this session should
+   * look for. Empty or absent is the ordinary path.
+   */
+  requirementIds?: string[];
 }
 
 /**
@@ -45,6 +50,13 @@ export interface Selection {
  * out before they press start rather than losing the form to a refusal.
  */
 export const MAX_JOB_DESCRIPTION = 20_000;
+
+/**
+ * The most personal requirements one session will look for, as the server
+ * holds it. A session asked to look for everything looks for nothing well
+ * and leaves no room for the interview itself.
+ */
+export const MAX_REQUIREMENTS = 3;
 
 /** The steps, in order. The index in this list plus one is the step number. */
 export const STEPS = [
@@ -201,6 +213,7 @@ export function stepFor(field: string): number {
     case "minutes":
       return 4;
     case "job_description":
+    case "requirement_ids":
       return 5;
     default:
       // Review, which is where a refusal naming a field this wizard does not

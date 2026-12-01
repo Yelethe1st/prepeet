@@ -232,6 +232,27 @@ function Prepared({
             <li key={competency}>{competency}</li>
           ))}
         </ul>
+        {session.requirements?.length ? (
+          <>
+            {/*
+              The candidate's own requirements, as this session pinned them.
+              Read from the session rather than the requirement, so an edit
+              made since does not change what this session says it looks for.
+            */}
+            <h3 className="mt-4 text-sm font-semibold">
+              Also looking for, because you asked
+            </h3>
+            <ul className="mt-1 list-disc pl-5 text-sm text-fg-2">
+              {session.requirements.flatMap((requirement) =>
+                requirement.criteria.map((criterion) => (
+                  <li key={`${requirement.requirement_id}-${criterion.id}`}>
+                    {criterion.statement}
+                  </li>
+                )),
+              )}
+            </ul>
+          </>
+        ) : null}
         <p className="mt-3 text-sm text-fg-2">
           Nothing is recorded until you press start, and a pause to think costs
           you nothing - the interviewer waits through silence.

@@ -290,8 +290,8 @@ answer structure, technical trade-offs, questions or closing — and sees cumula
 without inviting the system to infer confidence or another prohibited trait.
 
 **Done when**
-- [ ] A candidate can create, edit, pause and retire a personal requirement and select it for a practice session.
-- [ ] Candidate-authored intent resolves to candidate-visible, versioned, observable criteria that are pinned before session start.
+- [x] A candidate can create, edit, pause and retire a personal requirement and select it for a practice session.
+- [x] Candidate-authored intent resolves to candidate-visible, versioned, observable criteria that are pinned before session start.
 - [x] The system rejects or safely reframes a requirement that asks for personality, emotion, accent quality, inferred confidence or another prohibited inference.
 - [ ] Evaluation reports achieved, partially achieved, not demonstrated or not assessable for every selected requirement, with resolving evidence and criterion version.
 - [x] A session that offered no fair opportunity to demonstrate a criterion returns not assessable and never a zero or failure.
@@ -301,7 +301,7 @@ without inviting the system to infer confidence or another prohibited trait.
 - [ ] Prior observations produce explainable next-session suggestions and drills, and the candidate can inspect, stop using, export or delete the private history.
 - [x] No personal requirement, observation, metric or recommendation is reachable through employer authority.
 
-**Six of ten. The four open ones need a session and a contract, and each says which.**
+**Eight of ten.** The first two boxes closed on 2026-11-30; see the end of this ticket. The two open ones are below.
 
 Migrations 0052 and 0053 and `internal/progression/requirements.go`. Goals and personal requirements
 live in progression rather than in the candidate profile, against what the domain model said;
@@ -372,5 +372,20 @@ and `EraseRequirement` cascades. What is missing from that box is the first half
 drills from prior requirement outcomes are not built; PRG-05's targeting works from competency
 observations only, and no code reads `PersonalisationEnabled` yet, so the switch is stored and
 honoured by nothing.
+
+**Selection and pinning, 2026-11-30.** `/me/requirements` lists, creates, revises, activates,
+pauses, retires and erases requirements; a write answers the criteria the request resolved to, a
+requirement starts as a draft the candidate activates after reading them, and a refusal carries the
+resolver's own sentence under `REQUIREMENT_PROHIBITED` or `REQUIREMENT_UNCLEAR`. Creating a practice
+interview takes up to three active requirements as `requirement_ids` and pins each into the session
+config at its current version, criteria included; the config is what composition pins into the
+bundle, so an edit afterwards is a new version for the next session. The session view answers them
+as `requirements`, and the prepare screen shows them. The adapter now judges lifecycle moves with
+`MoveTo`, because the status write alone let a retired requirement be reactivated. Evidence:
+`personal_requirements_test.go`, `personal_requirements_integration_test.go`,
+`requirement_pin_test.go`, and the web's `RequirementsPanel`, `Wizard` and `PrepareScreen` tests.
+The UI has no prototype; the gap is recorded under WEB-06.
+
+Still open: evaluation judging each pinned requirement, and suggestions from prior outcomes.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) · [product-requirements.md](../../product/product-requirements.md) · [domain-model.md](../../architecture/domain-model.md)

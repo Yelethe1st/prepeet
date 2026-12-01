@@ -105,8 +105,11 @@ function runners(
   };
 }
 
-function renderPrepare(overrides?: Parameters<typeof runners>[0]) {
-  vi.mocked(api.getInterview).mockResolvedValue(session);
+function renderPrepare(
+  overrides?: Parameters<typeof runners>[0],
+  shown: Awaited<ReturnType<typeof api.getInterview>> = session,
+) {
+  vi.mocked(api.getInterview).mockResolvedValue(shown);
   vi.mocked(api.getProfile).mockResolvedValue(profile);
   vi.mocked(api.fetchCatalogue).mockResolvedValue(catalogue);
   return render(
@@ -143,6 +146,47 @@ describe("the brief", () => {
     expect(
       screen.getAllByText(/nothing is recorded until/i).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("says what the candidate's own requirements will look for, as pinned", async () => {
+    // The criteria as this session pinned them, not as the requirement now
+    // reads: an edit made since is a new version for the next session.
+    renderPrepare(undefined, {
+      ...session,
+      requirements: [
+        {
+          requirement_id: "00000000-0000-7000-8000-0000000000d1",
+          version: 2,
+          intent: "Greet the interviewer properly",
+          criteria: [
+            {
+              id: "greeting",
+              statement:
+                "Open with a greeting that acknowledges the interviewer.",
+              observable: "The first turn greets.",
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: /also looking for/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /open with a greeting that acknowledges the interviewer/i,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing about requirements when none were chosen", async () => {
+    renderPrepare();
+
+    await screen.findByText(/senior backend engineer/i);
+    expect(
+      screen.queryByRole("heading", { name: /also looking for/i }),
+    ).toBeNull();
   });
 });
 

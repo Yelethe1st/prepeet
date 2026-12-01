@@ -1,16 +1,19 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueryProvider } from "@/lib/api/QueryProvider";
 import { ApiError } from "@/lib/api/client";
 
 import { Wizard } from "./Wizard";
 import * as api from "./api";
+import * as requirementsApi from "@/lib/api/requirements";
+import type { PersonalRequirement } from "@/lib/api/requirements";
 import { STEPS, type Catalogue } from "./rules";
 
 vi.mock("./api");
+vi.mock("@/lib/api/requirements");
 
 /**
  * The wizard, from the outside: steps addressable and restorable, entered
@@ -126,10 +129,16 @@ function renderWizard(initial?: {
   );
 }
 
+beforeEach(() => {
+  // No requirements unless a test says otherwise: the ordinary candidate.
+  vi.mocked(requirementsApi.listRequirements).mockResolvedValue([]);
+});
+
 afterEach(() => {
   vi.mocked(api.fetchCatalogue).mockReset();
   vi.mocked(api.fetchPracticeConsent).mockReset();
   vi.mocked(api.createInterview).mockReset();
+  vi.mocked(requirementsApi.listRequirements).mockReset();
 });
 
 describe("the steps", () => {
@@ -608,5 +617,200 @@ describe("the setup summary", () => {
     expect(
       await screen.findByText(`Step 2 of ${STEPS.length}`),
     ).toBeInTheDocument();
+  });
+});
+
+/**
+ * Personal requirements, chosen for this session (PRG-06).
+ *
+ * Only the candidate's active requirements are offered, each with the
+ * criteria it resolved to, so they choose what a session looks for knowing
+ * what that means. At most three, and choosing none is the ordinary path.
+ */
+describe("what this session should look for", () => {
+  function requirement(
+    id: string,
+    intent: string,
+    status: PersonalRequirement["status"] = "active",
+  ): PersonalRequirement {
+    return {
+      id,
+      intent,
+      status,
+      version: 1,
+      criteria: [
+        {
+          id: "greeting",
+          statement: `Criterion for ${intent}.`,
+          observable: "Something observable.",
+        },
+      ],
+      created_at: "2026-11-30T09:00:00Z",
+    };
+  }
+
+  const atJobStep = {
+    step: 5,
+    selection: {
+      role: "rl_swe",
+      shape: "shape_technical",
+      persona: "per_ama",
+      minutes: "40",
+    },
+  };
+
+  it("offers only active requirements, with what each looks for", async () => {
+    vi.mocked(requirementsApi.listRequirements).mockResolvedValue([
+      requirement("00000000-0000-7000-8000-0000000000a1", "Greet properly"),
+      requirement(
+        "00000000-0000-7000-8000-0000000000a2",
+        "Ask questions",
+        "draft",
+      ),
+      requirement(
+        "00000000-0000-7000-8000-0000000000a3",
+        "Close well",
+        "paused",
+      ),
+    ]);
+    renderWizard(atJobStep);
+
+    const group = await screen.findByRole("group", {
+      name: /what this session should look for/i,
+    });
+    expect(
+      await within(group).findByRole("checkbox", { name: /greet properly/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(group).getByText(/criterion for greet properly/i),
+    ).toBeInTheDocument();
+    expect(
+      within(group).queryByRole("checkbox", { name: /ask questions/i }),
+    ).toBeNull();
+    expect(
+      within(group).queryByRole("checkbox", { name: /close well/i }),
+    ).toBeNull();
+  });
+
+  it("sends the chosen requirements with the interview", async () => {
+    vi.mocked(requirementsApi.listRequirements).mockResolvedValue([
+      requirement("00000000-0000-7000-8000-0000000000a1", "Greet properly"),
+    ]);
+    vi.mocked(api.createInterview).mockResolvedValue({
+      id: "00000000-0000-7000-8000-0000000000e1",
+      mode: "practice",
+      state: "composing",
+      config: {
+        discipline: "software-engineering",
+        role: "rl_swe",
+        shape: "shape_technical",
+        minutes: 40,
+        persona: "per_ama",
+      },
+      recording_preference: "audio_and_transcript",
+      consent_version: "1.0.0",
+      created_at: "2026-08-25T10:00:00Z",
+    });
+    renderWizard(atJobStep);
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole("checkbox", { name: /greet properly/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+    await user.click(
+      await screen.findByRole("button", { name: /start composing/i }),
+    );
+
+    await waitFor(() =>
+      expect(vi.mocked(api.createInterview)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requirement_ids: ["00000000-0000-7000-8000-0000000000a1"],
+        }),
+      ),
+    );
+  });
+
+  it("sends no requirements when none were chosen", async () => {
+    vi.mocked(api.createInterview).mockResolvedValue({
+      id: "00000000-0000-7000-8000-0000000000e1",
+      mode: "practice",
+      state: "composing",
+      config: {
+        discipline: "software-engineering",
+        role: "rl_swe",
+        shape: "shape_technical",
+        minutes: 40,
+        persona: "per_ama",
+      },
+      recording_preference: "audio_and_transcript",
+      consent_version: "1.0.0",
+      created_at: "2026-08-25T10:00:00Z",
+    });
+    renderWizard(atJobStep);
+    const user = userEvent.setup();
+
+    await screen.findByRole("group", {
+      name: /what this session should look for/i,
+    });
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+    await user.click(
+      await screen.findByRole("button", { name: /start composing/i }),
+    );
+
+    await waitFor(() =>
+      expect(vi.mocked(api.createInterview)).toHaveBeenCalled(),
+    );
+    expect(
+      vi.mocked(api.createInterview).mock.calls[0]?.[0],
+    ).not.toHaveProperty("requirement_ids");
+  });
+
+  it("allows at most three", async () => {
+    vi.mocked(requirementsApi.listRequirements).mockResolvedValue(
+      ["One", "Two", "Three", "Four"].map((name, index) =>
+        requirement(`00000000-0000-7000-8000-0000000000b${index}`, name),
+      ),
+    );
+    renderWizard(atJobStep);
+    const user = userEvent.setup();
+
+    for (const name of ["One", "Two", "Three"]) {
+      await user.click(
+        await screen.findByRole("checkbox", { name: new RegExp(`^${name}`) }),
+      );
+    }
+    expect(screen.getByRole("checkbox", { name: /^Four/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /^One/ })).toBeEnabled();
+  });
+
+  it("points to where requirements are written when there are none to choose", async () => {
+    renderWizard(atJobStep);
+
+    const group = await screen.findByRole("group", {
+      name: /what this session should look for/i,
+    });
+    expect(
+      await within(group).findByRole("link", {
+        name: /write one on your goals page/i,
+      }),
+    ).toHaveAttribute("href", "/goals");
+  });
+
+  it("does not stop the interview when requirements cannot be read", async () => {
+    // A refusal, so the query reports it at once rather than after the
+    // retries a transient failure gets.
+    vi.mocked(requirementsApi.listRequirements).mockRejectedValue(
+      new ApiError({ status: 403, code: "FORBIDDEN", message: "no" }),
+    );
+    renderWizard(atJobStep);
+
+    const group = await screen.findByRole("group", {
+      name: /what this session should look for/i,
+    });
+    expect(
+      await within(group).findByText(/could not be loaded/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /continue/i })).toBeEnabled();
   });
 });

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { Check, Mic, Search, SearchX } from "lucide-react";
 
 import { ApiError } from "@/lib/api/client";
+import { listRequirements } from "@/lib/api/requirements";
 import {
   Button,
   Card,
@@ -33,6 +34,7 @@ import {
   shapesFor,
   stepFor,
   MAX_JOB_DESCRIPTION,
+  MAX_REQUIREMENTS,
   stepProblem,
   trimSelection,
   type Catalogue,
@@ -226,6 +228,11 @@ export function Wizard({
       // grounded in nothing.
       ...(selection.jobDescription?.trim()
         ? { job_description: selection.jobDescription.trim() }
+        : {}),
+      // Omitted when none were chosen, for the same reason: no requirements
+      // and an empty list are one thing to a person.
+      ...(selection.requirementIds?.length
+        ? { requirement_ids: selection.requirementIds }
         : {}),
       recording: {
         preference: recording,
@@ -921,6 +928,103 @@ function JobStep({
         Kept with this session so the interview stays explicable later. It is
         never shown to anybody else.
       </p>
+      <RequirementsChoice selection={selection} choose={choose} />
+    </fieldset>
+  );
+}
+
+/**
+ * The personal requirements this session should look for (PRG-06).
+ *
+ * Beside the job description because both are things the candidate brings
+ * to a session rather than parts of the plan. Only active requirements are
+ * offered, each with the criteria it resolved to, so the choice is made
+ * knowing what the session will look for. A requirement read that fails
+ * does not stop the interview: it is an addition, and the interview without
+ * it is the one the plan describes.
+ */
+function RequirementsChoice({
+  selection,
+  choose,
+}: {
+  selection: Selection;
+  choose: (patch: Partial<Selection>) => void;
+}) {
+  const requirements = useQuery({
+    queryKey: ["requirements"],
+    queryFn: listRequirements,
+  });
+  const chosen = selection.requirementIds ?? [];
+  const active = (requirements.data ?? []).filter(
+    (requirement) => requirement.status === "active",
+  );
+  const toggle = (id: string) =>
+    choose({
+      requirementIds: chosen.includes(id)
+        ? chosen.filter((one) => one !== id)
+        : [...chosen, id],
+    });
+
+  return (
+    <fieldset className="mt-6 space-y-3">
+      <legend className="text-base font-semibold">
+        What this session should look for
+      </legend>
+      <p className="text-sm text-fg-2">
+        Choose up to {MAX_REQUIREMENTS} of your own requirements, and the
+        results will say whether this session showed them. Leave them all
+        unchosen for an ordinary interview.
+      </p>
+      {requirements.isPending ? (
+        <p className="text-sm text-fg-3">Loading your requirements…</p>
+      ) : requirements.error ? (
+        <p className="text-sm text-fg-3">
+          Your requirements could not be loaded. The interview works without
+          them.
+        </p>
+      ) : active.length === 0 ? (
+        <p className="text-sm text-fg-3">
+          You have no active requirements.{" "}
+          <a className="font-semibold text-primary underline" href="/goals">
+            Write one on your goals page
+          </a>
+          .
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {active.map((requirement) => {
+            const selected = chosen.includes(requirement.id);
+            const full = !selected && chosen.length >= MAX_REQUIREMENTS;
+            return (
+              <li key={requirement.id}>
+                <label className="flex items-start gap-3 rounded-md border border-border p-3">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={selected}
+                    disabled={full}
+                    onChange={() => toggle(requirement.id)}
+                    aria-describedby={`criteria-${requirement.id}`}
+                  />
+                  <span className="space-y-1">
+                    <span className="block text-sm font-semibold">
+                      {requirement.intent}
+                    </span>
+                    <span
+                      id={`criteria-${requirement.id}`}
+                      className="block text-xs text-fg-2"
+                    >
+                      {requirement.criteria
+                        .map((criterion) => criterion.statement)
+                        .join(" ")}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </fieldset>
   );
 }

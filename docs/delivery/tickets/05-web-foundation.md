@@ -346,4 +346,13 @@ secondary once results are ready, so the screen keeps one primary action. The pr
 blocker in the [practice implementation review](../practice-implementation-review-2026-09-28.md) is
 the requirement.
 
+**A second gap, 2026-11-30: personal requirements have no prototype screen.** PRG-06 asks a candidate
+to write what a session should look for, confirm the criteria it resolved to, and choose requirements
+for a session; `/screens` draws none of it. Three additions, each in an existing screen's own shape:
+a "What your sessions look for" section on the goals page, built like the goal cards because
+ADR-0021 keeps goals and requirements together; a checkbox list under the job description in the
+wizard's job step, which already holds what the candidate brings to a session; and an "Also looking
+for, because you asked" list in the prepare screen's brief, read from the session's pinned copy.
+[13-progression-and-goals.md](13-progression-and-goals.md) PRG-06 is the requirement.
+
 **Spec** [information-architecture.md](../../product/information-architecture.md)

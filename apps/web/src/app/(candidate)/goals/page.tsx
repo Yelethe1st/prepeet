@@ -1,4 +1,5 @@
 import { GoalsScreen } from "@/features/goals/GoalsScreen";
+import { RequirementsPanel } from "@/features/requirements/RequirementsPanel";
 import { ButtonLink, PageHeader } from "@/shared/components";
 
 /**
@@ -20,6 +21,24 @@ export default function GoalsPage() {
       />
       <section aria-label="Goals" className="mt-6">
         <GoalsScreen />
+      </section>
+      {/*
+        Personal requirements beside goals, as ADR-0021 keeps them together:
+        a goal tracks a competency over sessions, and a requirement is what
+        the candidate asks one session to look for.
+      */}
+      <section aria-labelledby="requirements-heading" className="mt-10">
+        <h2 id="requirements-heading" className="text-base font-semibold">
+          What your sessions look for
+        </h2>
+        <p className="mt-1 text-sm text-fg-2">
+          Write something you want to practise, in your own words. You see what
+          a session would look for before you use it, and you choose which
+          sessions use it when you start one.
+        </p>
+        <div className="mt-4">
+          <RequirementsPanel />
+        </div>
       </section>
     </>
   );

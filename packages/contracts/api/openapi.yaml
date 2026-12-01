@@ -3903,6 +3903,93 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /me/practice/suggestions:
+    get:
+      tags: [progression]
+      operationId: getPracticeSuggestions
+      x-prepeet-capability: candidate.practice.read_own
+      summary: What the next practice session could focus on, and why
+      description: |
+        Suggestions from the candidate's own history, each with the sentence
+        that explains it. Competencies come from the role of the most recent
+        practice session, judged against the practice rubric, and at least
+        one competency is always something the history did not ask for, so a
+        suggestion never narrows practice to a loop. Requirements come from
+        the candidate's active personal requirements and their latest
+        results at the current version, with the next actions those results
+        wrote as drills. A session that made no room for a requirement is
+        suggested as unmeasured, never as missed.
+
+        When the candidate has turned personalisation off nothing is read
+        from their history: competencies are absent and requirements empty,
+        and personalisation_enabled says why.
+      responses:
+        "200":
+          description: The suggestions.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeSuggestions"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /me/practice/personalisation:
+    put:
+      tags: [progression]
+      operationId: setPracticePersonalisation
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Turn the use of practice history on or off
+      description: |
+        Off stops the candidate's history shaping what sessions ask first
+        and what is suggested, without deleting anything: stopping the use
+        of history and erasing it are different choices. On by default.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PracticePersonalisation"
+      responses:
+        "200":
+          description: The switch as it now stands.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticePersonalisation"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /me/practice/history:
+    get:
+      tags: [progression]
+      operationId: exportPracticeHistory
+      x-prepeet-capability: candidate.practice.read_own
+      summary: Everything held about the candidate's practice, in one answer
+      description: |
+        The private practice history as one consistent moment: personal
+        requirements with every version's criteria, every requirement
+        result, confidence self-reports, competency observations and the
+        personalisation switch. The same answer serves inspecting and
+        exporting, so the two can never disagree about what is held.
+        Requirements and their results are erased with
+        DELETE /me/requirements/{requirementId}.
+      responses:
+        "200":
+          description: The history.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeHistory"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
   /me/progression/skills:
     get:
       tags: [progression]
@@ -7049,6 +7136,176 @@ components:
         requirements:
           type: array
           items: { $ref: "#/components/schemas/PersonalRequirement" }
+
+    PracticePersonalisation:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether practice history may shape sessions and suggestions.
+
+    PracticeSuggestions:
+      type: object
+      required: [personalisation_enabled, requirements]
+      properties:
+        personalisation_enabled: { type: boolean }
+        competencies:
+          $ref: "#/components/schemas/CompetencySuggestion"
+        requirements:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/components/schemas/RequirementSuggestion" }
+
+    CompetencySuggestion:
+      type: object
+      description: |
+        Which competencies a next session for one role should reach, and
+        why. Covers is the whole session and targeted is the part the
+        history asked for; the difference is the breadth that keeps
+        practice from narrowing.
+      required: [discipline, role, role_title, covers, targeted, cautious]
+      properties:
+        discipline: { type: string }
+        role: { type: string }
+        role_title: { type: string }
+        covers:
+          type: array
+          items: { type: string }
+        targeted:
+          type: array
+          items: { $ref: "#/components/schemas/CompetencyTarget" }
+        cautious:
+          type: boolean
+          description: The history is too thin, too old or too incomparable for a trend.
+        caution:
+          type: string
+          description: Which of those, in the candidate's words. Present exactly when cautious.
+
+    CompetencyTarget:
+      type: object
+      required: [competency_id, reason, standing, because]
+      properties:
+        competency_id: { type: string }
+        reason:
+          type: string
+          enum: [below_band, never_observed, stale_evidence]
+        observed_band:
+          type: string
+          description: Absent for a competency never observed, which has no band.
+        observed_at: { type: string, format: date-time }
+        standing:
+          $ref: "#/components/schemas/EvidenceStanding"
+        because: { type: string }
+
+    RequirementSuggestion:
+      type: object
+      required: [requirement_id, intent, version, reason, because, drills, sessions]
+      properties:
+        requirement_id: { type: string, format: uuid }
+        intent: { type: string }
+        version: { type: integer, minimum: 1 }
+        reason:
+          type: string
+          enum: [untried, unmeasured, not_shown, partly_shown]
+        because: { type: string }
+        drills:
+          type: array
+          maxItems: 2
+          items: { type: string }
+        last_session_id:
+          type: string
+          format: uuid
+          description: The session whose result decided. Absent when untried.
+        last_observed_at: { type: string, format: date-time }
+        sessions:
+          type: integer
+          minimum: 0
+          description: Real readings at this version. A session that made no room is not one.
+
+    PracticeHistory:
+      type: object
+      required: [exported_at, personalisation_enabled, requirements,
+                 criteria_versions, outcomes, self_reports, observations]
+      properties:
+        exported_at: { type: string, format: date-time }
+        personalisation_enabled: { type: boolean }
+        requirements:
+          type: array
+          items: { $ref: "#/components/schemas/PersonalRequirement" }
+        criteria_versions:
+          type: array
+          items: { $ref: "#/components/schemas/RequirementCriteriaVersion" }
+        outcomes:
+          type: array
+          items: { $ref: "#/components/schemas/RecordedRequirementOutcome" }
+        self_reports:
+          type: array
+          items: { $ref: "#/components/schemas/ConfidenceSelfReport" }
+        observations:
+          type: array
+          items: { $ref: "#/components/schemas/HistoryObservation" }
+
+    RequirementCriteriaVersion:
+      type: object
+      required: [requirement_id, version, criteria]
+      properties:
+        requirement_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        criteria:
+          type: array
+          items: { $ref: "#/components/schemas/RequirementCriterion" }
+
+    RecordedRequirementOutcome:
+      type: object
+      required: [requirement_id, criterion_version, session_id, role_id, shape_id,
+                 outcome, demonstrated, missing, evidence, next_actions, observed_at]
+      properties:
+        requirement_id: { type: string, format: uuid }
+        criterion_version: { type: integer, minimum: 1 }
+        session_id: { type: string, format: uuid }
+        role_id: { type: string }
+        shape_id: { type: string }
+        outcome:
+          type: string
+          enum: [achieved, partially_achieved, not_demonstrated, not_assessable]
+        reason:
+          type: string
+          enum: [no_fair_opportunity, no_evidence_offered]
+        demonstrated: { type: array, items: { type: string } }
+        missing: { type: array, items: { type: string } }
+        evidence: { type: array, items: { type: string } }
+        next_actions: { type: array, items: { type: string } }
+        observed_at: { type: string, format: date-time }
+
+    ConfidenceSelfReport:
+      type: object
+      description: The candidate's own rating, kept apart from anything evaluated.
+      required: [session_id, phase, rating, reported_at]
+      properties:
+        session_id: { type: string, format: uuid }
+        phase: { type: string }
+        rating: { type: integer }
+        reported_at: { type: string, format: date-time }
+
+    HistoryObservation:
+      type: object
+      required: [id, session_id, competency_id, status, rubric_reference,
+                 rubric_version, observed_at]
+      properties:
+        id: { type: string }
+        session_id: { type: string, format: uuid }
+        competency_id: { type: string }
+        status: { type: string }
+        band:
+          type: string
+          description: Absent when the reading could not place one.
+        rubric_reference: { type: string }
+        rubric_version: { type: string }
+        supersedes:
+          type: string
+          description: The reading this one corrects, when it corrects one.
+        observed_at: { type: string, format: date-time }
 
     GoalList:
       type: object

@@ -1,4 +1,5 @@
 import { GoalsScreen } from "@/features/goals/GoalsScreen";
+import { PracticeHistoryPanel } from "@/features/requirements/PracticeHistoryPanel";
 import { RequirementsPanel } from "@/features/requirements/RequirementsPanel";
 import { ButtonLink, PageHeader } from "@/shared/components";
 
@@ -38,6 +39,22 @@ export default function GoalsPage() {
         </p>
         <div className="mt-4">
           <RequirementsPanel />
+        </div>
+      </section>
+      {/*
+        The history those requirements and sessions build up, and the
+        candidate's control over it. The dashboard's "Change this" links here.
+      */}
+      <section
+        id="practice-history"
+        aria-labelledby="practice-history-heading"
+        className="mt-10"
+      >
+        <h2 id="practice-history-heading" className="text-base font-semibold">
+          Your practice history
+        </h2>
+        <div className="mt-4">
+          <PracticeHistoryPanel />
         </div>
       </section>
     </>

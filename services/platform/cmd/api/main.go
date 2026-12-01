@@ -214,7 +214,12 @@ func main() {
 			history:  progression.NewStore(pool),
 			delivery: evaluation.NewStore(pool),
 		},
-		PersonalRequirements:    personalRequirementsAdapter{history: progression.NewStore(pool)},
+		PersonalRequirements: personalRequirementsAdapter{
+			history:   progression.NewStore(pool),
+			sessions:  interview.NewStore(pool),
+			catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+			now:       time.Now,
+		},
 		SensitiveReads:          identityAdapter{service: identityService},
 		Settings:                settingsAdapter{settings: tenantadmin.NewSettingsStore(pool)},
 		Recruiting:              newRecruitingAdapter(recruiting.NewStore(pool), content.NewStore(pool)),

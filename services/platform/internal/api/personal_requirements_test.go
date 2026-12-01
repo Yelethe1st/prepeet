@@ -26,6 +26,10 @@ type stubPersonalRequirements struct {
 	status  string
 	erased  string
 	err     error
+
+	suggestions     api.PracticeSuggestionsView
+	personalisation *bool
+	history         api.PracticeHistoryView
 }
 
 func (s *stubPersonalRequirements) MyRequirements(context.Context, string) ([]api.PersonalRequirementView, error) {

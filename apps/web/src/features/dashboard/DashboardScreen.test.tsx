@@ -13,6 +13,10 @@ import { DashboardScreen } from "./DashboardScreen";
 vi.mock("./api");
 vi.mock("@/lib/api/goals");
 vi.mock("@/lib/api/sessions");
+// Recommended next has its own tests; here it is only a slot in the layout.
+vi.mock("./RecommendedNext", () => ({
+  RecommendedNext: () => <div data-testid="recommended-next" />,
+}));
 
 /**
  * The candidate's home, ported from candidate-dashboard.html.
@@ -101,6 +105,13 @@ describe("the candidate dashboard", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: /daniel/i }),
     ).toBeInTheDocument();
+  });
+
+  it("makes room for what to practise next under the standing", async () => {
+    ready();
+    renderDashboard();
+
+    expect(await screen.findByTestId("recommended-next")).toBeInTheDocument();
   });
 
   it("names each role against the standard that judged it", async () => {

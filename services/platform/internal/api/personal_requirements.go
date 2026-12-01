@@ -39,6 +39,15 @@ type PersonalRequirements interface {
 	// EraseRequirement removes a requirement and everything recorded
 	// against it.
 	EraseRequirement(ctx context.Context, userID, requirementID string) error
+
+	// PracticeSuggestions answers what the next session could focus on,
+	// from the history, or nothing from it when the candidate turned
+	// personalisation off.
+	PracticeSuggestions(ctx context.Context, userID string) (PracticeSuggestionsView, error)
+	// SetPersonalisation turns the use of history on or off.
+	SetPersonalisation(ctx context.Context, userID string, enabled bool) error
+	// PracticeHistory answers everything held, as one moment.
+	PracticeHistory(ctx context.Context, userID string) (PracticeHistoryView, error)
 }
 
 // PersonalRequirementView is one requirement at its current version.

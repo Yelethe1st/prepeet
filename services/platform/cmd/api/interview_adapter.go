@@ -1626,9 +1626,35 @@ func (a interviewAdapter) targetingFor(
 	if len(bands) == 0 {
 		return untargeted
 	}
-	observations, err := a.history.History(ctx, progression.Owner{
+	return orderFromHistory(ctx, a.history, session, competencies, bands)
+}
+
+// composingHistory is what composition reads from the candidate's history:
+// whether it may, and then what it says.
+type composingHistory interface {
+	PersonalisationEnabled(ctx context.Context, owner progression.Owner) (bool, error)
+	History(ctx context.Context, owner progression.Owner) ([]progression.Observation, error)
+}
+
+// orderFromHistory asks the candidate's switch before it reads anything
+// (PRG-06). Turning personalisation off is the candidate saying their
+// history should stop shaping what they are asked, and a session ordered by
+// it anyway would be the switch honoured by nothing, which it was until this
+// read existed. A switch that cannot be read is treated as off: when it is
+// unclear whether the history may be used, the plan's own order is the one
+// that cannot be wrong about consent.
+func orderFromHistory(ctx context.Context, history composingHistory, session interview.Session,
+	competencies, bands []string) interview.Targeting {
+
+	untargeted := interview.Targeting{Version: interview.TargetingVersion, Order: competencies}
+	owner := progression.Owner{
 		Mode: session.Mode, CandidateID: session.CandidateID, TenantID: session.TenantID,
-	})
+	}
+	enabled, err := history.PersonalisationEnabled(ctx, owner)
+	if err != nil || !enabled {
+		return untargeted
+	}
+	observations, err := history.History(ctx, owner)
 	if err != nil {
 		return untargeted
 	}

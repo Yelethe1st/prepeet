@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
@@ -19,6 +20,13 @@ import (
 // and no screening meaning.
 type personalRequirementsAdapter struct {
 	history *progression.Store
+
+	// sessions and catalogue answer which role the candidate last
+	// practised and what that role covers, for competency suggestions.
+	sessions  practiceSessions
+	catalogue practiceCatalogue
+	// now is injectable so an export's moment can be checked.
+	now func() time.Time
 }
 
 var _ api.PersonalRequirements = personalRequirementsAdapter{}

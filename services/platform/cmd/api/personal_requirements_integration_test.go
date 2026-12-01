@@ -4,12 +4,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
@@ -149,5 +153,124 @@ func TestAnotherCandidatesRequirementIsAbsent(t *testing.T) {
 	}
 	if listed, _ := adapter.MyRequirements(ctx, owner); len(listed) != 0 {
 		t.Fatalf("an erased requirement is still listed: %+v", listed)
+	}
+}
+
+// fixedSessions and fixedCatalogue stand in for interview and the registry,
+// so these tests attack the history reads and the switch rather than the
+// catalogue's own parsing, which has its own tests.
+type fixedSessions struct {
+	sessions []interview.Session
+	err      error
+}
+
+func (f fixedSessions) ListMine(context.Context, string, string, string) ([]interview.Session, error) {
+	return f.sessions, f.err
+}
+
+type fixedCatalogue struct {
+	catalogue catalog.Catalogue
+	err       error
+}
+
+func (f fixedCatalogue) Catalogue(context.Context, string) (catalog.Catalogue, error) {
+	return f.catalogue, f.err
+}
+
+func suggestingAdapter() personalRequirementsAdapter {
+	adapter := personalAdapter()
+	adapter.sessions = fixedSessions{sessions: []interview.Session{{
+		Mode: "practice", Config: json.RawMessage(`{"role":"backend-senior"}`), CreatedAt: time.Now(),
+	}}}
+	adapter.catalogue = fixedCatalogue{catalogue: catalog.Catalogue{Roles: []catalog.Role{{
+		ID: "backend-senior", Discipline: "engineering", Title: "Senior Backend Engineer",
+		Competencies: []string{"Systems design", "Ownership"},
+	}}}}
+	return adapter
+}
+
+func TestSuggestionsComeFromTheCandidatesOwnHistoryAndStopWhenTheySayStop(t *testing.T) {
+	ctx := context.Background()
+	owner := newRequirementOwner(t)
+	adapter := suggestingAdapter()
+
+	created, err := adapter.CreateRequirement(ctx, owner, "I want to open with a proper greeting")
+	if err != nil {
+		t.Fatalf("creating: %v", err)
+	}
+	draftOnly, err := adapter.PracticeSuggestions(ctx, owner)
+	if err != nil {
+		t.Fatalf("suggesting: %v", err)
+	}
+	if len(draftOnly.Requirements) != 0 {
+		t.Fatalf("a draft the candidate has not activated was suggested: %+v", draftOnly.Requirements)
+	}
+	if err := adapter.SetRequirementStatus(ctx, owner, created.ID, progression.RequirementActive); err != nil {
+		t.Fatalf("activating: %v", err)
+	}
+
+	on, err := adapter.PracticeSuggestions(ctx, owner)
+	if err != nil {
+		t.Fatalf("suggesting: %v", err)
+	}
+	if !on.PersonalisationEnabled || len(on.Requirements) != 1 ||
+		on.Requirements[0].RequirementID != created.ID || on.Requirements[0].Reason != progression.SuggestUntried {
+		t.Fatalf("an active, untried requirement should be suggested: %+v", on)
+	}
+	if on.Competencies == nil || on.Competencies.Role != "backend-senior" || len(on.Competencies.Covers) != 2 {
+		t.Fatalf("the last practised role should be suggested for: %+v", on.Competencies)
+	}
+
+	if err := adapter.SetPersonalisation(ctx, owner, false); err != nil {
+		t.Fatalf("switching off: %v", err)
+	}
+	off, err := adapter.PracticeSuggestions(ctx, owner)
+	if err != nil {
+		t.Fatalf("suggesting: %v", err)
+	}
+	if off.PersonalisationEnabled || off.Competencies != nil || len(off.Requirements) != 0 {
+		t.Fatalf("with the switch off nothing from the history may be suggested: %+v", off)
+	}
+
+	// Off is not erased: the export still holds everything, and says the
+	// switch is off.
+	history, err := adapter.PracticeHistory(ctx, owner)
+	if err != nil {
+		t.Fatalf("exporting: %v", err)
+	}
+	if history.PersonalisationEnabled || len(history.Requirements) != 1 || len(history.CriteriaVersions) != 1 {
+		t.Fatalf("export = %+v", history)
+	}
+}
+
+// Each read that feeds a suggestion is a reason to fail rather than to answer
+// with less, because a partial suggestion looks exactly like a complete one.
+func TestASuggestionThatCouldNotReadItsInputsFails(t *testing.T) {
+	ctx := context.Background()
+	owner := newRequirementOwner(t)
+
+	sessionsDown := suggestingAdapter()
+	sessionsDown.sessions = fixedSessions{err: errors.New("down")}
+	if _, err := sessionsDown.PracticeSuggestions(ctx, owner); err == nil {
+		t.Fatal("an unreadable session list answered as if there were none")
+	}
+
+	catalogueDown := suggestingAdapter()
+	catalogueDown.catalogue = fixedCatalogue{err: errors.New("down")}
+	if _, err := catalogueDown.PracticeSuggestions(ctx, owner); err == nil {
+		t.Fatal("an unreadable catalogue answered as if the role had nothing")
+	}
+
+	noSessions := suggestingAdapter()
+	noSessions.sessions = fixedSessions{}
+	view, err := noSessions.PracticeSuggestions(ctx, owner)
+	if err != nil || view.Competencies != nil {
+		t.Fatalf("nobody who never practised has a role to suggest for: %+v %v", view, err)
+	}
+
+	unwired := personalAdapter()
+	view, err = unwired.PracticeSuggestions(ctx, owner)
+	if err != nil || view.Competencies != nil || !view.PersonalisationEnabled {
+		t.Fatalf("without a catalogue only requirements are suggested: %+v %v", view, err)
 	}
 }

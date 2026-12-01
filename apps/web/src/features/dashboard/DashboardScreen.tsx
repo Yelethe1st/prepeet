@@ -19,6 +19,7 @@ import {
 import { EmptyState, SkeletonBlock } from "@/shared/states";
 
 import { getReadiness, type RoleReadiness } from "./api";
+import { RecommendedNext } from "./RecommendedNext";
 
 /**
  * The candidate's home: candidate-dashboard.html.
@@ -130,6 +131,12 @@ export function DashboardScreen({ greetingName }: { greetingName: string }) {
             ) : (
               roles.map((role) => <RoleCard key={role.role} role={role} />)
             )}
+
+            {/*
+              Its own query, as every part of this page is: a suggestion that
+              will not load must not take the standing above it with it.
+            */}
+            <RecommendedNext />
 
             {recent.length > 0 && (
               <section aria-labelledby="recent-heading" className="mt-8">

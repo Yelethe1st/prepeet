@@ -271,7 +271,12 @@ first-run candidate still gets a full session. Thirteen guards were removed one 
 passed with the guard gone, both because the test never reached the branch, and both were rewritten
 until they failed as they should.
 
-**What is not wired.** Nothing consumes a recommendation. Interview composition takes its
+**Consumed, 2026-12-01.** `GET /me/practice/suggestions` now serves the recommendation for the role
+the candidate last practised, through a one-role port read from the same catalogue document as the
+role's title (PRG-06 records the rest). Session composition still orders by interview's own
+`TargetOrder` and never changes membership, which is the PRC-06 decision and stays.
+
+**What was not wired, until the note above.** Nothing consumed a recommendation. Interview composition takes its
 competencies from the session's configured role, and there is no endpoint through which a candidate
 could ask for one, for the same contract reason as PRG-04. "Composition demonstrably covers it" is
 ticked for the recommendation and the port, which is the half this ticket owns; wiring it into the
@@ -298,7 +303,7 @@ without inviting the system to infer confidence or another prohibited trait.
 - [x] Results state which criteria were demonstrated, what was missing and one or two concrete next actions where useful.
 - [x] Progress metrics expose their definition, evidence, sufficiency, version and comparison basis; incompatible sessions remain separate.
 - [x] Optional pre/post confidence is candidate self-report stored separately from evaluated observations.
-- [ ] Prior observations produce explainable next-session suggestions and drills, and the candidate can inspect, stop using, export or delete the private history.
+- [x] Prior observations produce explainable next-session suggestions and drills, and the candidate can inspect, stop using, export or delete the private history.
 - [x] No personal requirement, observation, metric or recommendation is reachable through employer authority.
 
 **Nine of ten.** Three boxes closed on 2026-11-30 and 2026-12-01; see the end of this ticket. The one open box is below.
@@ -408,6 +413,39 @@ an answer whose structure or trade-offs are expressed without the phrases they l
 not shown. The outcome row records the criterion version but not which judge produced it; a second
 judge will need that column.
 
-Still open: suggestions and drills from prior requirement outcomes.
+**Suggestions and the private history, backend, 2026-12-01.** `SuggestFromRequirements`
+(`internal/progression/requirements_suggest.go`) answers which active requirements the next session
+should look for. It reads only results at the requirement's current version, because a revision
+measures something else. A requirement just shown in full is not suggested. The rest are ordered
+untried, unmeasured, not shown, then partly shown: unknown before weak, the order PRG-05 uses for
+competencies. The drills are the next actions the judge already wrote for that session, carried
+rather than restated, so the results screen and the suggestion cannot disagree. A session that made
+no room is suggested as unmeasured and never worded as a miss, and one session says it is one
+session. At most three, which is what a session can take.
+
+`GET /me/practice/suggestions` answers those beside PRG-05's competency recommendation for the role
+the candidate last practised, which is PRG-05's first consumer. `PUT /me/practice/personalisation`
+is the switch, and `GET /me/practice/history` is the export, the same answer for inspecting and
+downloading. Erasure stays `DELETE /me/requirements/{id}`. The switch is now honoured in two places.
+Suggestions read nothing from the history when it is off, rather than reading it and hiding the
+result. Composition (`orderFromHistory` in `cmd/api/interview_adapter.go`) leaves the plan's own
+order, and treats a switch it cannot read as off. Evidence: `requirements_suggest_test.go`,
+`composition_history_test.go`, `practice_suggestions_test.go`, `practice_history_test.go`, and the
+switch and suggestion cases in `personal_requirements_integration_test.go` and
+`requirements_integration_test.go`.
+
+**Suggestions and the private history, web, 2026-12-01.** The dashboard's "Recommended next"
+(`features/dashboard/RecommendedNext.tsx`) shows both kinds of suggestion in the server's own
+sentences. It names the part of the session the history did not choose, so the targets are never
+read as the whole of it, and it says plainly when the candidate has turned their history off. The
+goals page's "Your practice history" (`features/requirements/PracticeHistoryPanel.tsx`) holds the
+switch, says nothing is deleted either way, and shows what is held on request with a download of
+that same answer. Erasure is on each requirement's card. The prototype gaps are recorded under
+WEB-06. With that the tenth box is ticked.
+
+Two limits are deliberate. The wizard does not yet pre-select a suggested requirement or role, so
+a suggestion is acted on by choosing it when starting. And competency observations cannot be erased
+here: they are the evaluation's record of a session, and deleting a session is the prototype's way to
+remove them, which has no endpoint yet.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) · [product-requirements.md](../../product/product-requirements.md) · [domain-model.md](../../architecture/domain-model.md)

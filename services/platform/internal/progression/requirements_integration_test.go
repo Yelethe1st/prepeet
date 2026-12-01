@@ -400,9 +400,21 @@ func TestPersonalisationDefaultsToOnAndCanBeTurnedOffWithoutDeletingAnything(t *
 	if !history.PersonalisationEnabled {
 		t.Fatal("personalisation is off for a candidate who never expressed a preference")
 	}
+	if enabled, err := store.PersonalisationEnabled(ctx, owner); err != nil || !enabled {
+		t.Fatalf("the switch read on its own disagrees with the export: %v %v", enabled, err)
+	}
 
 	if err := store.SetPersonalisation(ctx, owner, false); err != nil {
 		t.Fatalf("set personalisation: %v", err)
+	}
+	if enabled, err := store.PersonalisationEnabled(ctx, owner); err != nil || enabled {
+		t.Fatalf("the switch still reads on after being turned off: %v %v", enabled, err)
+	}
+	// One candidate's switch is theirs alone. The query reads whatever rows
+	// the policy lets it see, so a policy that leaked would turn somebody
+	// else's personalisation off with this one's.
+	if enabled, err := store.PersonalisationEnabled(ctx, requirementOwner(requirementCandidateID)); err != nil || !enabled {
+		t.Fatalf("another candidate's switch was turned off with this one: %v %v", enabled, err)
 	}
 	after, err := store.Export(ctx, owner)
 	if err != nil {

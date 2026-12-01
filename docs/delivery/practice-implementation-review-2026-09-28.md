@@ -263,7 +263,14 @@ The job description was already frozen in the session config. Since then (2026-1
 2026-12-01), personal requirements are selectable, pinned into the session config with their
 criteria, and judged after evaluation by `requirements-judge-1`, with not assessable kept apart from
 a low result; see PRG-06 in [13-progression-and-goals.md](tickets/13-progression-and-goals.md).
-Not yet done: history-driven targeting, and a model reading of requirements behind the rule floor.
+On 2026-12-01 the history-driven part landed too. Composition already ordered a practice
+session's competencies from the candidate's own readings (PRC-06), order only and never membership.
+It now honours the personalisation switch, and treats a switch it cannot read as off.
+`GET /me/practice/suggestions` serves PRG-05's explained recommendation for the role last practised,
+beside suggestions from the candidate's own requirement results. The dashboard shows them under
+"Recommended next", always naming the breadth the history did not choose. The goals page holds the
+switch and the export. Still not done: a model reading of requirements behind the rule floor, and
+the wizard pre-selecting what was suggested.
 
 ### P2 — Results exist, but coaching depth and live-failure attribution are limited
 

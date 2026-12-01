@@ -357,4 +357,15 @@ for, because you asked" list in the prepare screen's brief, read from the sessio
 fourth: the results screen gains "What you asked this session to look for" after the outcome, built
 as the outcome section's own card, with each evidence turn using the same jump to the transcript.
 
+**A third gap, 2026-12-01: "Recommended next" and the practice history.** The prototype dashboard's
+"Recommended next" shows two invented sessions, each with a persona, a duration and a shape. The
+server chooses none of those. What it does choose is which competencies the next session should
+reach first and which of the candidate's requirements are worth choosing again, each with its own
+sentence. So the cards hold that: one for the role last practised, listing the targets and the
+breadth beyond them, and one per suggested requirement, with its drills and a link to the session
+that decided it. "Configure your own" keeps its place. The prototype's privacy settings page
+(`candidate-settings.html`) has not been ported, and most of it has no endpoint. The parts that
+exist, the personalisation switch and the export, are a "Your practice history" section on the
+goals page, beside the requirements most of it is about. Erasure stays on each requirement's card.
+
 **Spec** [information-architecture.md](../../product/information-architecture.md)

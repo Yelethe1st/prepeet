@@ -2386,6 +2386,86 @@ export interface paths {
         patch: operations["setRequirementStatus"];
         trace?: never;
     };
+    "/me/practice/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the next practice session could focus on, and why
+         * @description Suggestions from the candidate's own history, each with the sentence
+         *     that explains it. Competencies come from the role of the most recent
+         *     practice session, judged against the practice rubric, and at least
+         *     one competency is always something the history did not ask for, so a
+         *     suggestion never narrows practice to a loop. Requirements come from
+         *     the candidate's active personal requirements and their latest
+         *     results at the current version, with the next actions those results
+         *     wrote as drills. A session that made no room for a requirement is
+         *     suggested as unmeasured, never as missed.
+         *
+         *     When the candidate has turned personalisation off nothing is read
+         *     from their history: competencies are absent and requirements empty,
+         *     and personalisation_enabled says why.
+         */
+        get: operations["getPracticeSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/practice/personalisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn the use of practice history on or off
+         * @description Off stops the candidate's history shaping what sessions ask first
+         *     and what is suggested, without deleting anything: stopping the use
+         *     of history and erasing it are different choices. On by default.
+         */
+        put: operations["setPracticePersonalisation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/practice/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything held about the candidate's practice, in one answer
+         * @description The private practice history as one consistent moment: personal
+         *     requirements with every version's criteria, every requirement
+         *     result, confidence self-reports, competency observations and the
+         *     personalisation switch. The same answer serves inspecting and
+         *     exporting, so the two can never disagree about what is held.
+         *     Requirements and their results are erased with
+         *     DELETE /me/requirements/{requirementId}.
+         */
+        get: operations["exportPracticeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/progression/skills": {
         parameters: {
             query?: never;
@@ -4569,6 +4649,121 @@ export interface components {
         };
         PersonalRequirementList: {
             requirements: components["schemas"]["PersonalRequirement"][];
+        };
+        PracticePersonalisation: {
+            /** @description Whether practice history may shape sessions and suggestions. */
+            enabled: boolean;
+        };
+        PracticeSuggestions: {
+            personalisation_enabled: boolean;
+            competencies?: components["schemas"]["CompetencySuggestion"];
+            requirements: components["schemas"]["RequirementSuggestion"][];
+        };
+        /**
+         * @description Which competencies a next session for one role should reach, and
+         *     why. Covers is the whole session and targeted is the part the
+         *     history asked for; the difference is the breadth that keeps
+         *     practice from narrowing.
+         */
+        CompetencySuggestion: {
+            discipline: string;
+            role: string;
+            role_title: string;
+            covers: string[];
+            targeted: components["schemas"]["CompetencyTarget"][];
+            /** @description The history is too thin, too old or too incomparable for a trend. */
+            cautious: boolean;
+            /** @description Which of those, in the candidate's words. Present exactly when cautious. */
+            caution?: string;
+        };
+        CompetencyTarget: {
+            competency_id: string;
+            /** @enum {string} */
+            reason: "below_band" | "never_observed" | "stale_evidence";
+            /** @description Absent for a competency never observed, which has no band. */
+            observed_band?: string;
+            /** Format: date-time */
+            observed_at?: string;
+            standing: components["schemas"]["EvidenceStanding"];
+            because: string;
+        };
+        RequirementSuggestion: {
+            /** Format: uuid */
+            requirement_id: string;
+            intent: string;
+            version: number;
+            /** @enum {string} */
+            reason: "untried" | "unmeasured" | "not_shown" | "partly_shown";
+            because: string;
+            drills: string[];
+            /**
+             * Format: uuid
+             * @description The session whose result decided. Absent when untried.
+             */
+            last_session_id?: string;
+            /** Format: date-time */
+            last_observed_at?: string;
+            /** @description Real readings at this version. A session that made no room is not one. */
+            sessions: number;
+        };
+        PracticeHistory: {
+            /** Format: date-time */
+            exported_at: string;
+            personalisation_enabled: boolean;
+            requirements: components["schemas"]["PersonalRequirement"][];
+            criteria_versions: components["schemas"]["RequirementCriteriaVersion"][];
+            outcomes: components["schemas"]["RecordedRequirementOutcome"][];
+            self_reports: components["schemas"]["ConfidenceSelfReport"][];
+            observations: components["schemas"]["HistoryObservation"][];
+        };
+        RequirementCriteriaVersion: {
+            /** Format: uuid */
+            requirement_id: string;
+            version: number;
+            criteria: components["schemas"]["RequirementCriterion"][];
+        };
+        RecordedRequirementOutcome: {
+            /** Format: uuid */
+            requirement_id: string;
+            criterion_version: number;
+            /** Format: uuid */
+            session_id: string;
+            role_id: string;
+            shape_id: string;
+            /** @enum {string} */
+            outcome: "achieved" | "partially_achieved" | "not_demonstrated" | "not_assessable";
+            /** @enum {string} */
+            reason?: "no_fair_opportunity" | "no_evidence_offered";
+            demonstrated: string[];
+            missing: string[];
+            evidence: string[];
+            next_actions: string[];
+            /** Format: date-time */
+            observed_at: string;
+        };
+        /** @description The candidate's own rating, kept apart from anything evaluated. */
+        ConfidenceSelfReport: {
+            /** Format: uuid */
+            session_id: string;
+            phase: string;
+            rating: number;
+            /** Format: date-time */
+            reported_at: string;
+        };
+        HistoryObservation: {
+            id: string;
+            /** Format: uuid */
+            session_id: string;
+            competency_id: string;
+            status: string;
+            /** @description Absent when the reading could not place one. */
+            band?: string;
+            rubric_reference: string;
+            rubric_version: string;
+            /** @description The reading this one corrects, when it corrects one. */
+            supersedes?: string;
+            /** Format: date-time */
+            observed_at: string;
         };
         GoalList: {
             goals: components["schemas"]["GoalProgress"][];
@@ -8288,6 +8483,77 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getPracticeSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestions. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeSuggestions"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    setPracticePersonalisation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticePersonalisation"];
+            };
+        };
+        responses: {
+            /** @description The switch as it now stands. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticePersonalisation"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    exportPracticeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeHistory"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     getMySkills: {

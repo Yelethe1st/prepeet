@@ -414,3 +414,24 @@ func (s *Store) EraseRequirement(ctx context.Context, owner Owner, requirementID
 	}
 	return tx.Commit(ctx)
 }
+
+// PersonalisationEnabled answers the candidate's switch on its own.
+//
+// Read separately from Export because every reader that shapes a session or
+// a suggestion from history must ask it first, and none of them should have
+// to read the whole history to learn whether they may use it.
+func (s *Store) PersonalisationEnabled(ctx context.Context, owner Owner) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("progression: beginning the personalisation read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := asCandidate(ctx, tx, owner); err != nil {
+		return false, err
+	}
+	enabled, err := db.New(tx).PersonalisationEnabled(ctx)
+	if err != nil {
+		return false, fmt.Errorf("progression: reading personalisation: %w", err)
+	}
+	return enabled, nil
+}

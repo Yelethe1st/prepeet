@@ -186,6 +186,11 @@ type Plan struct {
 	// make the plan unrunnable. The estimate cannot know how long a person
 	// will answer, so a tight plan is flagged rather than refused.
 	Warnings []string `json:"-"`
+	// RetakeQuestion is set only on a plan RetakePlan derived: the one
+	// question the session exists to ask again, in its original words. Never
+	// read from a published plan, so no author can make an interview hold a
+	// candidate to one sentence.
+	RetakeQuestion string `json:"-"`
 }
 
 // ObligationText answers the pinned words for one required obligation.

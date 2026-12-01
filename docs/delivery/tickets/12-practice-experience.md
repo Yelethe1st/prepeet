@@ -148,6 +148,28 @@ retaken answer with redo_session_id so the screen can say "redone in another ses
 words that stay exactly as said and scored here. The review screen's redo button and the
 original-versus-redo comparison are ART-06's.
 
+**Under the structured controller, 2026-12-01.** The controller had never been told a session was a
+retake. A retake pins its parent's bundle, so composition bound it to the parent's whole plan. The
+controller then opened with the plan's first question rather than the retaken one, and closing the
+retake recorded every competency the parent owed as unreached. `RetakePlan`
+(`internal/interview/retake.go`) derives the plan a retake runs from the parent's own. That plan has
+one opening question, the parent's disclosures in the parent's words, the closing stage, no
+coverage, the redo's five minutes, and the question itself as the opening fallback. `boundPlan`
+returns it for any session whose config carries `redo_of`, before role binding. The validator
+refuses a question that does not carry the original words with `RETAKE_QUESTION_NOT_VERBATIM`.
+Probing needs no rule of its own: the phase refuses one before the question, and the spent budget
+refuses one after it.
+
+Driving it end to end showed a defect in the agent that was not specific to retakes. Sealing is not
+a proposal, so the validator's refusal to end while a disclosure is owed never saw it. Whenever the
+interviewer simply finished, the agent sealed without the completion explanation. Only a deadline
+ending gave it. `_end_once` now gives every owed disclosure before any ending except a broken
+interview, where the voice that would say it is what failed. Evidence:
+`retake_controller_integration_test.go` drives reminder, question, answer, explanation and seal
+through the adapter against PostgreSQL. Each of its two guards was removed in turn and the test
+failed. The agent's side is `test_agent_retake_controller.py`, and `retake_test.go` covers the
+derivation.
+
 **Spec** [practice-mode.md](../../product/practice-mode.md)
 
 ---

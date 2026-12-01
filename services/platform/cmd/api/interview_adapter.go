@@ -1619,6 +1619,15 @@ func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Sessi
 		return interview.Plan{}, api.ErrBriefUnpinned
 	}
 
+	// A retake runs one question, not its parent's interview (PRC-03). It
+	// pins the parent's plan so the disclosures are the parent's own words,
+	// and is derived from it here, before any role binding, so no coverage
+	// the parent owed is ever owed by the retake or closed as unreached
+	// when it ends.
+	if redo := redoOfView(session.Config); redo != nil {
+		return interview.RetakePlan(plan, redo.Question)
+	}
+
 	// A role-sourced coverage stage binds here, where the pinned catalogue
 	// says which competencies the role actually has. A plan with no such
 	// stage binds to itself.

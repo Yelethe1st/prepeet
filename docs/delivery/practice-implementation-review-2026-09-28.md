@@ -303,8 +303,13 @@ candidate's exact words and bracketed questions only, `ValidateCoaching` holds e
 read, and a failing answer keeps coaching-2 (PRC-02, DEC-30). It stays off until a policy routing
 coaching is proposed and approved. Proposing one regenerates the evaluation report that every
 existing approval quotes, and the harness does not grade rewrites yet, so that is a decision for the
-approver rather than a change. Still not done: a retake exercised under the structured controller
-end to end.
+approver rather than a change.
+
+Also on 2026-12-01, a retake was exercised under the structured controller end to end. It runs a
+plan derived from its parent's: one question held to its original words, the parent's disclosures,
+and no coverage left to close as unreached. Driving it found that every controlled interview the
+interviewer finished was sealed without its completion explanation. The agent now gives owed
+disclosures before any ordinary ending (PRC-03).
 
 ### P2 — Documentation and test claims overstate readiness
 

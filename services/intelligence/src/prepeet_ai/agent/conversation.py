@@ -956,12 +956,17 @@ class Conversation:
         """
         if self._ended:
             return
-        if self._controlled and self._out_of_time:
-            # The one thing besides ending the controller admits past the
-            # ceiling. An interview that ended without its closing disclosure
-            # would have assessed somebody without telling them so, and the
-            # platform's own timer, which seals without proposing, cannot say
-            # the words for us.
+        if self._controlled and not self._failed:
+            # Every ending owes the closing disclosure, not only the deadline.
+            # Sealing is not a proposal, so the validator that refuses
+            # end_session while a disclosure is owed never sees it: when the
+            # interviewer simply finished (a retake's one answer landing, or
+            # a model reaching its cap) the seal went straight through and the
+            # candidate was assessed without being told so. Past the ceiling
+            # it is the one thing besides ending the controller admits, and
+            # the platform's own timer, which seals without proposing, cannot
+            # say the words for us. Skipped only when the interview broke,
+            # where the voice that would say them is what failed.
             await self._give_owed_disclosures(due_now_only=False)
         self._ended = True
         if self._out_of_time:

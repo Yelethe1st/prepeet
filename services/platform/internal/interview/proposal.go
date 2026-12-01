@@ -251,6 +251,11 @@ const (
 	// stage allows. One interesting answer must not monopolize the
 	// interview, whatever the model thinks of it.
 	RefusalFollowUpsExhausted = "FOLLOW_UPS_EXHAUSTED"
+	// RefusalRetakeQuestionNotVerbatim means a retake proposed something
+	// other than its one question in its original words: a paraphrase, or a
+	// probe of the answer. Actionable: the projection's opening fallback is
+	// the question itself.
+	RefusalRetakeQuestionNotVerbatim = "RETAKE_QUESTION_NOT_VERBATIM"
 )
 
 // RefusalCodes lists every code this validator can produce, so monitoring and
@@ -269,6 +274,7 @@ func RefusalCodes() []string {
 		RefusalUncertaintyForbidsAction, RefusalUngroundedInterpretation,
 		RefusalControllerNotDriving, RefusalObligationOwed, RefusalUnknownObligation,
 		RefusalDisclosureNotVerbatim, RefusalFollowUpsExhausted,
+		RefusalRetakeQuestionNotVerbatim,
 	}
 	sort.Strings(codes)
 	return codes
@@ -337,6 +343,9 @@ func (v Validation) Validate(proposal ActionProposal) ProposalOutcome {
 		return outcome
 	}
 	if outcome, refused := v.checkObligations(proposal); refused {
+		return outcome
+	}
+	if outcome, refused := v.checkRetake(proposal); refused {
 		return outcome
 	}
 	return v.checkContent(proposal)

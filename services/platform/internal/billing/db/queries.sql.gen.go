@@ -67,6 +67,42 @@ func (q *Queries) HasEntry(ctx context.Context, arg HasEntryParams) (bool, error
 	return present, err
 }
 
+const insertQuotaAudit = `-- name: InsertQuotaAudit :exec
+INSERT INTO audit.events
+    (id, tenant_id, actor_id, actor_type, action, subject_type, subject_id,
+     outcome, detail, request_id)
+VALUES ($1::uuid, $2::uuid, $3::uuid, 'platform',
+        'billing.quota_changed', 'tenant', $2::text,
+        'allowed', $4::jsonb, nullif($5::text, ''))
+`
+
+type InsertQuotaAuditParams struct {
+	ID        string
+	TenantID  string
+	ActorID   string
+	Detail    []byte
+	RequestID string
+}
+
+// The record of one operator changing one workspace's quota (OPS-05).
+//
+// Tenanted, unlike the operations console's recovery rows: a quota is the
+// workspace's own configuration, so the change belongs in the trail the
+// workspace reads, under the same tenant policy as everything else in it.
+// The actor is a foreign key to a real account, which is what refuses a
+// change by an operator id that names nobody; the quota write shares the
+// transaction and goes with it.
+func (q *Queries) InsertQuotaAudit(ctx context.Context, arg InsertQuotaAuditParams) error {
+	_, err := q.db.Exec(ctx, insertQuotaAudit,
+		arg.ID,
+		arg.TenantID,
+		arg.ActorID,
+		arg.Detail,
+		arg.RequestID,
+	)
+	return err
+}
+
 const insertUsageEntry = `-- name: InsertUsageEntry :exec
 INSERT INTO billing.usage_entries (id, tenant_id, session_id, kind, reason, mode)
 VALUES ($1::uuid, $2::uuid, $3::uuid,

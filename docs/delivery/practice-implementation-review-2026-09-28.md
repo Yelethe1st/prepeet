@@ -344,7 +344,7 @@ Boxes unticked because the capability exists only as a library:
 | PRG-06 | metrics, self-report | `Measure`, `Score`, `NewSelfReport`, `RecordSelfReport` |
 | TEN-03 | dormant access, completion audit | `AccessReviews` is never constructed |
 | TEN-04 | all three | `RubricLibrary` is never constructed; no endpoint |
-| TEN-08 | usage unit, limit warnings | `SetQuota`, so no quota can be set; credits are applied since DEC-31, except a transport fault ending by grace expiry |
+| TEN-08 | usage unit | credits are applied since DEC-31, except a transport fault ending by grace expiry; quotas are set through `opsctl quota set` since OPS-05 |
 | IAM-07 | all three | `Elevate`, `ActiveElevations`, `Authz`; no endpoint or console |
 
 Evidence corrected, boxes standing: ICT-11 (barge-in is decided in the Python worker; the Go

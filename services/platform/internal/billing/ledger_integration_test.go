@@ -128,9 +128,7 @@ func TestTheBoundaryHoldsAndCreditsReopenIt(t *testing.T) {
 	ledger := billing.NewLedger(pool)
 	tenantID := tenant(t)
 	limit := 2
-	if err := ledger.SetQuota(ctx, tenantID, &limit, 0.8); err != nil {
-		t.Fatalf("quota: %v", err)
-	}
+	setQuota(t, ledger, tenantID, limit)
 
 	first, second := id.New().String(), id.New().String()
 	if err := ledger.ReserveStart(ctx, tenantID, first, "screening"); err != nil {
@@ -169,9 +167,7 @@ func TestTheWarningPrecedesTheBlock(t *testing.T) {
 	ledger := billing.NewLedger(pool)
 	tenantID := tenant(t)
 	limit := 5
-	if err := ledger.SetQuota(ctx, tenantID, &limit, 0.8); err != nil {
-		t.Fatalf("quota: %v", err)
-	}
+	setQuota(t, ledger, tenantID, limit)
 
 	ladder := []struct {
 		afterStarts int
@@ -212,9 +208,7 @@ func TestConcurrentStartsAtTheBoundaryAdmitExactlyOne(t *testing.T) {
 	ledger := billing.NewLedger(pool)
 	tenantID := tenant(t)
 	limit := 1
-	if err := ledger.SetQuota(ctx, tenantID, &limit, 0.8); err != nil {
-		t.Fatalf("quota: %v", err)
-	}
+	setQuota(t, ledger, tenantID, limit)
 
 	const racers = 8
 	var wg sync.WaitGroup
@@ -303,9 +297,7 @@ func TestQuotaChangesNeverTouchExistingEntries(t *testing.T) {
 		}
 	}
 	limit := 1
-	if err := ledger.SetQuota(ctx, tenantID, &limit, 0.8); err != nil {
-		t.Fatalf("shrinking quota: %v", err)
-	}
+	setQuota(t, ledger, tenantID, limit)
 
 	if err := ledger.ReserveStart(ctx, tenantID, id.New().String(), "screening"); !errors.Is(err, billing.ErrQuotaExhausted) {
 		t.Fatalf("new start after shrink = %v, want ErrQuotaExhausted", err)

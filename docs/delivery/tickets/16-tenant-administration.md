@@ -312,7 +312,7 @@ uses.
 
 **Done when**
 - [ ] Usage counts match the billing unit decided in DEC-16 exactly.
-- [ ] Approaching and reaching the limit both produce a warning before anything is blocked.
+- [x] Approaching and reaching the limit both produce a warning before anything is blocked.
 - [x] A candidate is never interrupted mid-interview by a quota event.
 
 **The ledger, the boundary and the warning are in; SES-02 consumes them next.** The unit is
@@ -343,6 +343,12 @@ screening session ending `terminated` is credited as interrupted by the platform
 under sixty seconds of active time as abandoned early, each exactly once however often the event
 arrives (`billing_credit_integration_test.go`). DEC-31 records the measure. The first box stays
 open for one case: a session our transport broke that then ends by grace expiry is still billed,
-because nothing records whose side the connection failed on. `SetQuota` still has no caller.
+because nothing records whose side the connection failed on.
+
+**Quotas can be set, 2026-12-01.** OPS-05's `opsctl quota set` writes a workspace's limit through
+`ChangeQuota`, audited with its reason, so the warning ladder and SES-02's over-quota refusal are
+reachable in production; the second box is ticked again on that path. The warning reaches
+administrators in `GET /tenant/quota`; notifying them when it trips is still the notification
+epic's.
 
 **Spec** [cost-and-capacity-model.md](../../operations/cost-and-capacity-model.md)

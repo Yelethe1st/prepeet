@@ -205,27 +205,6 @@ func (l *Ledger) Usage(ctx context.Context, tenantID string) (Usage, error) {
 	return usage, nil
 }
 
-// SetQuota writes configuration. Ledger entries are never touched.
-// A nil limit is unlimited.
-func (l *Ledger) SetQuota(ctx context.Context, tenantID string, limit *int, warnThreshold float64) error {
-	tx, err := l.begin(ctx, tenantID)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	encoded := int32(-1)
-	if limit != nil {
-		encoded = int32(*limit)
-	}
-	if err := db.New(tx).UpsertQuota(ctx, db.UpsertQuotaParams{
-		TenantID: tenantID, SessionLimit: encoded, WarnThreshold: warnThreshold,
-	}); err != nil {
-		return fmt.Errorf("billing: writing quota: %w", err)
-	}
-	return tx.Commit(ctx)
-}
-
 func (l *Ledger) begin(ctx context.Context, tenantID string) (pgx.Tx, error) {
 	tx, err := l.pool.Begin(ctx)
 	if err != nil {

@@ -141,8 +141,20 @@ quota with a recorded reason.
 
 **Done when**
 - [ ] Cost per created, started, completed and review-ready session is measured and visible.
-- [ ] Quota changes require a reason and are audited.
+- [x] Quota changes require a reason and are audited.
 - [ ] Spend anomalies alert before the invoice does.
+
+**Quota control, 2026-12-01.** `opsctl quota <tenant>` shows where a workspace stands, and
+`opsctl quota set <tenant> <limit|unlimited> [--warn F] <reason>` changes it. Both name the
+operator through `PREPEET_OPERATOR`, and the read is recorded like the console's other reads across
+tenants. The write is `billing.Ledger.ChangeQuota`, now the only way a quota is written; the
+unaudited setter is gone. It refuses a change with no operator, no reason or a value the table
+would refuse before touching anything. It locks the current row, writes the new one, and writes a
+tenanted `billing.quota_changed` audit row in the same transaction, with the reason and the limit
+and threshold before and after. An operator id that names no account fails the row's foreign key,
+and the quota write goes with it (`internal/billing/quota_integration_test.go`). The catalogue's
+`platform.quota_manage` is for a web console, which does not exist; it would call the same method.
+Cost per session and spend alerts are untouched.
 
 **Spec** [cost-and-capacity-model.md](../../operations/cost-and-capacity-model.md)
 

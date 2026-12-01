@@ -334,9 +334,9 @@ Support access to tenant data is exceptional: scoped, reason-bound, ticket-linke
 recorded whether or not anything was read.
 
 **Done when**
-- [x] Elevation requires reason and ticket, expires automatically, and can be revoked.
-- [x] Every read performed under elevation is separately audited.
-- [x] An unexpired elevation is visible to the operator and to their team.
+- [ ] Elevation requires reason and ticket, expires automatically, and can be revoked.
+- [ ] Every read performed under elevation is separately audited.
+- [ ] An unexpired elevation is visible to the operator and to their team.
 
 **Done.** The grant cannot exist without a reason and a ticket - by CHECK as well as validation -
 cannot outlive the one-hour cap, which refuses rather than clamps because an operator silently
@@ -353,6 +353,10 @@ request - an elevated read that cannot be recorded is exactly the read the crite
 Proven by counting: two requests under a grant are two rows naming it, requests before and after
 are none. The capability gate (platform.privileged_elevate) and the console land with OPS-07,
 which this unblocks.
+
+**Library-only sweep, 2026-12-01.** Unticked. `Elevate`, `ActiveElevations` and `Authz` have no caller in
+`cmd/api`, `cmd/worker` or `opsctl`, and no endpoint or console grants, lists or revokes an elevation.
+Platform elevation exists as a tested library; no operator can use it.
 
 **Spec** [authorization-model.md](../../architecture/authorization-model.md) · [observability.md](../../operations/observability.md)
 

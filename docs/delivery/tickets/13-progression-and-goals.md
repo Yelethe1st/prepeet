@@ -48,9 +48,9 @@ Readiness is measured against a specific, versioned role standard — never a fl
 incomparable roles.
 
 **Done when**
-- [x] Readiness names the role standard and version it was computed against.
-- [x] Progression is grouped by role and discipline, and incomparable roles are never averaged.
-- [x] Assessed and unassessed competencies stay visibly distinct.
+- [ ] Readiness names the role standard and version it was computed against.
+- [ ] Progression is grouped by role and discipline, and incomparable roles are never averaged.
+- [ ] Assessed and unassessed competencies stay visibly distinct.
 
 **Done as a calculation and a read model. Nothing is wired to it yet, and the last section says why.**
 
@@ -102,6 +102,13 @@ are ticked for the calculation, the schema and the read model, which is what thi
 candidate cannot see readiness until PRG-04 builds the screen, and nothing will populate it until a
 standard exists to pin.
 
+**Library-only sweep, 2026-12-01.** Unticked. `Compute`, `ComputeAll`, `ParseStandard` and the store's
+`SaveReadiness` have no caller in `cmd/api` or `cmd/worker`, and no role standard is published, so
+no readiness is ever computed or stored. `/me/progression/readiness` therefore always answers an
+empty list, and the dashboard's role cards never render outside tests. The boxes describe readiness
+the product does not produce; they are ticked again when a standard is published and something
+computes readiness from an evaluation.
+
 **Spec** [practice-mode.md](../../product/practice-mode.md)
 
 ---
@@ -115,7 +122,7 @@ punitive.
 
 **Done when**
 - [x] A goal can be created from a gap, a drill or a competency, and tracks real progress.
-- [x] Streaks encourage without shaming, and losing one is not framed as a failure.
+- [ ] Streaks encourage without shaming, and losing one is not framed as a failure.
 - [x] Goal state survives a rubric version change.
 
 **Done in the domain and the schema. There is no goals screen, and the last paragraph says why.**
@@ -150,12 +157,14 @@ is the only version of that attack that tests the tenant clause: the first versi
 alone, was refused by the candidate clause, and passed with the tenant clause deleted. Thirteen
 guards in all were removed one at a time and each failed a named test before being restored.
 
-**What is not wired.** There is no goals screen and no endpoint. The OpenAPI document declares
-nothing for progression and was outside this change, so a candidate cannot create a goal or see one;
-`/candidate/goals` in the information architecture has no route behind it. Nothing calls `TrackGoals`
-on a schedule either, so milestones accrue when something asks rather than when an evaluation
-publishes. The three boxes are ticked for the domain, the schema and the store, which is what could
-be finished without the contract.
+**What was not wired.** When this landed there was no goals screen and no endpoint. Both exist now:
+`/me/goals` creates and tracks goals and the goals page renders them, so the first and third boxes
+describe the product. Nothing calls `TrackGoals` on a schedule, so milestones accrue when the goals
+are read rather than when an evaluation publishes.
+
+**Library-only sweep, 2026-12-01.** The second box is unticked. `PracticeCadence` has no production caller, no
+endpoint serves a cadence, and the goals screen deliberately shows no streak, so the weekly cadence
+described above exists only in the domain.
 
 **Spec** [product-requirements.md](../../product/product-requirements.md)
 
@@ -301,8 +310,8 @@ without inviting the system to infer confidence or another prohibited trait.
 - [x] Evaluation reports achieved, partially achieved, not demonstrated or not assessable for every selected requirement, with resolving evidence and criterion version.
 - [x] A session that offered no fair opportunity to demonstrate a criterion returns not assessable and never a zero or failure.
 - [x] Results state which criteria were demonstrated, what was missing and one or two concrete next actions where useful.
-- [x] Progress metrics expose their definition, evidence, sufficiency, version and comparison basis; incompatible sessions remain separate.
-- [x] Optional pre/post confidence is candidate self-report stored separately from evaluated observations.
+- [ ] Progress metrics expose their definition, evidence, sufficiency, version and comparison basis; incompatible sessions remain separate.
+- [ ] Optional pre/post confidence is candidate self-report stored separately from evaluated observations.
 - [x] Prior observations produce explainable next-session suggestions and drills, and the candidate can inspect, stop using, export or delete the private history.
 - [x] No personal requirement, observation, metric or recommendation is reachable through employer authority.
 
@@ -447,5 +456,11 @@ Two limits are deliberate. The wizard does not yet pre-select a suggested requir
 a suggestion is acted on by choosing it when starting. And competency observations cannot be erased
 here: they are the evaluation's record of a session, and deleting a session is the prototype's way to
 remove them, which has no endpoint yet.
+
+**Library-only sweep, 2026-12-01.** Two boxes unticked. `Measure` and `Score` have no production caller and no
+endpoint serves a requirement metric, so no candidate sees a progress metric with its definition and
+sufficiency; results are shown per session only. `NewSelfReport` and `RecordSelfReport` have no
+caller either, so there is no way for a candidate to give a confidence rating and none is ever
+stored. Both are proven in the domain and the schema, and both wait on a contract and a screen.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) · [product-requirements.md](../../product/product-requirements.md) · [domain-model.md](../../architecture/domain-model.md)

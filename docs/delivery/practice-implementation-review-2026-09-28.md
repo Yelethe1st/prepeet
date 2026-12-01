@@ -328,6 +328,45 @@ criteria say what the ticks rest on ([structured-interview-controller.md](../arc
 Not yet done: a sweep of every delivery checkbox for library-only claims, and the composed,
 provider-backed release gate.
 
+**Sweep done 2026-12-01.** Method: `deadcode` over every command in `services/platform/cmd`, which
+reports what no production entry point reaches, and a reference scan of every exported function in
+`internal/`, which catches methods `deadcode` keeps alive because their type is used through an
+interface. Each unreachable capability was traced to the ticket boxes that cite it and checked for a
+caller the tools could miss. Python was checked by hand for the capabilities the tickets attribute to
+it. A dead-code tool for Python was not run.
+
+Boxes unticked because the capability exists only as a library:
+
+| Ticket | Boxes | What no product path reaches |
+| --- | --- | --- |
+| PRG-02 | all three | Readiness is never computed or stored; `/me/progression/readiness` is always empty |
+| PRG-03 | streaks | `PracticeCadence`; no cadence is served and the goals screen shows none |
+| PRG-06 | metrics, self-report | `Measure`, `Score`, `NewSelfReport`, `RecordSelfReport` |
+| TEN-03 | dormant access, completion audit | `AccessReviews` is never constructed |
+| TEN-04 | all three | `RubricLibrary` is never constructed; no endpoint |
+| TEN-08 | usage unit, limit warnings | `CreditStart` and `SetQuota`; no credit is ever applied and no quota can be set |
+| IAM-07 | all three | `Elevate`, `ActiveElevations`, `Authz`; no endpoint or console |
+
+Evidence corrected, boxes standing: ICT-11 (barge-in is decided in the Python worker; the Go
+`DecideBargeIn` it cited is an unused second copy) and PRG-03's first and third boxes (goals now
+have endpoints and a screen, which its "not wired" paragraph predated).
+
+Two findings beyond documentation:
+
+- **Screening consent is recorded and never enforced.** `MayProceed`, `ValidatePurposes` and
+  `ValidateDisclosure` have no caller, campaigns carry no purposes, and every decision is stored as
+  not required. A candidate who refuses the interview itself still gets a screening session, and no
+  disclosure is checked for the required areas. SCR-02 records it; the fix is TEN-06's purpose and
+  disclosure policy, and it has to land before screening runs for an employer.
+- **Billing overcounts.** ADR-0014 says the first sixty seconds and any session we interrupted are
+  never billable; no path applies that credit (TEN-08).
+
+Unused but not claimed by any ticked box, listed so nobody mistakes them for running behaviour:
+controller memory (`BuildMemory`, `FitContext`), the knowledge pack (`KnowledgePack`, `RespondTo`),
+route qualification and degradations in Go (`QualifyRoute`, `CheckRevision`; criterion 21 is
+already open), interpretation abstention (`Abstain`), job-text emphasis (`Emphasis`), and the
+coverage ledger's `Owed` and `NextRequired`.
+
 ## Recommended implementation order
 
 1. Ship and verify the runtime corrections in this review together, then qualify the selected model

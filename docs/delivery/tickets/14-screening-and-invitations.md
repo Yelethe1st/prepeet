@@ -143,6 +143,16 @@ is what a future caller that forgot would do.
 The standing decision is the latest row per purpose, so SEC-04's withdrawal is already expressible:
 a change of mind is a new row and nothing is edited.
 
+**Library-only sweep, 2026-12-01.** The boxes stand on the write path, which stores a decision per purpose and
+never edits one. The second box's evidence does not: `MayProceed`, `ValidatePurposes` and
+`ValidateDisclosure` have no production caller. Campaigns carry no purposes, the start path records
+every decision with `Required` false, and nothing consults the decisions before a screening session
+is created. Declining optional processing does not block the interview, but only because nothing
+blocks on consent at all: a candidate who refuses the interview itself still gets a session, and no
+disclosure is checked for the ten required areas. That is recorded as a finding in the
+[practice implementation review](../practice-implementation-review-2026-09-28.md) and waits on
+TEN-06's purpose and disclosure policy.
+
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md)
 
 ---

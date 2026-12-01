@@ -313,6 +313,13 @@ The agent's LiveKit TTS adapter still returns a plain duration, so nothing is in
 production yet: the decision, the policy and the provenance are in place and the adapter's
 cancellation is the remaining wiring. A speaker that cannot be interrupted runs unchanged.
 
+**Library-only sweep, 2026-12-01.** The boxes stand, and their evidence moves. The paragraph above is out of
+date: the live worker resolves the policy with `BargeInPolicy.from_context`, meters the candidate's
+audio with `SpeechMeter` and cuts the interviewer's speech through `InterviewerSpeech`
+(`services/intelligence/src/prepeet_ai/agent/barge_in.py`, `worker.py`). The Go names the boxes
+cite, `DecideBargeIn`, `ResolveBargeIn` and `HeardText`, have no production caller; they are a second
+copy of the decision table that nothing runs, and the Python module is the one that decides.
+
 **Spec** [structured-interview-controller.md](../../architecture/structured-interview-controller.md)
 
 ---

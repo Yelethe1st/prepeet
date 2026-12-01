@@ -156,8 +156,8 @@ Who has access to candidate evidence, when it was last reviewed, and a prompt to
 
 **Done when**
 - [ ] Access review is a scheduled prompt with a recorded outcome, not a report nobody opens.
-- [x] Dormant access is surfaced automatically.
-- [x] Review completion is auditable.
+- [ ] Dormant access is surfaced automatically.
+- [ ] Review completion is auditable.
 
 **The review exists as a thing that has to be answered; nothing schedules it yet.**
 The ticket's first line decided the design. A report is a query somebody could run; a
@@ -195,6 +195,10 @@ somebody should make deliberately rather than something to slip in here.
 The roster and the revocation both arrive through ports (ADR-0005) and are wired in
 neither `cmd/api` nor `cmd/worker` yet, because there is no endpoint to wire them to.
 
+**Library-only sweep, 2026-12-01.** Unticked. `NewAccessReviews` and every `AccessReviews` method have no
+caller in any command, and no endpoint or screen serves a review, so dormant access is surfaced to
+nobody and no review is ever completed. The logic and its audit are proven in the package.
+
 **Spec** [user-journeys.md](../../product/user-journeys.md)
 
 ---
@@ -206,9 +210,9 @@ neither `cmd/api` nor `cmd/worker` yet, because there is no endpoint to wire the
 Draft, validate, approve, publish, and a version history that cannot be rewritten.
 
 **Done when**
-- [x] A published rubric is immutable; editing produces a new version.
-- [x] Version history shows who published what and when.
-- [x] A rubric in use by a running campaign cannot be deleted.
+- [ ] A published rubric is immutable; editing produces a new version.
+- [ ] Version history shows who published what and when.
+- [ ] A rubric in use by a running campaign cannot be deleted.
 
 **Built as a surface over the artifact registry, and that is the whole ticket.**
 `content.artifacts` already stores versioned, digest-identified, published artifacts
@@ -241,6 +245,11 @@ anything is drafted. Whether a body is a usable rubric is decided by the context
 reads rubric bodies, injected as a `RubricValidator` for the reason the artifact
 loader injects its catalogue parser - writing a rubric schema here would have been the
 same mistake as writing a second version history.
+
+**Library-only sweep, 2026-12-01.** Unticked. `NewRubricLibrary` has no caller and the contract declares no
+rubric library endpoint, so a tenant cannot draft, publish, list or retire a rubric. The registry
+underneath does keep published artifacts immutable, which is why campaigns can pin rubrics by
+digest; what these boxes describe is the tenant's library, and that is reachable only from tests.
 
 **Spec** [domain-model.md](../../architecture/domain-model.md)
 
@@ -302,8 +311,8 @@ What the tenant has used, what remains, and what happens at the limit — in the
 uses.
 
 **Done when**
-- [x] Usage counts match the billing unit decided in DEC-16 exactly.
-- [x] Approaching and reaching the limit both produce a warning before anything is blocked.
+- [ ] Usage counts match the billing unit decided in DEC-16 exactly.
+- [ ] Approaching and reaching the limit both produce a warning before anything is blocked.
 - [x] A candidate is never interrupted mid-interview by a quota event.
 
 **The ledger, the boundary and the warning are in; SES-02 consumes them next.** The unit is
@@ -319,5 +328,13 @@ ReserveStart into the start flow and the sixty-second early-abandon credit into 
 GET /tenant/usage and /tenant/quota serve the same numbers under tenant.billing_read. What
 remains here: administrator notification when the warning trips (with the notification epic),
 and OPS-05's quota-setting surface.
+
+**Library-only sweep, 2026-12-01.** Two boxes unticked. `CreditStart` has no production caller:
+completion never appends the sixty-second early-abandon credit or the credit for a session we
+interrupted, so usage counts every started session, including the ones ADR-0014 says are never
+billable. `SetQuota` has no caller and nothing else writes `billing.quotas`, so every tenant has
+no limit, the warning ladder never starts, and the over-quota refusal in SES-02 cannot occur. The
+ledger, the reservation and the ladder are proven against PostgreSQL; the product path reaches the
+reservation and nothing else.
 
 **Spec** [cost-and-capacity-model.md](../../operations/cost-and-capacity-model.md)

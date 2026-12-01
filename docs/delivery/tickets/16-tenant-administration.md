@@ -337,4 +337,12 @@ no limit, the warning ladder never starts, and the over-quota refusal in SES-02 
 ledger, the reservation and the ladder are proven against PostgreSQL; the product path reaches the
 reservation and nothing else.
 
+**Credits applied, 2026-12-01.** The worker now consumes session_completed and asks the ledger
+for ADR-0014's corrections (`cmd/worker/billing_credit.go`, deciding by `billing.CreditFor`): a
+screening session ending `terminated` is credited as interrupted by the platform, and one with
+under sixty seconds of active time as abandoned early, each exactly once however often the event
+arrives (`billing_credit_integration_test.go`). DEC-31 records the measure. The first box stays
+open for one case: a session our transport broke that then ends by grace expiry is still billed,
+because nothing records whose side the connection failed on. `SetQuota` still has no caller.
+
 **Spec** [cost-and-capacity-model.md](../../operations/cost-and-capacity-model.md)

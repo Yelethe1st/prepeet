@@ -31,6 +31,7 @@ import (
 )
 
 var (
+	ownerURL string
 	pool     *pgxpool.Pool
 	registry *content.Store
 )
@@ -100,6 +101,9 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "connection string: %v\n", err)
 		os.Exit(1)
 	}
+	// Kept for the tests that seed rows only the owner may write, such as
+	// a tenant.
+	ownerURL = adminURL
 	if err := database.Migrate(ctx, adminURL, database.MigrateOptions{AppPassword: "app-password"}); err != nil {
 		fmt.Fprintf(os.Stderr, "migrating: %v\n", err)
 		os.Exit(1)

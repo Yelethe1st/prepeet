@@ -344,7 +344,7 @@ Boxes unticked because the capability exists only as a library:
 | PRG-06 | metrics, self-report | `Measure`, `Score`, `NewSelfReport`, `RecordSelfReport` |
 | TEN-03 | dormant access, completion audit | `AccessReviews` is never constructed |
 | TEN-04 | all three | `RubricLibrary` is never constructed; no endpoint |
-| TEN-08 | usage unit, limit warnings | `CreditStart` and `SetQuota`; no credit is ever applied and no quota can be set |
+| TEN-08 | usage unit, limit warnings | `SetQuota`, so no quota can be set; credits are applied since DEC-31, except a transport fault ending by grace expiry |
 | IAM-07 | all three | `Elevate`, `ActiveElevations`, `Authz`; no endpoint or console |
 
 Evidence corrected, boxes standing: ICT-11 (barge-in is decided in the Python worker; the Go
@@ -359,7 +359,8 @@ Two findings beyond documentation:
   disclosure is checked for the required areas. SCR-02 records it; the fix is TEN-06's purpose and
   disclosure policy, and it has to land before screening runs for an employer.
 - **Billing overcounts.** ADR-0014 says the first sixty seconds and any session we interrupted are
-  never billable; no path applies that credit (TEN-08).
+  never billable; no path applies that credit (TEN-08). *Since fixed for both cases the platform
+  can see (DEC-31); a transport fault that ends by grace expiry is still billed.*
 
 Unused but not claimed by any ticked box, listed so nobody mistakes them for running behaviour:
 controller memory (`BuildMemory`, `FitContext`), the knowledge pack (`KnowledgePack`, `RespondTo`),

@@ -865,3 +865,41 @@ route, never asks a model, and shows coaching-2 exactly as before.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) ·
 [model-backed-evaluation.md](../../architecture/model-backed-evaluation.md)
+
+---
+
+### DEC-31 · Decide how a session's length is measured for the first-minute credit
+
+**Depends on** DEC-16 · **Blocks** nothing · **Provisional** 2026-12-01
+
+ADR-0014 says a screening session that ends within sixty seconds of starting is not invoiced, and
+one that ends because our transport or agent failed is never invoiced. It does not say which clock
+measures the sixty seconds, or how the platform tells our failure from anyone else's.
+
+**The minute is the session's active time, the `duration_seconds` the session_completed event
+already carries, and our failure is the `terminated` completion.** Active time is SES-05's one
+definition of how long an interview ran: the span of its transcript, summed per connection epoch.
+Using it means a reconnection window the candidate spent away is never what carries a session
+past the minute, so a device that fails at once and never comes back is credited even though the
+grace window ran on afterwards. `terminated` is the completion only a provider failure produces.
+When both apply the interruption is the recorded reason, because it names the cause.
+
+What it gives away. Silence after the last spoken segment is not counted, so a session in which
+the candidate heard the first question and sat silent for two minutes reads as short and is
+credited. That errs towards the tenant, which is the direction the ADR's rule already leans. A
+session our transport broke and that then lapsed by grace expiry is billed, because the
+`expired` completion cannot tell a transport fault from a candidate leaving; ADR-0014's promise
+for that case is not yet kept. Wall-clock time from `in_progress` would count the silence but
+would also count the grace window, which would bill exactly the immediate device failure the rule
+was written for.
+
+**Provisional because the transport fault case is open.** Keeping it needs the session to record
+whose side its connection was lost on, and the seal to carry that into the completion; nothing
+today records it.
+
+**Done when**
+- [x] A screening session ending `terminated`, or with under sixty seconds of active time, is
+      credited exactly once however often its event is delivered, held by test against PostgreSQL.
+- [ ] A session our transport broke is credited even when it ends by grace expiry.
+
+**Spec** [ADR-0014](../../architecture/decisions/0014-billing-unit-and-quota-behaviour.md)

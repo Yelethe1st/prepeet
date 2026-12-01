@@ -25,6 +25,7 @@ import (
 	sdkworker "go.temporal.io/sdk/worker"
 
 	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/billing"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/candidate"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
@@ -349,7 +350,14 @@ func main() {
 		}
 	}
 
-	router := routes(extraction, composition, evidence, evaluationFailure, evaluationCompleted,
+	// ADR-0014's credits ride the same event as evidence, credit first, so a
+	// session the unit says is free is corrected even while evaluation is
+	// down or not served here. Every deployment has the database, so every
+	// deployment credits; a worker without Temporal no longer dead letters
+	// session_completed, and evaluation being off shows in its own absent
+	// route logs instead.
+	completed := both(creditCompleted(billing.NewLedger(pool)), evidence)
+	router := routes(extraction, composition, completed, evaluationFailure, evaluationCompleted,
 		both(mediaStart, deadline), grace)
 	for eventType, disposition := range router.Routes() {
 		log.Info("outbox route registered",
@@ -444,7 +452,8 @@ func routes(extraction, composition, evidence, evaluationFailure, evaluationComp
 		router.Handle("interview.session_created.v1", composition)
 	}
 
-	// EVL-01: a completed session starts its evidence workflow, and an
+	// EVL-01: a completed session starts its evidence workflow (and, as
+	// composed by the caller, ADR-0014's billing credit), and an
 	// evaluation failure moves the session's state machine - the
 	// cross-context act living here, the one place that sees both.
 	if evidence != nil {

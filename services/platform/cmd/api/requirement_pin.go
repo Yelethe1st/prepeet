@@ -102,6 +102,11 @@ func pinnedRequirementsOf(config json.RawMessage) []api.PinnedRequirementView {
 // RequirementOutcomes answers what a practice session showed about each
 // personal requirement it pinned.
 func (a interviewAdapter) RequirementOutcomes(ctx context.Context, userID, sessionID string) ([]api.SessionRequirementOutcomeView, error) {
+	// IAM-06: proven practice before the owner-scoped read below, which
+	// would also return the candidate's screening sessions.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return nil, err
+	}
 	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
 	if errors.Is(err, interview.ErrNotFound) {
 		return nil, api.ErrSessionMissing

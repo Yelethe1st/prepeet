@@ -331,8 +331,21 @@ candidate's authority. Each of the five now proves the session is practice befor
 answers a screening one as not found (`practiceOwned`). Screening has its own five routes under
 `/screening/sessions/{id}`, which prove the session is the caller's own screening session and act
 under the employer's tenant. `TestThePracticeRoutesDoNotActOnAScreeningInterview` fails with the
-check removed from start, and also asserts no quota was reserved. The read-side practice routes
-(transcript, recording, results, review, delivery) have not been swept for the same shape yet.
+check removed from start, and also asserts no quota was reserved.
+
+**Read side, swept the same day.** It had the same shape, worse in one way: four practice routes
+returned a screening session's contents to its candidate outright, outside the disclosure policy
+the employer's jurisdiction sets (SCR-07). `GET /interviews/{id}` answered the session, and the
+transcript, the recording and the requirement outcomes answered theirs. Results, review and
+delivery refused with "not ready", the retake with REDO_NOT_ALLOWED and insight feedback with a
+practice-only refusal, each of which tells the caller the session exists. And the practice history
+listed screening sessions, each linked to practice pages. Every one now proves the session is
+practice first and answers a screening one as not found, and the history lists practice only.
+`TestThePracticeReadsDoNotReachAScreeningInterview` covers all nine against PostgreSQL and failed
+on each before the guard; `TestThePracticeHistoryListsNoScreeningInterview` covers the list. The
+evaluation store's own refusal of screening feedback stays underneath as a second line. The
+service-token routes the interviewer agent uses serve both modes by design and are scoped by the
+session's own mode and tenant (`SessionForAgent`), so they are not part of this sweep.
 
 **Spec** [authorization-model.md](../../architecture/authorization-model.md) · [responsible-hiring.md](../../security/responsible-hiring.md)
 

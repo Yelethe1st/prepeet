@@ -101,6 +101,11 @@ func (a interviewAdapter) DeliveryBaseline(ctx context.Context, userID string) (
 
 // Delivery answers the owner's stored delivery analysis, ownership first.
 func (a interviewAdapter) Delivery(ctx context.Context, userID, sessionID string) (api.DeliveryAnalysisView, error) {
+	// IAM-06: the owner scope below admits the candidate's screening
+	// sessions too, so the mode is proven before anything is read.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.DeliveryAnalysisView{}, err
+	}
 	if _, err := a.sessions.Get(ctx, sessionID, "practice", userID, ""); err != nil {
 		if errors.Is(err, interview.ErrNotFound) {
 			return api.DeliveryAnalysisView{}, api.ErrSessionMissing
@@ -192,8 +197,11 @@ func (a interviewAdapter) RecordInsightFeedback(ctx context.Context, userID, ses
 		}
 		return err
 	}
+	// IAM-06: a screening session is answered as missing, like every other
+	// practice route, rather than with a refusal that says it exists. The
+	// evaluation store's own refusal stays underneath as a second line.
 	if session.Mode != "practice" {
-		return api.ErrFeedbackPracticeOnly
+		return api.ErrSessionMissing
 	}
 
 	ref := evaluation.SessionRef{SessionID: sessionID, Mode: "practice", CandidateID: userID}
@@ -320,6 +328,11 @@ func resolveInsight(document json.RawMessage, kind, key string) (generatedInsigh
 // gate refusal or a missing input is a stated absence with the evaluation
 // intact, exactly as PRC-02's third box demands - never a failed request.
 func (a interviewAdapter) Review(ctx context.Context, userID, sessionID string) (api.ReviewView, error) {
+	// IAM-06: the owner scope below admits the candidate's screening
+	// sessions too, so the mode is proven before anything is read.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.ReviewView{}, err
+	}
 	if _, err := a.sessions.Get(ctx, sessionID, "practice", userID, ""); err != nil {
 		if errors.Is(err, interview.ErrNotFound) {
 			return api.ReviewView{}, api.ErrSessionMissing
@@ -434,6 +447,11 @@ const recordingLinkTTL = 30 * time.Minute
 // storage is a fault in the capture. Only the second is worth apologising
 // for, and conflating them would apologise for keeping a promise.
 func (a interviewAdapter) Recording(ctx context.Context, userID, sessionID string) (api.RecordingView, error) {
+	// IAM-06: the owner scope below admits the candidate's screening
+	// sessions too, so the mode is proven before anything is read.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.RecordingView{}, err
+	}
 	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
 	if err != nil {
 		if errors.Is(err, interview.ErrNotFound) {
@@ -498,6 +516,11 @@ func (a interviewAdapter) Recording(ctx context.Context, userID, sessionID strin
 // theirs FIRST, so "not yours" and "not ready" never share an answer: a
 // stranger learns nothing, the owner learns the honest state.
 func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string) (api.EvaluationResultView, error) {
+	// IAM-06: the owner scope below admits the candidate's screening
+	// sessions too, so the mode is proven before anything is read.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.EvaluationResultView{}, err
+	}
 	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
 	if err != nil {
 		if errors.Is(err, interview.ErrNotFound) {
@@ -743,6 +766,11 @@ func (a interviewAdapter) ingest(ctx context.Context, sessionID, mode, userID, t
 
 // Transcript answers the assembled read model under the owner's scope.
 func (a interviewAdapter) Transcript(ctx context.Context, userID, sessionID string) (api.TranscriptView, error) {
+	// IAM-06: the owner scope below admits the candidate's screening
+	// sessions too, so the mode is proven before anything is read.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.TranscriptView{}, err
+	}
 	transcript, err := a.events.AssembleTranscript(ctx, sessionID, "practice", userID, "")
 	if errors.Is(err, interview.ErrNotFound) {
 		return api.TranscriptView{}, api.ErrSessionMissing
@@ -1177,6 +1205,11 @@ func (a interviewAdapter) CreatePractice(ctx context.Context, userID string, sel
 // and somebody else's session answer identically, because the store's own
 // scoping makes the row not exist for anyone but the owner.
 func (a interviewAdapter) GetPractice(ctx context.Context, userID, sessionID string) (api.InterviewSession, error) {
+	// IAM-06: the owner scope below admits the candidate's screening
+	// sessions too, so the mode is proven before anything is read.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.InterviewSession{}, err
+	}
 	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
 	if errors.Is(err, interview.ErrNotFound) {
 		return api.InterviewSession{}, api.ErrSessionMissing
@@ -1233,6 +1266,11 @@ func (a interviewAdapter) GetPractice(ctx context.Context, userID, sessionID str
 // CreateRedo creates the retake session for one of the owner's answers,
 // translating each refusal onto the wire's stable codes.
 func (a interviewAdapter) CreateRedo(ctx context.Context, userID, sessionID string, sequence int) (api.InterviewSession, error) {
+	// IAM-06: the owner scope below admits the candidate's screening
+	// sessions too, so the mode is proven before anything is read.
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.InterviewSession{}, err
+	}
 	parent, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
 	if errors.Is(err, interview.ErrNotFound) {
 		return api.InterviewSession{}, api.ErrSessionMissing
@@ -2886,6 +2924,13 @@ func (a interviewAdapter) MySessions(ctx context.Context, userID string) ([]api.
 	}
 	views := make([]api.InterviewSession, 0, len(sessions))
 	for _, session := range sessions {
+		// The owner scope lists the candidate's screening sessions as well,
+		// and a practice history that showed them would link each to
+		// practice pages that refuse it (IAM-06). Screening is the
+		// invitation surface's to show.
+		if session.Mode != "practice" {
+			continue
+		}
 		var config struct {
 			Discipline string `json:"discipline"`
 			Role       string `json:"role"`

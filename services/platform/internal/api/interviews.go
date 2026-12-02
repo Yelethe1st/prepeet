@@ -127,8 +127,9 @@ type Interviews interface {
 	Review(ctx context.Context, userID, sessionID string) (ReviewView, error)
 	// RecordInsightFeedback stores whether one generated insight described
 	// the candidate. Idempotent per insight: the same one answered again
-	// replaces the previous answer. ErrFeedbackPracticeOnly on a screening
-	// session; ErrSessionMissing otherwise as Results.
+	// replaces the previous answer. A screening session is ErrSessionMissing,
+	// like every practice route (IAM-06); ErrFeedbackPracticeOnly remains for
+	// the evaluation store's own refusal underneath.
 	RecordInsightFeedback(ctx context.Context, userID, sessionID string, verdict InsightFeedbackInput) error
 }
 
@@ -170,7 +171,8 @@ var ErrFeedbackMissingBody = errors.New("api: insight feedback needs a verdict")
 // the question that measurement exists to ask.
 var ErrFeedbackUnknownInsight = errors.New("api: that insight is not part of this analysis")
 
-// ErrFeedbackPracticeOnly says feedback was offered on a screening session.
+// ErrFeedbackPracticeOnly says the evaluation store refused feedback on a
+// screening evaluation, the second line behind the route's own mode check.
 //
 // A screening candidate rating their own assessment would be a channel for
 // pressure, so it is refused rather than quietly ignored.

@@ -12,9 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/tenantadmin"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/token"
 )
@@ -49,8 +51,8 @@ func publishDisclosure(t *testing.T) content.Artifact {
 	body, err := json.Marshal(map[string]any{
 		"sections": sections,
 		"purposes": []map[string]any{
-			{"name": "interview", "required": true},
-			{"name": "model_improvement", "required": false},
+			{"name": "interview", "required": true, "statement": "I agree to this interview being recorded."},
+			{"name": "model_improvement", "required": false, "statement": "My answers may improve the models."},
 		},
 	})
 	if err != nil {
@@ -136,8 +138,10 @@ func acceptedCampaign(t *testing.T, withDisclosure bool) consentCampaign {
 }
 
 func consentAdapter() screeningAdapter {
-	return newScreeningAdapter(recruiting.NewStore(usagePool), nil, nil, nil,
-		interview.NewStore(usagePool), nil, content.NewStore(usagePool))
+	registry := content.NewStore(usagePool)
+	return newScreeningAdapter(recruiting.NewStore(usagePool), nil,
+		tenantadmin.NewSettingsStore(usagePool), catalog.NewService(registrySource{registry: registry}),
+		interview.NewStore(usagePool), nil, registry)
 }
 
 func (c consentCampaign) start(answers ...api.ScreeningConsent) (api.StartedScreeningSession, error) {
@@ -242,5 +246,61 @@ func TestConsentToTheInterviewStartsItWhateverTheOptionalAnswer(t *testing.T) {
 	if !got["interview"].Required || !got["interview"].Granted ||
 		got["model_improvement"].Required || got["model_improvement"].Granted {
 		t.Fatalf("standing consent = %+v", standing)
+	}
+}
+
+// The read the consent screen is built from, against the same pinned
+// artifact the gate decides from: what a candidate is shown and what they
+// are checked against cannot drift apart, because they are one document.
+
+func TestTheCandidateReadsThePinnedDisclosureInOrder(t *testing.T) {
+	setup := acceptedCampaign(t, true)
+	read, err := consentAdapter().Disclosure(context.Background(), setup.candidate, setup.campaign.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Version != setup.disclosure.Version || read.Digest != setup.disclosure.Digest {
+		t.Fatalf("read %s %s, want the pin %s %s", read.Version, read.Digest,
+			setup.disclosure.Version, setup.disclosure.Digest)
+	}
+	areas := recruiting.RequiredDisclosureAreas()
+	if len(read.Sections) != len(areas) || read.Sections[0].Area != areas[0] ||
+		read.Sections[len(areas)-1].Area != areas[len(areas)-1] {
+		t.Fatalf("sections = %+v", read.Sections)
+	}
+	if len(read.Purposes) != 2 || !read.Purposes[0].Required || read.Purposes[1].Required ||
+		read.Purposes[0].Statement != "I agree to this interview being recorded." {
+		t.Fatalf("purposes = %+v", read.Purposes)
+	}
+	if read.Employer == "" || read.Role == "" {
+		t.Fatalf("employer %q, role %q: the candidate is not told who is asking", read.Employer, read.Role)
+	}
+
+	// What was read is what the gate admits against.
+	answers := make([]api.ScreeningConsent, 0, len(read.Purposes))
+	for _, purpose := range read.Purposes {
+		answers = append(answers, api.ScreeningConsent{Purpose: purpose.Name, Granted: purpose.Required})
+	}
+	if _, err := consentAdapter().StartScreeningSession(context.Background(), setup.candidate, api.ScreeningStart{
+		CampaignID: setup.campaign.ID, DisclosureVersion: read.Version,
+		DisclosureDigest: read.Digest, Consents: answers,
+	}); err != nil {
+		t.Fatalf("answering what was read was refused: %v", err)
+	}
+}
+
+func TestTheDisclosureIsNotReadBySomeoneNotInvited(t *testing.T) {
+	setup := acceptedCampaign(t, true)
+	_, err := consentAdapter().Disclosure(context.Background(), id.New().String(), setup.campaign.ID)
+	if !errors.Is(err, api.ErrSessionMissing) {
+		t.Fatalf("err = %v, want the campaign answered as missing", err)
+	}
+}
+
+func TestACampaignWithoutADisclosureHasNothingToRead(t *testing.T) {
+	setup := acceptedCampaign(t, false)
+	_, err := consentAdapter().Disclosure(context.Background(), setup.candidate, setup.campaign.ID)
+	if !errors.Is(err, api.ErrCampaignNotOpen) {
+		t.Fatalf("err = %v, want not open", err)
 	}
 }

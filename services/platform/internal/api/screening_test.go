@@ -23,6 +23,11 @@ type stubScreening struct {
 	started  api.StartedScreeningSession
 	sawStart api.ScreeningStart
 
+	disclosure            api.ScreeningDisclosure
+	disclosureErr         error
+	sawDisclosureFor      string
+	sawDisclosureCampaign string
+
 	accommodation  api.Accommodation
 	accommodations []api.Accommodation
 	sawAdjustment  string
@@ -51,6 +56,14 @@ func (s *stubScreening) ListAccommodations(_ context.Context, candidateID, campa
 		return nil, s.listAccErr
 	}
 	return s.accommodations, nil
+}
+
+func (s *stubScreening) Disclosure(_ context.Context, candidateID, campaignID string) (api.ScreeningDisclosure, error) {
+	s.sawDisclosureFor, s.sawDisclosureCampaign = candidateID, campaignID
+	if s.disclosureErr != nil {
+		return api.ScreeningDisclosure{}, s.disclosureErr
+	}
+	return s.disclosure, nil
 }
 
 func (s *stubScreening) Resolve(_ context.Context, token string) (api.ScreeningInvitationView, error) {

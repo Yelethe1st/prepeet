@@ -935,3 +935,44 @@ No employer runs screening yet, so this strands nothing real.
 
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md) ·
 [screen-mode.md](../../product/screen-mode.md)
+
+---
+
+### DEC-33 · Decide where a screening candidate reads the disclosure and whose words they agree to
+
+**Depends on** SCR-02, SCR-05, WEB-03 · **Blocks** nothing · **Provisional** 2026-12-02
+
+The candidate consent screen had to depart from what the prototype and the information
+architecture draw, in three places.
+
+**Consent is asked after accepting, not on the invitation page.** screens/invitation-accept.html
+puts the consent boxes beside Accept. The invitation token is single use, and accepting is what
+signs the candidate in, so a disclosure readable only by token would strand anyone who accepted and
+then refreshed, came back later, or had the start refused. The disclosure is read as the signed-in
+candidate (`GET /screening/disclosure`), with the same authority as the start. Accepting records
+nothing about consent: the invitation page says so, and the acceptance and decisions are written
+only when the start is admitted. The cost: an invitation can read as accepted for a candidate who
+then consents to nothing.
+
+**Every word a candidate agrees to comes from the pinned disclosure.** The prototype's consent
+sentences were written into the screen. Each purpose now carries a `statement`, and a disclosure
+without one is refused at parse, so the sentence a candidate ticks resolves by digest to the same
+sentence forever; screen copy changes with every deploy, and the record says they agreed to the
+document with that digest. Sections outside the ten required areas are refused for the same reason
+as unknown fields. No disclosure had been published, so tightening the parse broke nothing. The
+optional transcript-copy box the prototype pre-ticks is not carried over: nothing is pre-ticked,
+and an optional purpose left unticked is sent as an explicit refusal.
+
+**The landing lives where the email points.** The IA names `/invite/[token]`; invitation emails
+link to `/screening/accept?token=`, so the page is there, with consent at
+`/screening/consent?campaign=`. Both sit outside the practice shell, as WEB-03 requires. The
+prototype's decline reasons are not carried over, because the decline endpoint takes none and a
+reason "shared with the employer" is a data flow nobody has agreed.
+
+**Done when**
+- [x] The consent screen renders only the pinned disclosure's words, held by test.
+- [ ] The IA's route name and the email link are reconciled in one direction.
+- [ ] Whether a decline reason is collected, and who sees it, is decided with legal.
+
+**Spec** [screen-mode.md](../../product/screen-mode.md) ·
+[information-architecture.md](../../product/information-architecture.md)

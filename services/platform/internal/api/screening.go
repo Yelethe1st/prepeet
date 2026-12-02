@@ -63,6 +63,11 @@ type ScreeningInvitations interface {
 	// candidate holds no accepted invitation to the campaign, ErrCampaignNotOpen
 	// when the campaign no longer admits sessions.
 	StartScreeningSession(ctx context.Context, candidateID string, input ScreeningStart) (StartedScreeningSession, error)
+	// Disclosure answers the disclosure a campaign pinned, for a candidate who
+	// accepted an invitation to it, with the same refusals as the start:
+	// ErrSessionMissing without an accepted invitation, ErrCampaignNotOpen when
+	// the campaign is not open or pinned no disclosure.
+	Disclosure(ctx context.Context, candidateID, campaignID string) (ScreeningDisclosure, error)
 }
 
 // ScreeningStart is what a candidate supplies to begin their interview: which

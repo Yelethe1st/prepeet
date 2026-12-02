@@ -147,20 +147,9 @@ func screeningError(err error) error {
 // the session is created and moved to composing in the same shape a practice
 // session is, so the worker composes it against the campaign's pins.
 func (a screeningAdapter) StartScreeningSession(ctx context.Context, candidateID string, input api.ScreeningStart) (api.StartedScreeningSession, error) {
-	accepted, err := a.store.AcceptedInvitationForCandidate(ctx, input.CampaignID, candidateID)
-	if errors.Is(err, recruiting.ErrInvitationNotFound) {
-		return api.StartedScreeningSession{}, api.ErrSessionMissing
-	}
+	accepted, _, err := a.openCampaignFor(ctx, candidateID, input.CampaignID)
 	if err != nil {
 		return api.StartedScreeningSession{}, err
-	}
-
-	campaign, err := a.store.CampaignByID(ctx, accepted.TenantID, accepted.CampaignID)
-	if err != nil {
-		return api.StartedScreeningSession{}, err
-	}
-	if campaign.Status != recruiting.StatusOpen {
-		return api.StartedScreeningSession{}, api.ErrCampaignNotOpen
 	}
 
 	// The consent gate, before anything is claimed or written: a refusal here
@@ -247,38 +236,14 @@ func (a screeningAdapter) StartScreeningSession(ctx context.Context, candidateID
 // sends would record consent to text the employer may never have published.
 // Their answers then pass the disclosure's own gate, which stamps each with
 // whether it was required: the request cannot say what is optional.
-//
-// A campaign with no disclosure pinned was opened before one was required,
-// and admits nobody: it has nothing to show a candidate and nothing to gate
-// on, which is the same situation as a campaign no longer open.
 func (a screeningAdapter) admit(ctx context.Context, accepted recruiting.Invitation, input api.ScreeningStart) (recruiting.Pin, []recruiting.ConsentDecision, error) {
-	pins, err := a.store.CampaignPins(ctx, accepted.TenantID, accepted.CampaignID)
+	pinned, disclosure, err := a.pinnedDisclosure(ctx, accepted)
 	if err != nil {
 		return recruiting.Pin{}, nil, err
-	}
-	var pinned *recruiting.Pin
-	for i := range pins {
-		if pins[i].Type == recruiting.DisclosureArtifactType {
-			pinned = &pins[i]
-		}
-	}
-	if pinned == nil {
-		return recruiting.Pin{}, nil, api.ErrCampaignNotOpen
 	}
 	if input.DisclosureDigest != pinned.Digest || input.DisclosureVersion != pinned.Version {
 		return recruiting.Pin{}, nil, api.Invalid("disclosure_digest", "DISCLOSURE_NOT_CURRENT",
 			"This is not the disclosure this campaign shows. Reload it, read it, and answer again.")
-	}
-
-	artifact, err := a.registry.GetByDigest(ctx, pinned.Digest, accepted.TenantID)
-	if err != nil {
-		return recruiting.Pin{}, nil, fmt.Errorf("reading the pinned disclosure: %w", err)
-	}
-	disclosure, err := recruiting.ParseDisclosure(artifact.Body)
-	if err != nil {
-		// Validated at opening, so this is a pinned body that no longer reads:
-		// a fault, not a candidate's mistake.
-		return recruiting.Pin{}, nil, fmt.Errorf("reading the pinned disclosure: %w", err)
 	}
 
 	answers := make([]recruiting.Answer, 0, len(input.Consents))
@@ -299,7 +264,89 @@ func (a screeningAdapter) admit(ctx context.Context, accepted recruiting.Invitat
 	case err != nil:
 		return recruiting.Pin{}, nil, err
 	}
-	return *pinned, decisions, nil
+	return pinned, decisions, nil
+}
+
+// pinnedDisclosure reads the disclosure a campaign pinned, by digest. It is
+// the one source for both what a candidate is shown and what their answers
+// are checked against, so the two cannot drift apart.
+//
+// A campaign with no disclosure pinned was opened before one was required,
+// and admits nobody: it has nothing to show a candidate and nothing to gate
+// on, which is the same situation as a campaign no longer open.
+func (a screeningAdapter) pinnedDisclosure(ctx context.Context, accepted recruiting.Invitation) (recruiting.Pin, recruiting.Disclosure, error) {
+	pins, err := a.store.CampaignPins(ctx, accepted.TenantID, accepted.CampaignID)
+	if err != nil {
+		return recruiting.Pin{}, recruiting.Disclosure{}, err
+	}
+	var pinned *recruiting.Pin
+	for i := range pins {
+		if pins[i].Type == recruiting.DisclosureArtifactType {
+			pinned = &pins[i]
+		}
+	}
+	if pinned == nil {
+		return recruiting.Pin{}, recruiting.Disclosure{}, api.ErrCampaignNotOpen
+	}
+	artifact, err := a.registry.GetByDigest(ctx, pinned.Digest, accepted.TenantID)
+	if err != nil {
+		return recruiting.Pin{}, recruiting.Disclosure{}, fmt.Errorf("reading the pinned disclosure: %w", err)
+	}
+	disclosure, err := recruiting.ParseDisclosure(artifact.Body)
+	if err != nil {
+		// Validated at opening, so this is a pinned body that no longer reads:
+		// a fault, not a candidate's mistake.
+		return recruiting.Pin{}, recruiting.Disclosure{}, fmt.Errorf("reading the pinned disclosure: %w", err)
+	}
+	return *pinned, disclosure, nil
+}
+
+// openCampaignFor is the authority both the disclosure read and the start
+// rest on: the candidate's own accepted invitation, then the campaign under
+// the tenant it names, still open.
+func (a screeningAdapter) openCampaignFor(ctx context.Context, candidateID, campaignID string) (recruiting.Invitation, recruiting.Campaign, error) {
+	accepted, err := a.store.AcceptedInvitationForCandidate(ctx, campaignID, candidateID)
+	if errors.Is(err, recruiting.ErrInvitationNotFound) {
+		return recruiting.Invitation{}, recruiting.Campaign{}, api.ErrSessionMissing
+	}
+	if err != nil {
+		return recruiting.Invitation{}, recruiting.Campaign{}, err
+	}
+	campaign, err := a.store.CampaignByID(ctx, accepted.TenantID, accepted.CampaignID)
+	if err != nil {
+		return recruiting.Invitation{}, recruiting.Campaign{}, err
+	}
+	if campaign.Status != recruiting.StatusOpen {
+		return recruiting.Invitation{}, recruiting.Campaign{}, api.ErrCampaignNotOpen
+	}
+	return accepted, campaign, nil
+}
+
+// Disclosure answers what the candidate must read before starting, from the
+// same pinned artifact the start's gate decides from.
+func (a screeningAdapter) Disclosure(ctx context.Context, candidateID, campaignID string) (api.ScreeningDisclosure, error) {
+	accepted, campaign, err := a.openCampaignFor(ctx, candidateID, campaignID)
+	if err != nil {
+		return api.ScreeningDisclosure{}, err
+	}
+	pinned, disclosure, err := a.pinnedDisclosure(ctx, accepted)
+	if err != nil {
+		return api.ScreeningDisclosure{}, err
+	}
+	read := api.ScreeningDisclosure{
+		Employer: employerName(ctx, a.settings, accepted.TenantID),
+		Role:     roleTitle(ctx, a.catalogue, accepted.TenantID, campaign.RoleReference),
+		Version:  pinned.Version, Digest: pinned.Digest,
+	}
+	for _, section := range disclosure.OrderedSections() {
+		read.Sections = append(read.Sections, api.DisclosureSection{Area: section.Area, Text: section.Text})
+	}
+	for _, purpose := range disclosure.Purposes {
+		read.Purposes = append(read.Purposes, api.DisclosurePurpose{
+			Name: purpose.Name, Statement: purpose.Statement, Required: purpose.Required,
+		})
+	}
+	return read, nil
 }
 
 // fulfilGrantedAccommodations records every granted adjustment as applied to the

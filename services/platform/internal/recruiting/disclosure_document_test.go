@@ -28,8 +28,10 @@ func disclosureBody(t *testing.T, mutate func(map[string]any)) json.RawMessage {
 	document := map[string]any{
 		"sections": sections,
 		"purposes": []any{
-			map[string]any{"name": "interview", "required": true},
-			map[string]any{"name": "model_improvement", "required": false},
+			map[string]any{"name": "interview", "required": true,
+				"statement": "I agree to this interview being recorded and reviewed."},
+			map[string]any{"name": "model_improvement", "required": false,
+				"statement": "Prepeet may use my answers to improve its models."},
 		},
 	}
 	if mutate != nil {
@@ -47,7 +49,10 @@ func TestACompleteDisclosureReadsAsItsPurposes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []recruiting.Purpose{{Name: "interview", Required: true}, {Name: "model_improvement"}}
+	want := []recruiting.Purpose{
+		{Name: "interview", Required: true, Statement: "I agree to this interview being recorded and reviewed."},
+		{Name: "model_improvement", Statement: "Prepeet may use my answers to improve its models."},
+	}
 	if len(disclosure.Purposes) != 2 || disclosure.Purposes[0] != want[0] || disclosure.Purposes[1] != want[1] {
 		t.Fatalf("purposes = %+v", disclosure.Purposes)
 	}
@@ -79,8 +84,19 @@ func TestADisclosureThatCannotBeShownIsRefused(t *testing.T) {
 			}
 		}, recruiting.ErrDisclosurePurposes},
 		{"model improvement required", func(d map[string]any) {
-			d["purposes"] = []any{map[string]any{"name": "model_improvement", "required": true}}
+			d["purposes"] = []any{map[string]any{"name": "model_improvement", "required": true, "statement": "Yes."}}
 		}, recruiting.ErrPurposeCannotBeRequired},
+		// The statement is the sentence the candidate ticks. Without it the
+		// screen would have to write the words consented to itself, and those
+		// words would be pinned by nobody.
+		{"a purpose with no statement", func(d map[string]any) {
+			d["purposes"] = []any{map[string]any{"name": "interview", "required": true, "statement": "  "}}
+		}, recruiting.ErrDisclosurePurposes},
+		// A section outside the ten is text no screen is obliged to show, so
+		// publishing it would be a promise the candidate may never read.
+		{"an area nobody reads", func(d map[string]any) {
+			d["sections"].(map[string]any)["small_print"] = "Also, everything else."
+		}, recruiting.ErrDisclosureIncomplete},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -104,6 +120,23 @@ func TestADisclosureWithFieldsNobodyReadsIsRefused(t *testing.T) {
 	body := disclosureBody(t, func(d map[string]any) { d["bundled"] = true })
 	if _, err := recruiting.ParseDisclosure(body); err == nil {
 		t.Fatal("an unknown field was accepted")
+	}
+}
+
+func TestSectionsReadInTheOrderACandidateIsTold(t *testing.T) {
+	disclosure, err := recruiting.ParseDisclosure(disclosureBody(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections := disclosure.OrderedSections()
+	areas := recruiting.RequiredDisclosureAreas()
+	if len(sections) != len(areas) {
+		t.Fatalf("sections = %d, want %d", len(sections), len(areas))
+	}
+	for i, section := range sections {
+		if section.Area != areas[i] || section.Text != "What the candidate is told about "+areas[i]+"." {
+			t.Fatalf("section %d = %+v, want %s", i, section, areas[i])
+		}
 	}
 }
 

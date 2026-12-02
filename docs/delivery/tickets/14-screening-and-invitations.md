@@ -165,9 +165,21 @@ disclosure by digest. The candidate's version and digest must be that pin's
 (`CONSENT_PURPOSE_UNKNOWN`). Admitted decisions are stored with `Required` taken from the disclosure,
 never from the request. A campaign opened before a disclosure was required admits nobody (409). All
 of it is proven against PostgreSQL (`cmd/api/screening_consent_integration_test.go`), and the three
-refusal tests fail with the gate removed. DEC-32 records what a refusal leaves behind. Still open:
-no candidate screen shows a disclosure or asks these questions, and no disclosure has been authored
-or legally approved (TEN-06), so no campaign can open until one is.
+refusal tests fail with the gate removed. DEC-32 records what a refusal leaves behind.
+
+**Candidate screens, 2026-12-02.** The invitation email's link now lands on `/screening/accept`,
+which resolves the token without consuming it, shows the employer and role, and accepts or declines
+(declining asks once more). Each ending (expired, withdrawn, already answered, superseded) has its
+own words and names the employer. Accepting leads to `/screening/consent`, built from
+`GET /screening/disclosure`, which reads the same pinned artifact the gate decides from, under the
+same authority. The screen shows the ten areas in the employer's words and asks each purpose in its
+published `statement` (now required in every disclosure). Required and optional are marked, nothing
+is pre-ticked, and a required box left empty stops the start before the round trip. When the
+disclosure changed under the candidate, the screen reloads it and clears their answers. DEC-33
+records where this departs from the prototype. Still open: no disclosure has been authored or
+legally approved (TEN-06), so no campaign can open; and an admitted start ends on a confirmation,
+because no screen prepares or runs a screening session yet (the interview read and start are
+practice-only).
 
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md)
 

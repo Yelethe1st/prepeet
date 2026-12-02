@@ -76,7 +76,7 @@ func completeDisclosure() []byte {
 	}
 	body, _ := json.Marshal(map[string]any{
 		"sections": sections,
-		"purposes": []map[string]any{{"name": "interview", "required": true}},
+		"purposes": []map[string]any{{"name": "interview", "required": true, "statement": "I agree."}},
 	})
 	return body
 }

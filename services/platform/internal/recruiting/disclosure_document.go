@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -60,6 +61,13 @@ func ParseDisclosure(body []byte) (Disclosure, error) {
 	if err := ValidateDisclosure(disclosure.Sections); err != nil {
 		return Disclosure{}, err
 	}
+	// The same reasoning as unknown fields, one level down: a section outside
+	// the ten is text no screen is obliged to show.
+	for area := range disclosure.Sections {
+		if !slices.Contains(requiredDisclosureAreas, area) {
+			return Disclosure{}, fmt.Errorf("%w: %q is not an area a candidate is shown", ErrDisclosureIncomplete, area)
+		}
+	}
 	if err := ValidatePurposes(disclosure.Purposes); err != nil {
 		return Disclosure{}, err
 	}
@@ -73,6 +81,9 @@ func ParseDisclosure(body []byte) (Disclosure, error) {
 		if name == "" {
 			return Disclosure{}, fmt.Errorf("%w: a purpose has no name", ErrDisclosurePurposes)
 		}
+		if strings.TrimSpace(purpose.Statement) == "" {
+			return Disclosure{}, fmt.Errorf("%w: %s has no statement to agree to", ErrDisclosurePurposes, name)
+		}
 		if seen[name] {
 			return Disclosure{}, fmt.Errorf("%w: %s is asked twice", ErrDisclosurePurposes, name)
 		}
@@ -83,6 +94,24 @@ func ParseDisclosure(body []byte) (Disclosure, error) {
 		return Disclosure{}, fmt.Errorf("%w: it requires nothing", ErrDisclosurePurposes)
 	}
 	return disclosure, nil
+}
+
+// Section is one area of a disclosure and what the candidate is told in it.
+type Section struct {
+	Area string
+	Text string
+}
+
+// OrderedSections answers the sections in the order of the required areas,
+// which runs from who is asking to who decides. A map has no order, and a
+// candidate reading retention before learning who the employer is has been
+// told the same things less clearly.
+func (d Disclosure) OrderedSections() []Section {
+	out := make([]Section, 0, len(requiredDisclosureAreas))
+	for _, area := range requiredDisclosureAreas {
+		out = append(out, Section{Area: area, Text: d.Sections[area]})
+	}
+	return out
 }
 
 // Admit is the consent gate: it answers the decisions to record, each

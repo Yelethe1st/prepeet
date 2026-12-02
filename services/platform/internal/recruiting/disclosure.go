@@ -75,6 +75,11 @@ type Purpose struct {
 	Name string `json:"name"`
 	// Required says whether the interview can happen without it.
 	Required bool `json:"required"`
+	// Statement is the sentence the candidate agrees to, in the employer's
+	// published words. It lives in the pinned document rather than in the
+	// screen so the words a candidate ticked resolve, by digest, to the same
+	// words forever; a screen's copy changes with every deploy.
+	Statement string `json:"statement,omitempty"`
 }
 
 // ConsentDecision is one candidate's answer about one purpose.

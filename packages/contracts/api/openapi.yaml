@@ -2485,6 +2485,52 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /screening/disclosure:
+    get:
+      tags: [recruiting]
+      operationId: getScreeningDisclosure
+      x-prepeet-capability: session.participate
+      summary: What the candidate is told, and asked, before their interview
+      description: |
+        The disclosure the campaign pinned, as the candidate must read it before
+        starting: the ten required areas in the order they are told, and each
+        purpose the employer asks about with the sentence the candidate agrees
+        to and whether the interview can run without it. The version and digest
+        are the ones startScreeningSession requires back, so what is recorded is
+        consent to exactly these words.
+
+        The authority is the candidate's accepted invitation, the same as the
+        start: a candidate who accepted none to the campaign is answered as if
+        it did not exist. A campaign that is no longer open, or that pinned no
+        disclosure, answers 409, because it admits no session to consent to.
+      parameters:
+        - name: campaignId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The pinned disclosure.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScreeningDisclosure"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The campaign is not open, so there is nothing to consent to.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /screening/sessions:
     post:
       tags: [recruiting]
@@ -5679,6 +5725,52 @@ components:
           type: string
           format: date-time
           description: When somebody answered. Absent while the state is requested.
+
+    ScreeningDisclosure:
+      type: object
+      description: |
+        A campaign's pinned disclosure as the candidate reads it. Every word a
+        candidate is shown or agrees to here comes from the published artifact,
+        never from the screen, so it resolves by digest to the same words for
+        as long as the acceptance is kept.
+      required: [employer, version, digest, sections, purposes]
+      properties:
+        employer:
+          type: string
+          description: The workspace running the campaign.
+        role:
+          type: string
+          description: The role the campaign screens for.
+        version: { type: string }
+        digest:
+          type: string
+          pattern: "^sha256:[0-9a-f]{64}$"
+        sections:
+          type: array
+          description: The ten required areas, in the order a candidate is told them.
+          items:
+            type: object
+            required: [area, text]
+            properties:
+              area:
+                type: string
+                enum: [employer, purpose, ai_involvement, recording, access, retention,
+                  rights_route, accommodations, result_disclosure, human_decision_ownership]
+              text: { type: string }
+        purposes:
+          type: array
+          description: What the candidate is asked, in the order asked.
+          items:
+            type: object
+            required: [name, statement, required]
+            properties:
+              name: { type: string }
+              statement:
+                type: string
+                description: The sentence the candidate agrees to, in the employer's words.
+              required:
+                type: boolean
+                description: Whether the interview can run without it. Optional purposes may be refused or left unanswered.
 
     AccommodationList:
       type: object

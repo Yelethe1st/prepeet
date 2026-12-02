@@ -1479,6 +1479,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/screening/disclosure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the candidate is told, and asked, before their interview
+         * @description The disclosure the campaign pinned, as the candidate must read it before
+         *     starting: the ten required areas in the order they are told, and each
+         *     purpose the employer asks about with the sentence the candidate agrees
+         *     to and whether the interview can run without it. The version and digest
+         *     are the ones startScreeningSession requires back, so what is recorded is
+         *     consent to exactly these words.
+         *
+         *     The authority is the candidate's accepted invitation, the same as the
+         *     start: a candidate who accepted none to the campaign is answered as if
+         *     it did not exist. A campaign that is no longer open, or that pinned no
+         *     disclosure, answers 409, because it admits no session to consent to.
+         */
+        get: operations["getScreeningDisclosure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/screening/sessions": {
         parameters: {
             query?: never;
@@ -3604,6 +3634,34 @@ export interface components {
              * @description When somebody answered. Absent while the state is requested.
              */
             decided_at?: string;
+        };
+        /**
+         * @description A campaign's pinned disclosure as the candidate reads it. Every word a
+         *     candidate is shown or agrees to here comes from the published artifact,
+         *     never from the screen, so it resolves by digest to the same words for
+         *     as long as the acceptance is kept.
+         */
+        ScreeningDisclosure: {
+            /** @description The workspace running the campaign. */
+            employer: string;
+            /** @description The role the campaign screens for. */
+            role?: string;
+            version: string;
+            digest: string;
+            /** @description The ten required areas, in the order a candidate is told them. */
+            sections: {
+                /** @enum {string} */
+                area: "employer" | "purpose" | "ai_involvement" | "recording" | "access" | "retention" | "rights_route" | "accommodations" | "result_disclosure" | "human_decision_ownership";
+                text: string;
+            }[];
+            /** @description What the candidate is asked, in the order asked. */
+            purposes: {
+                name: string;
+                /** @description The sentence the candidate agrees to, in the employer's words. */
+                statement: string;
+                /** @description Whether the interview can run without it. Optional purposes may be refused or left unanswered. */
+                required: boolean;
+            }[];
         };
         AccommodationList: {
             accommodations: components["schemas"]["Accommodation"][];
@@ -7354,6 +7412,42 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getScreeningDisclosure: {
+        parameters: {
+            query: {
+                campaignId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pinned disclosure. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningDisclosure"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The campaign is not open, so there is nothing to consent to. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     startScreeningSession: {

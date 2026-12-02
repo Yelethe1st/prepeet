@@ -282,6 +282,18 @@ describe("ScreeningPrepareScreen", () => {
     expect(screen.getAllByText(/northwind health/i).length).toBeGreaterThan(0);
   });
 
+  it("a submitted interview links to its receipt", async () => {
+    vi.mocked(api.getScreeningSession).mockResolvedValue({
+      ...ready,
+      state: "evaluating",
+    });
+    vi.mocked(api.listAccommodations).mockResolvedValue([]);
+    renderScreen();
+    expect(
+      await screen.findByRole("link", { name: /see your receipt/i }),
+    ).toHaveAttribute("href", `/screening/session/${sessionId}/complete`);
+  });
+
   it.each([
     ["expired", /expired before it started/i],
     ["in_progress", /already begun/i],

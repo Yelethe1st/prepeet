@@ -182,8 +182,15 @@ prepare screen, which reads the session through `GET /screening/sessions/{sessio
 so another candidate's session and a practice session are both not found), waits while it
 composes, and checks devices. Start reserves the employer's quota and hands the grant to the
 screening live room at `/screening/session/[id]`, which runs the practice room's protocol on the
-screening routes (DEC-34). After submitting, the candidate lands back on the prepare page, which
-says the interview has been submitted; a screening receipt screen of its own is still to come.
+screening routes (DEC-34). Submitting lands on the screening receipt,
+`/screening/session/[id]/complete`, which confirms the submission, names the employer and the
+reference, says what happens next, and renders `getScreeningResult` at exactly the level the
+campaign's determination permits, naming that level. Here it follows ADR-0020 rather than the
+prototype, which shows no result for any screening interview: at `submission_only` it explains why
+there is nothing more, at `completion_status` it says how far the interview got, and from
+`evidence_without_band` up it shows the candidate's own quoted evidence, with bands only at
+`full_evaluation`. A band arriving at a lower level is still withheld, held by a test that fails
+when the screen shows it.
 
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md)
 

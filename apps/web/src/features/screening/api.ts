@@ -69,3 +69,24 @@ export async function startScreening(
     body: start,
   });
 }
+
+export type ScreeningSessionView =
+  components["schemas"]["ScreeningSessionView"];
+export type ScreeningResult = components["schemas"]["ScreeningResult"];
+
+/** The candidate's own screening session: where it is, and who has it. */
+export async function getScreeningSession(
+  sessionId: string,
+): Promise<ScreeningSessionView> {
+  return apiFetch<ScreeningSessionView>(`/screening/sessions/${sessionId}`);
+}
+
+/**
+ * What the candidate may see of their own result, already filtered by the
+ * server to the level the campaign's jurisdiction determination permits.
+ */
+export async function fetchScreeningResult(
+  sessionId: string,
+): Promise<ScreeningResult> {
+  return apiFetch<ScreeningResult>(`/screening/sessions/${sessionId}/result`);
+}

@@ -171,6 +171,14 @@ function Phase({
         role="status"
         icon={Send}
         heading="Your interview has been submitted"
+        actions={
+          <ButtonLink
+            href={`/screening/session/${view.session_id}/complete`}
+            variant="primary"
+          >
+            See your receipt
+          </ButtonLink>
+        }
       >
         <p>
           {view.employer} has it, and a named person there decides what happens

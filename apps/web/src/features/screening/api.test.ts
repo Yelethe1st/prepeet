@@ -6,6 +6,8 @@ import {
   acceptInvitation,
   declineInvitation,
   fetchDisclosure,
+  fetchScreeningResult,
+  getScreeningSession,
   resolveInvitation,
   startScreening,
 } from "./api";
@@ -68,5 +70,15 @@ describe("the screening candidate's calls", () => {
       },
     });
     expect(started.session_id).toBe("ses-1");
+  });
+
+  it("reads the session and its permitted result on the screening routes", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({} as never);
+    await getScreeningSession("ses-1");
+    expect(apiFetch).toHaveBeenLastCalledWith("/screening/sessions/ses-1");
+    await fetchScreeningResult("ses-1");
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/screening/sessions/ses-1/result",
+    );
   });
 });

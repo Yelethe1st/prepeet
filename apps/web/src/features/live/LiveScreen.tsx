@@ -117,9 +117,7 @@ export const screeningLive: LiveApi = {
     replayScreeningEvents(sessionId, afterEpoch, afterSequence),
   complete: (sessionId, epoch, finalSequence) =>
     completeScreening(sessionId, epoch, finalSequence),
-  // The prepare page says where a screening session stands once it has
-  // been submitted; there is no separate receipt screen for screening.
-  completeHref: (sessionId) => `/screening/session/${sessionId}/prepare`,
+  completeHref: (sessionId) => `/screening/session/${sessionId}/complete`,
   prepareHref: (sessionId) => `/screening/session/${sessionId}/prepare`,
 };
 

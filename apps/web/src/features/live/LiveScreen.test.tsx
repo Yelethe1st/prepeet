@@ -516,7 +516,7 @@ describe("the screening live room", () => {
     await waitFor(() =>
       expect(liveApi.completeScreening).toHaveBeenCalledWith("ses-s", 1, 5),
     );
-    expect(push).toHaveBeenCalledWith("/screening/session/ses-s/prepare");
+    expect(push).toHaveBeenCalledWith("/screening/session/ses-s/complete");
     await waitFor(() => expect(liveApi.sendScreeningEvents).toHaveBeenCalled());
     expect(vi.mocked(liveApi.sendScreeningEvents).mock.calls[0]?.[1]).toBe(1);
     practiceUntouched();
@@ -577,7 +577,7 @@ describe("the screening live room", () => {
     ).toHaveAttribute("href", "/screening/session/ses-s/prepare");
   });
 
-  it("observes a seal the agent made and lands on the screening page", async () => {
+  it("observes a seal the agent made and lands on the screening receipt", async () => {
     freshGrant("ses-s");
     const { connection } = liveConnection();
     connectLive.mockResolvedValue(connection);
@@ -602,7 +602,7 @@ describe("the screening live room", () => {
     });
     await waitFor(
       () =>
-        expect(push).toHaveBeenCalledWith("/screening/session/ses-s/prepare"),
+        expect(push).toHaveBeenCalledWith("/screening/session/ses-s/complete"),
       { timeout: 4000 },
     );
     expect(liveApi.completeScreening).not.toHaveBeenCalled();

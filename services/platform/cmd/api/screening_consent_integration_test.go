@@ -99,6 +99,19 @@ func acceptedCampaign(t *testing.T, withDisclosure bool) consentCampaign {
 			Version: setup.disclosure.Version, Digest: setup.disclosure.Digest,
 		})
 	}
+	// Sessions reference the tenant by foreign key. Seeded here, idempotently,
+	// so a start succeeds without depending on another test having run first.
+	admin, err := pgx.Connect(ctx, usageAdminURL)
+	if err != nil {
+		t.Fatalf("admin connect: %v", err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	if _, err := admin.Exec(ctx, `
+		INSERT INTO tenancy.tenants (id, name, slug, region)
+		VALUES ($1, 'Northwind', 'northwind-consent', 'eu-west-2')
+		ON CONFLICT DO NOTHING`, usageTenant); err != nil {
+		t.Fatalf("seeding the tenant: %v", err)
+	}
 	determination := seedUsageDetermination(t)
 	draft, err := store.CreateDraft(ctx, recruiting.Campaign{
 		TenantID: usageTenant, Name: "Consent gate", RoleReference: "role/backend",

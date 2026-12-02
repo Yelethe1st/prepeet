@@ -68,6 +68,9 @@ type ScreeningInvitations interface {
 	// ErrSessionMissing without an accepted invitation, ErrCampaignNotOpen when
 	// the campaign is not open or pinned no disclosure.
 	Disclosure(ctx context.Context, candidateID, campaignID string) (ScreeningDisclosure, error)
+	// ScreeningSession answers one of the caller's own screening sessions,
+	// or ErrSessionMissing for anyone else's and for a practice session.
+	ScreeningSession(ctx context.Context, candidateID, sessionID string) (ScreeningSessionView, error)
 }
 
 // ScreeningStart is what a candidate supplies to begin their interview: which

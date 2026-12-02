@@ -177,9 +177,11 @@ published `statement` (now required in every disclosure). Required and optional 
 is pre-ticked, and a required box left empty stops the start before the round trip. When the
 disclosure changed under the candidate, the screen reloads it and clears their answers. DEC-33
 records where this departs from the prototype. Still open: no disclosure has been authored or
-legally approved (TEN-06), so no campaign can open; and an admitted start ends on a confirmation,
-because no screen prepares or runs a screening session yet (the interview read and start are
-practice-only).
+legally approved (TEN-06), so no campaign can open; and an admitted start now leads to the screening
+prepare screen, which reads the session through `GET /screening/sessions/{sessionId}` (owner-scoped,
+so another candidate's session and a practice session are both not found), waits while it
+composes, and checks devices. It does not start the interview: the live room is practice-only, and
+DEC-34 records why start waits for it.
 
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md)
 
@@ -381,6 +383,13 @@ record and the criterion's "exercised". Migration 0055 also admits `accommodatio
 registry artifact type, so a campaign can pin one by digest exactly as it pins its rubric; making it
 required at open is deliberately left until the policy artifact has an authoring surface, for a
 campaign cannot be asked to pin what nobody can yet publish.
+
+**Candidate surface, 2026-12-02.** The screening prepare screen
+(`/screening/session/[id]/prepare`) lists the four adjustments by name, asks for one with a single
+button, and shows each request's standing (waiting, granted, declined). There is no text field
+anywhere on it, so the screen cannot ask why any more than the server can store it. It is offered
+while the session composes as well as once it is ready, since both are before the interview, and
+the server's 409 for a request once underway is shown in the server's words.
 
 **Spec** [screen-mode.md](../../product/screen-mode.md) · [responsible-hiring.md](../../security/responsible-hiring.md)
 

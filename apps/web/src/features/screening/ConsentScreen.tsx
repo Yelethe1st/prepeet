@@ -206,6 +206,14 @@ function ConsentForm({
         role="status"
         icon={CircleCheck}
         heading="Your consent is recorded"
+        actions={
+          <ButtonLink
+            href={`/screening/session/${start.data.session_id}/prepare`}
+            variant="primary"
+          >
+            Prepare for the interview
+          </ButtonLink>
+        }
       >
         <p>
           {disclosure.employer}&apos;s interview is being prepared. Nothing has

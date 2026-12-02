@@ -349,6 +349,30 @@ func (a screeningAdapter) Disclosure(ctx context.Context, candidateID, campaignI
 	return read, nil
 }
 
+// ScreeningSession answers the candidate's own screening session for the
+// prepare screen. The read is the owner-scoped one, so a session that is not
+// theirs, or is practice, is not found; the campaign is then read under the
+// tenant the session names, only to say who the interview is for.
+func (a screeningAdapter) ScreeningSession(ctx context.Context, candidateID, sessionID string) (api.ScreeningSessionView, error) {
+	session, err := a.sessions.GetScreeningForCandidate(ctx, sessionID, candidateID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.ScreeningSessionView{}, api.ErrSessionMissing
+	}
+	if err != nil {
+		return api.ScreeningSessionView{}, err
+	}
+	view := api.ScreeningSessionView{
+		SessionID: session.ID, CampaignID: session.CampaignID, State: string(session.State),
+		Employer: employerName(ctx, a.settings, session.TenantID), FailureCode: session.FailureCode,
+	}
+	// The role is a courtesy: a campaign that cannot be read leaves it out
+	// rather than failing a read the candidate needs to see their state.
+	if campaign, err := a.store.CampaignByID(ctx, session.TenantID, session.CampaignID); err == nil {
+		view.Role = roleTitle(ctx, a.catalogue, session.TenantID, campaign.RoleReference)
+	}
+	return view, nil
+}
+
 // fulfilGrantedAccommodations records every granted adjustment as applied to the
 // session. It is best-effort against the store's own guard: only granted
 // requests fulfil, and a failure is left for a later application rather than

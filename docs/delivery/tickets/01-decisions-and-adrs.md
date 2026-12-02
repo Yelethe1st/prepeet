@@ -976,3 +976,33 @@ reason "shared with the employer" is a data flow nobody has agreed.
 
 **Spec** [screen-mode.md](../../product/screen-mode.md) ·
 [information-architecture.md](../../product/information-architecture.md)
+
+---
+
+### DEC-34 · Decide that a screening start ships with the screening live room
+
+**Depends on** SES-02, SCR-02, ADR-0014 · **Blocks** nothing · **Provisional** 2026-12-02
+
+The screening prepare screen reads the candidate's session, waits while it composes, checks
+devices and takes adjustment requests. Its Start button is present and disabled, saying the
+screening interview room is not open yet. That is deliberate rather than unfinished.
+
+The start command already handles screening: it reserves the tenant's quota, moves the session to
+connecting, opens epoch one and mints a join grant. Everything after it does not. Event ingest,
+replay, resume, transcript and completion are all scoped to practice, so a screening session
+started today would hold a reserved, billable start and a grant for a room the browser has no
+screening route to use. ADR-0014 credits an early abandon only when a session completes, and this
+one would sit in connecting until it expired. Wiring start alone would bill an employer for an
+interview no candidate can sit.
+
+So the start endpoint for screening and the live room's screening scope land together, in one
+change. No campaign can open until a disclosure is published (TEN-06), so no candidate reaches this
+button yet, and the disabled state costs nobody anything today.
+
+**Done when**
+- [ ] `POST /screening/sessions/{sessionId}/start` exists, owner-scoped, and the live room's
+  ingest, replay, resume and completion accept a screening session under the same scope.
+- [ ] The prepare screen's Start is enabled and goes to the screening live route.
+
+**Spec** [screen-mode.md](../../product/screen-mode.md) ·
+[ADR-0014](../../architecture/decisions/0014-billing-unit-and-quota-behaviour.md)

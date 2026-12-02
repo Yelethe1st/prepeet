@@ -152,6 +152,12 @@ describe("ConsentScreen", () => {
       await screen.findByRole("heading", { name: /your consent is recorded/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/0000000000aa/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /prepare for the interview/i }),
+    ).toHaveAttribute(
+      "href",
+      "/screening/session/00000000-0000-7000-8000-0000000000aa/prepare",
+    );
   });
 
   it("shows the server's refusal beside the consents", async () => {

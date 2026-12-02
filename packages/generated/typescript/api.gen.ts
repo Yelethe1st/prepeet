@@ -1547,6 +1547,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/screening/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The candidate's own screening session, as they prepare for it
+         * @description Where the candidate's screening interview is: composing until the
+         *     campaign's configuration has been composed into a session, then ready,
+         *     and on from there. It names the employer and the role so the prepare
+         *     screen can say who the interview is for, and nothing about how it will
+         *     be scored: the evaluation belongs to the hiring team, and what the
+         *     candidate may see of it is getScreeningResult's to decide.
+         *
+         *     Read as the candidate themselves. A session that is not theirs, or is a
+         *     practice session, is answered exactly like one that does not exist, so
+         *     a screening caller cannot reach a practice session by its id and no
+         *     candidate learns of another's.
+         */
+        get: operations["getScreeningSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/screening/sessions/{sessionId}/result": {
         parameters: {
             query?: never;
@@ -3634,6 +3664,25 @@ export interface components {
              * @description When somebody answered. Absent while the state is requested.
              */
             decided_at?: string;
+        };
+        /**
+         * @description A screening session as its candidate sees it while preparing: where it
+         *     is and who it is for. Never anything about how it will be evaluated.
+         */
+        ScreeningSessionView: {
+            /** Format: uuid */
+            session_id: string;
+            /**
+             * Format: uuid
+             * @description The campaign, for the accommodation requests that are made against it.
+             */
+            campaign_id: string;
+            /** @description The session's lifecycle state, for example composing, ready, composition_failed, expired or in_progress. */
+            state: string;
+            employer: string;
+            role?: string;
+            /** @description Present when composing failed, as a reference the candidate can quote to the employer. */
+            failure_code?: string;
         };
         /**
          * @description A campaign's pinned disclosure as the candidate reads it. Every word a
@@ -7498,6 +7547,32 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getScreeningSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningSessionView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getScreeningResult: {

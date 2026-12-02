@@ -2604,6 +2604,43 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /screening/sessions/{sessionId}:
+    get:
+      tags: [recruiting]
+      operationId: getScreeningSession
+      x-prepeet-capability: session.participate
+      summary: The candidate's own screening session, as they prepare for it
+      description: |
+        Where the candidate's screening interview is: composing until the
+        campaign's configuration has been composed into a session, then ready,
+        and on from there. It names the employer and the role so the prepare
+        screen can say who the interview is for, and nothing about how it will
+        be scored: the evaluation belongs to the hiring team, and what the
+        candidate may see of it is getScreeningResult's to decide.
+
+        Read as the candidate themselves. A session that is not theirs, or is a
+        practice session, is answered exactly like one that does not exist, so
+        a screening caller cannot reach a practice session by its id and no
+        candidate learns of another's.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The session.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScreeningSessionView"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /screening/sessions/{sessionId}/result:
     get:
       tags: [recruiting]
@@ -5725,6 +5762,27 @@ components:
           type: string
           format: date-time
           description: When somebody answered. Absent while the state is requested.
+
+    ScreeningSessionView:
+      type: object
+      description: |
+        A screening session as its candidate sees it while preparing: where it
+        is and who it is for. Never anything about how it will be evaluated.
+      required: [session_id, campaign_id, state, employer]
+      properties:
+        session_id: { type: string, format: uuid }
+        campaign_id:
+          type: string
+          format: uuid
+          description: The campaign, for the accommodation requests that are made against it.
+        state:
+          type: string
+          description: The session's lifecycle state, for example composing, ready, composition_failed, expired or in_progress.
+        employer: { type: string }
+        role: { type: string }
+        failure_code:
+          type: string
+          description: Present when composing failed, as a reference the candidate can quote to the employer.
 
     ScreeningDisclosure:
       type: object

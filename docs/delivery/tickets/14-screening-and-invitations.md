@@ -153,6 +153,22 @@ disclosure is checked for the ten required areas. That is recorded as a finding 
 [practice implementation review](../practice-implementation-review-2026-09-28.md) and waits on
 TEN-06's purpose and disclosure policy.
 
+**Consent gate, 2026-12-02.** The second box now stands on enforcement. A campaign cannot open
+without pinning a `screening_disclosure` (`requiredArtifacts`), and opening reads it with
+`ParseDisclosure`: all ten areas, at least one purpose, at least one required, no purpose asked
+twice, and model improvement never required; a reference that resolves to another kind is refused.
+`contentctl` runs the same parse, so an incomplete disclosure does not reach published. At start,
+before a re-invitation is claimed or anything written, the adapter reads the campaign's pinned
+disclosure by digest. The candidate's version and digest must be that pin's
+(`DISCLOSURE_NOT_CURRENT`), and `Disclosure.Admit` refuses a required purpose refused
+(`CONSENT_REFUSED`) or unanswered (`CONSENT_MISSING`) and an answer to anything not asked
+(`CONSENT_PURPOSE_UNKNOWN`). Admitted decisions are stored with `Required` taken from the disclosure,
+never from the request. A campaign opened before a disclosure was required admits nobody (409). All
+of it is proven against PostgreSQL (`cmd/api/screening_consent_integration_test.go`), and the three
+refusal tests fail with the gate removed. DEC-32 records what a refusal leaves behind. Still open:
+no candidate screen shows a disclosure or asks these questions, and no disclosure has been authored
+or legally approved (TEN-06), so no campaign can open until one is.
+
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md)
 
 ---

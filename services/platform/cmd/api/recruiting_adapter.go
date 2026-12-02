@@ -162,6 +162,7 @@ func (p publishedArtifacts) PublishedArtifact(ctx context.Context, tenantID, ref
 		Type:      artifact.Type,
 		Digest:    artifact.Digest,
 		Version:   artifact.Version,
+		Body:      artifact.Body,
 	}, nil
 }
 

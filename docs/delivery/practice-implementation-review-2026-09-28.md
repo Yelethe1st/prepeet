@@ -358,6 +358,9 @@ Two findings beyond documentation:
   not required. A candidate who refuses the interview itself still gets a screening session, and no
   disclosure is checked for the required areas. SCR-02 records it; the fix is TEN-06's purpose and
   disclosure policy, and it has to land before screening runs for an employer.
+  *Since enforced (SCR-02, DEC-32): a campaign pins a disclosure that covers every area and marks
+  its purposes required or optional, and a start that refuses or leaves unanswered a required
+  purpose creates no session. No screen asks the candidate yet.*
 - **Billing overcounts.** ADR-0014 says the first sixty seconds and any session we interrupted are
   never billable; no path applies that credit (TEN-08). *Since fixed for both cases the platform
   can see (DEC-31); a transport fault that ends by grace expiry is still billed.*

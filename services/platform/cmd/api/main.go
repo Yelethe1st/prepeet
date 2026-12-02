@@ -191,7 +191,7 @@ func main() {
 		recruiting.NewStore(pool), identityService,
 		tenantadmin.NewSettingsStore(pool),
 		catalog.NewService(registrySource{registry: content.NewStore(pool)}),
-		interview.NewStore(pool), evaluation.NewStore(pool))
+		interview.NewStore(pool), evaluation.NewStore(pool), content.NewStore(pool))
 
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identityAdapter{

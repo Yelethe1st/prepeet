@@ -903,3 +903,35 @@ today records it.
 - [ ] A session our transport broke is credited even when it ends by grace expiry.
 
 **Spec** [ADR-0014](../../architecture/decisions/0014-billing-unit-and-quota-behaviour.md)
+
+---
+
+### DEC-32 · Decide what a refused screening consent leaves behind
+
+**Depends on** SCR-02, DEC-11 · **Blocks** nothing · **Provisional** 2026-12-02
+
+The screening start now refuses a candidate who declines, or leaves unanswered, a purpose the
+campaign's disclosure marks required. Three things the brief does not settle had to be decided.
+
+**A refused start writes nothing.** No acceptance, no decisions, no session, and no re-invitation
+claimed. An acceptance row reads as agreement to the disclosure, and writing one beside a refusal
+would put a record of consent next to the absence of it. The cost: the employer has no row saying
+a candidate looked at the disclosure and said no. The invitation stays accepted and the candidate
+can answer again, so nothing is lost that they cannot redo, but the refusal itself is not evidence
+anyone can read. Recording it would need a separate refusal record rather than an acceptance.
+
+**A disclosure must require at least one purpose.** One that requires nothing admits a candidate
+who agreed to nothing, which is the state the gate exists to end. Which purpose that is, and its
+wording, is the employer's and counsel's to write (TEN-06); the platform only refuses a disclosure
+with none.
+
+**A campaign opened before a disclosure was required admits nobody.** It has nothing to show and
+nothing to gate on. Pins are immutable, so it cannot be given one; a recruiter opens a new campaign.
+No employer runs screening yet, so this strands nothing real.
+
+**Done when**
+- [x] A required purpose refused or unanswered creates no session and writes nothing, held by test.
+- [ ] Whether a refusal should be recorded for the employer is decided with legal, and recorded if so.
+
+**Spec** [responsible-hiring.md](../../security/responsible-hiring.md) ·
+[screen-mode.md](../../product/screen-mode.md)

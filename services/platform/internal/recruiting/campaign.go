@@ -51,7 +51,7 @@ const (
 // every session's bundle asserted identical configuration. Equivalent
 // opportunity within a campaign is only checkable if what was offered is
 // frozen, so the catalogue is frozen with everything else.
-var requiredArtifacts = []string{"rubric", "calibration", "persona", "plan", "catalogue"}
+var requiredArtifacts = []string{"rubric", "calibration", "persona", "plan", "catalogue", DisclosureArtifactType}
 
 // Errors a caller is expected to distinguish. Each maps to a different thing
 // the recruiter has to do next, which is the test of whether a distinct error
@@ -64,6 +64,9 @@ var (
 	// determination. Nobody's next move is in the product: ADR-0020 makes this
 	// the refusal that keeps DEC-11 honest, and it is answered by counsel.
 	ErrNoDetermination = errors.New("recruiting: no legal determination for this jurisdiction")
+	// ErrWrongArtifactType means the reference resolves to a published
+	// artifact of another kind than the one it was chosen for.
+	ErrWrongArtifactType = errors.New("recruiting: the artifact is not of the kind it was chosen as")
 	// ErrIncompleteConfiguration means a required artifact kind is unpinned.
 	ErrIncompleteConfiguration = errors.New("recruiting: the campaign configuration is incomplete")
 	// ErrNotDraft means the campaign has already opened. Reopening would
@@ -83,6 +86,9 @@ type Artifact struct {
 	// a campaign pins it for the same reason.
 	Digest  string
 	Version string
+	// Body is the published bytes. Read only for the kinds opening has to
+	// validate, today the disclosure.
+	Body []byte
 }
 
 // Determination is one jurisdiction's answers under ADR-0020.
@@ -203,6 +209,16 @@ func (s *Service) ResolveOpening(ctx context.Context, campaign Campaign, request
 			// The reference is named and the error wrapped, because a recruiter
 			// with four unpublished artifacts needs to know which one this is.
 			return Opening{}, fmt.Errorf("%w: %s", ErrNotPublished, request.Reference)
+		}
+		if kind == DisclosureArtifactType {
+			// Read here, not first at a candidate's start: a disclosure that
+			// cannot be shown or cannot gate is a campaign that cannot open.
+			if artifact.Type != DisclosureArtifactType {
+				return Opening{}, fmt.Errorf("%w: %s is a %s", ErrWrongArtifactType, request.Reference, artifact.Type)
+			}
+			if _, err := ParseDisclosure(artifact.Body); err != nil {
+				return Opening{}, fmt.Errorf("%s: %w", request.Reference, err)
+			}
 		}
 		pins = append(pins, Pin{
 			Type:      kind,

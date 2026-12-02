@@ -72,9 +72,9 @@ func RequiredDisclosureAreas() []string {
 
 // Purpose is one kind of processing a campaign asks about.
 type Purpose struct {
-	Name string
+	Name string `json:"name"`
 	// Required says whether the interview can happen without it.
-	Required bool
+	Required bool `json:"required"`
 }
 
 // ConsentDecision is one candidate's answer about one purpose.

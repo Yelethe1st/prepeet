@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/identity"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
@@ -31,13 +33,17 @@ type screeningAdapter struct {
 	catalogue *catalog.Service
 	sessions  *interview.Store
 	results   *evaluation.Store
+	// registry reads the disclosure a campaign pinned, by digest, so the
+	// consent gate decides from the employer's published words rather than
+	// from what the candidate's browser says it showed.
+	registry *content.Store
 }
 
 func newScreeningAdapter(store *recruiting.Store, id *identity.Service,
 	settings *tenantadmin.SettingsStore, catalogue *catalog.Service,
-	sessions *interview.Store, results *evaluation.Store) screeningAdapter {
+	sessions *interview.Store, results *evaluation.Store, registry *content.Store) screeningAdapter {
 	return screeningAdapter{store: store, identity: id, settings: settings,
-		catalogue: catalogue, sessions: sessions, results: results}
+		catalogue: catalogue, sessions: sessions, results: results, registry: registry}
 }
 
 var _ api.ScreeningInvitations = screeningAdapter{}
@@ -157,6 +163,14 @@ func (a screeningAdapter) StartScreeningSession(ctx context.Context, candidateID
 		return api.StartedScreeningSession{}, api.ErrCampaignNotOpen
 	}
 
+	// The consent gate, before anything is claimed or written: a refusal here
+	// must not spend a re-invitation, and must leave no acceptance behind that
+	// reads as agreement.
+	disclosure, decisions, err := a.admit(ctx, accepted, input)
+	if err != nil {
+		return api.StartedScreeningSession{}, err
+	}
+
 	// One session per accepted invitation. A candidate who already has a
 	// screening session for this campaign is starting again, which the platform
 	// never lets them do on their own: a recruiter must have authorized a
@@ -179,14 +193,10 @@ func (a screeningAdapter) StartScreeningSession(ctx context.Context, candidateID
 	// a session nobody consented to.
 	acceptance, err := recruiting.NewAcceptance(recruiting.AcceptanceRequest{
 		TenantID: accepted.TenantID, CampaignID: accepted.CampaignID, CandidateID: candidateID,
-		DisclosureVersion: input.DisclosureVersion, DisclosureDigest: input.DisclosureDigest,
+		DisclosureVersion: disclosure.Version, DisclosureDigest: disclosure.Digest,
 	})
 	if err != nil {
 		return api.StartedScreeningSession{}, api.Invalid("disclosure_digest", "DISCLOSURE_INVALID", err.Error())
-	}
-	decisions := make([]recruiting.ConsentDecision, 0, len(input.Consents))
-	for _, consent := range input.Consents {
-		decisions = append(decisions, recruiting.ConsentDecision{Purpose: consent.Purpose, Granted: consent.Granted})
 	}
 	if err := a.store.RecordAcceptance(ctx, acceptance, decisions); err != nil {
 		return api.StartedScreeningSession{}, err
@@ -202,7 +212,7 @@ func (a screeningAdapter) StartScreeningSession(ctx context.Context, candidateID
 		// records which campaign the session belongs to rather than a second
 		// source of configuration.
 		BlueprintID:    "campaign/" + accepted.CampaignID,
-		ConsentVersion: input.DisclosureVersion,
+		ConsentVersion: disclosure.Version,
 	}
 	actor := interview.Actor{ID: candidateID, Type: "user"}
 	if err := a.sessions.Create(ctx, session, actor); err != nil {
@@ -227,6 +237,69 @@ func (a screeningAdapter) StartScreeningSession(ctx context.Context, candidateID
 	a.fulfilGrantedAccommodations(ctx, accepted.TenantID, accepted.CampaignID, candidateID, composing.ID)
 
 	return api.StartedScreeningSession{SessionID: composing.ID, State: string(composing.State)}, nil
+}
+
+// admit is SCR-02's consent gate for one start.
+//
+// The campaign's pinned disclosure is the authority on what was asked and
+// what is required. The candidate's request must name exactly that version
+// and digest, because recording consent against whatever digest a browser
+// sends would record consent to text the employer may never have published.
+// Their answers then pass the disclosure's own gate, which stamps each with
+// whether it was required: the request cannot say what is optional.
+//
+// A campaign with no disclosure pinned was opened before one was required,
+// and admits nobody: it has nothing to show a candidate and nothing to gate
+// on, which is the same situation as a campaign no longer open.
+func (a screeningAdapter) admit(ctx context.Context, accepted recruiting.Invitation, input api.ScreeningStart) (recruiting.Pin, []recruiting.ConsentDecision, error) {
+	pins, err := a.store.CampaignPins(ctx, accepted.TenantID, accepted.CampaignID)
+	if err != nil {
+		return recruiting.Pin{}, nil, err
+	}
+	var pinned *recruiting.Pin
+	for i := range pins {
+		if pins[i].Type == recruiting.DisclosureArtifactType {
+			pinned = &pins[i]
+		}
+	}
+	if pinned == nil {
+		return recruiting.Pin{}, nil, api.ErrCampaignNotOpen
+	}
+	if input.DisclosureDigest != pinned.Digest || input.DisclosureVersion != pinned.Version {
+		return recruiting.Pin{}, nil, api.Invalid("disclosure_digest", "DISCLOSURE_NOT_CURRENT",
+			"This is not the disclosure this campaign shows. Reload it, read it, and answer again.")
+	}
+
+	artifact, err := a.registry.GetByDigest(ctx, pinned.Digest, accepted.TenantID)
+	if err != nil {
+		return recruiting.Pin{}, nil, fmt.Errorf("reading the pinned disclosure: %w", err)
+	}
+	disclosure, err := recruiting.ParseDisclosure(artifact.Body)
+	if err != nil {
+		// Validated at opening, so this is a pinned body that no longer reads:
+		// a fault, not a candidate's mistake.
+		return recruiting.Pin{}, nil, fmt.Errorf("reading the pinned disclosure: %w", err)
+	}
+
+	answers := make([]recruiting.Answer, 0, len(input.Consents))
+	for _, consent := range input.Consents {
+		answers = append(answers, recruiting.Answer{Purpose: consent.Purpose, Granted: consent.Granted})
+	}
+	decisions, err := disclosure.Admit(answers)
+	switch {
+	case errors.Is(err, recruiting.ErrConsentRefused):
+		return recruiting.Pin{}, nil, api.Invalid("consents", "CONSENT_REFUSED",
+			"This interview cannot go ahead without the consents it marks as required.")
+	case errors.Is(err, recruiting.ErrConsentMissing):
+		return recruiting.Pin{}, nil, api.Invalid("consents", "CONSENT_MISSING",
+			"Answer every consent the interview marks as required.")
+	case errors.Is(err, recruiting.ErrUnknownPurpose):
+		return recruiting.Pin{}, nil, api.Invalid("consents", "CONSENT_PURPOSE_UNKNOWN",
+			"Answer each consent the disclosure asks about, once, and nothing else.")
+	case err != nil:
+		return recruiting.Pin{}, nil, err
+	}
+	return *pinned, decisions, nil
 }
 
 // fulfilGrantedAccommodations records every granted adjustment as applied to the

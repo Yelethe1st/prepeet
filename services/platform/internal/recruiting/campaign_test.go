@@ -2,7 +2,9 @@ package recruiting_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,7 +61,24 @@ func publishedSet() map[string]recruiting.Artifact {
 		"persona/neutral":     {Reference: "persona/neutral", Type: "persona", Digest: digest('c'), Version: "1.0.0"},
 		"plan/standard-45":    {Reference: "plan/standard-45", Type: "plan", Digest: digest('d'), Version: "2.0.0"},
 		"catalog":             {Reference: "catalog", Type: "catalogue", Digest: digest('e'), Version: "1.0.0"},
+		"disclosure/acme-gb": {
+			Reference: "disclosure/acme-gb", Type: "screening_disclosure", Digest: digest('f'),
+			Version: "1.0.0", Body: completeDisclosure(),
+		},
 	}
+}
+
+// completeDisclosure is a disclosure an opening accepts.
+func completeDisclosure() []byte {
+	sections := map[string]string{}
+	for _, area := range recruiting.RequiredDisclosureAreas() {
+		sections[area] = "About " + area + "."
+	}
+	body, _ := json.Marshal(map[string]any{
+		"sections": sections,
+		"purposes": []map[string]any{{"name": "interview", "required": true}},
+	})
+	return body
 }
 
 // digest builds a digest in the shape content.DigestOf produces, which is
@@ -100,6 +119,59 @@ func fullPins() []recruiting.PinRequest {
 		{Type: "persona", Reference: "persona/neutral"},
 		{Type: "plan", Reference: "plan/standard-45"},
 		{Type: "catalogue", Reference: "catalog"},
+		{Type: "screening_disclosure", Reference: "disclosure/acme-gb"},
+	}
+}
+
+// pinsWithDisclosure is fullPins with the disclosure replaced.
+func pinsWithDisclosure(reference string) []recruiting.PinRequest {
+	pins := fullPins()
+	pins[len(pins)-1] = recruiting.PinRequest{Type: "screening_disclosure", Reference: reference}
+	return pins
+}
+
+// SCR-02: a campaign cannot open without telling its candidates what they
+// must be told, and without saying which consents its interview needs.
+func TestOpeningRefusesACampaignThatDisclosesNothing(t *testing.T) {
+	t.Parallel()
+	service := newService(
+		stubArtifacts{published: publishedSet()},
+		stubDeterminations{byJurisdiction: map[string]recruiting.Determination{"GB": gbDetermination()}},
+	)
+	_, err := service.ResolveOpening(context.Background(), draft(), fullPins()[:5])
+	if !errors.Is(err, recruiting.ErrIncompleteConfiguration) || !strings.Contains(err.Error(), "screening_disclosure") {
+		t.Fatalf("a campaign with no disclosure opened: %v", err)
+	}
+}
+
+func TestOpeningRefusesADisclosureThatCannotBeShown(t *testing.T) {
+	t.Parallel()
+	available := publishedSet()
+	incomplete := available["disclosure/acme-gb"]
+	incomplete.Reference = "disclosure/half"
+	incomplete.Body = []byte(`{"sections":{"employer":"Acme"},"purposes":[{"name":"interview","required":true}]}`)
+	available["disclosure/half"] = incomplete
+	service := newService(
+		stubArtifacts{published: available},
+		stubDeterminations{byJurisdiction: map[string]recruiting.Determination{"GB": gbDetermination()}},
+	)
+	_, err := service.ResolveOpening(context.Background(), draft(), pinsWithDisclosure("disclosure/half"))
+	if !errors.Is(err, recruiting.ErrDisclosureIncomplete) {
+		t.Fatalf("an incomplete disclosure was pinned: %v", err)
+	}
+}
+
+func TestOpeningRefusesSomethingElsePinnedAsTheDisclosure(t *testing.T) {
+	// The reference resolves and is published; it is a rubric. Pinned as the
+	// disclosure, every candidate would be shown a rubric and asked nothing.
+	t.Parallel()
+	service := newService(
+		stubArtifacts{published: publishedSet()},
+		stubDeterminations{byJurisdiction: map[string]recruiting.Determination{"GB": gbDetermination()}},
+	)
+	_, err := service.ResolveOpening(context.Background(), draft(), pinsWithDisclosure("rubric/backend-v3"))
+	if !errors.Is(err, recruiting.ErrWrongArtifactType) {
+		t.Fatalf("a rubric was pinned as the disclosure: %v", err)
 	}
 }
 

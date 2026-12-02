@@ -2501,9 +2501,16 @@ paths:
         not leaked to one who was not.
 
         The session is composed against the campaign's pinned configuration, not
-        the platform default. The consent decisions the candidate makes are
-        recorded with the acceptance; the required-consent gate activates once a
-        campaign configures the purposes it asks about, which is its own work.
+        the platform default. The disclosure version and digest must be the ones
+        the campaign pinned (DISCLOSURE_NOT_CURRENT otherwise), and the consents
+        pass the pinned disclosure's gate before anything is written: every
+        purpose it marks required must be granted (CONSENT_REFUSED,
+        CONSENT_MISSING), and an answer to a purpose it did not ask, or a second
+        answer to one it did, is refused (CONSENT_PURPOSE_UNKNOWN). Optional
+        purposes may be refused or left unanswered. A refused start records
+        nothing and creates no session; an admitted one records each decision
+        with whether the disclosure required it. A campaign that pinned no
+        disclosure admits no session and answers 409.
       requestBody:
         required: true
         content:

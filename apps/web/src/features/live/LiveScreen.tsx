@@ -24,11 +24,104 @@ import { InterviewSurface } from "./InterviewSurface";
 import { ReconnectionOverlay } from "./ReconnectionOverlay";
 import {
   completeInterview,
+  completeScreening,
   getInterview,
+  getScreeningLive,
+  replayEvents,
+  replayScreeningEvents,
   resumeInterview,
+  resumeScreening,
   sendEvents,
-  type InterviewSession,
+  sendScreeningEvents,
+  type Replay,
+  type SurfaceSession,
 } from "./api";
+import type { AckView, WireEvent } from "@/lib/rtc/timeline";
+
+/** What the live room reads of a session, whichever mode it is. */
+export interface LiveSession extends SurfaceSession {
+  state: string;
+  cursor?: { connection_epoch: number; accepted_sequence: number };
+}
+
+/**
+ * The routes one mode's live room speaks to. Practice and screening run the
+ * same protocol on separate routes (IAM-06), so the room is written once and
+ * told which routes are its own; neither can reach the other's sessions.
+ */
+export interface LiveApi {
+  read: (sessionId: string) => Promise<LiveSession>;
+  resume: (sessionId: string) => Promise<{
+    realtime: { url: string; token: string };
+    /** The epoch the new connection speaks, when the answer says. */
+    epoch?: number;
+    acceptedSequence: number;
+    /** The session, when the answer carries it; otherwise it is read. */
+    session?: LiveSession;
+  }>;
+  send: (
+    sessionId: string,
+    epoch: number,
+    events: WireEvent[],
+  ) => Promise<AckView>;
+  replay: Replay;
+  complete: (
+    sessionId: string,
+    epoch: number,
+    finalSequence: number,
+  ) => Promise<unknown>;
+  /** Where the candidate lands once the interview is over. */
+  completeHref: (sessionId: string) => string;
+  /** Where the candidate goes back to when joining fails. */
+  prepareHref: (sessionId: string) => string;
+}
+
+// Each entry calls through at call time, so the imported function is the
+// one in force when it runs.
+export const practiceLive: LiveApi = {
+  read: (sessionId) => getInterview(sessionId),
+  resume: async (sessionId) => {
+    const resumed = await resumeInterview(sessionId);
+    return {
+      realtime: resumed.realtime,
+      epoch: resumed.session.cursor?.connection_epoch,
+      acceptedSequence: resumed.recovery.accepted_sequence,
+      session: resumed.session,
+    };
+  },
+  send: (sessionId, epoch, events) => sendEvents(sessionId, epoch, events),
+  replay: (sessionId, afterEpoch, afterSequence) =>
+    replayEvents(sessionId, afterEpoch, afterSequence),
+  complete: (sessionId, epoch, finalSequence) =>
+    completeInterview(sessionId, epoch, finalSequence),
+  completeHref: (sessionId) => `/session/${sessionId}/complete`,
+  prepareHref: (sessionId) => `/session/${sessionId}/prepare`,
+};
+
+export const screeningLive: LiveApi = {
+  read: async (sessionId) => {
+    const view = await getScreeningLive(sessionId);
+    return { mode: "screening", state: view.state, cursor: view.cursor };
+  },
+  resume: async (sessionId) => {
+    const resumed = await resumeScreening(sessionId);
+    return {
+      realtime: resumed.realtime,
+      epoch: resumed.connection_epoch,
+      acceptedSequence: resumed.recovery.accepted_sequence,
+    };
+  },
+  send: (sessionId, epoch, events) =>
+    sendScreeningEvents(sessionId, epoch, events),
+  replay: (sessionId, afterEpoch, afterSequence) =>
+    replayScreeningEvents(sessionId, afterEpoch, afterSequence),
+  complete: (sessionId, epoch, finalSequence) =>
+    completeScreening(sessionId, epoch, finalSequence),
+  // The prepare page says where a screening session stands once it has
+  // been submitted; there is no separate receipt screen for screening.
+  completeHref: (sessionId) => `/screening/session/${sessionId}/prepare`,
+  prepareHref: (sessionId) => `/screening/session/${sessionId}/prepare`,
+};
 
 /**
  * The live route's connection shell - RTC-01's joining and RTC-03's
@@ -53,7 +146,14 @@ type Phase =
   | { kind: "superseded" }
   | { kind: "unresumable" };
 
-export function LiveScreen({ sessionId }: { sessionId: string }) {
+export function LiveScreen({
+  sessionId,
+  routes = practiceLive,
+}: {
+  sessionId: string;
+  /** The mode's routes; practice's unless the page says otherwise. */
+  routes?: LiveApi;
+}) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "connecting" });
   const [recovering, setRecovering] = useState<Extract<
@@ -62,7 +162,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
   > | null>(null);
   const [recovered, setRecovered] = useState(false);
 
-  const [session, setSession] = useState<InterviewSession | null>(null);
+  const [session, setSession] = useState<LiveSession | null>(null);
   const connection = useRef<LiveConnection | null>(null);
   const timeline = useRef<Timeline | null>(null);
   const recovery = useRef<Recovery | null>(null);
@@ -153,20 +253,20 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
     // established event that moves the interview to running.
     const open = (epoch: number): void => {
       const line = new Timeline({
-        post: (forEpoch, events) => sendEvents(sessionId, forEpoch, events),
+        post: (forEpoch, events) => routes.send(sessionId, forEpoch, events),
         epoch,
       });
       timeline.current = line;
       recovery.current = new Recovery({
         resume: async () => {
-          const resumed = await resumeInterview(sessionId);
+          const resumed = await routes.resume(sessionId);
           return {
             grant: {
               url: resumed.realtime.url,
               token: resumed.realtime.token,
             },
-            epoch: resumed.session.cursor?.connection_epoch ?? epoch + 1,
-            previousAccepted: resumed.recovery.accepted_sequence,
+            epoch: resumed.epoch ?? epoch + 1,
+            previousAccepted: resumed.acceptedSequence,
           };
         },
         reconnect: connect,
@@ -214,7 +314,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
       // read that fails does not block joining; start opens epoch one.
       let epoch = 1;
       try {
-        const current = await getInterview(sessionId);
+        const current = await routes.read(sessionId);
         epoch = current?.cursor?.connection_epoch ?? 1;
         if (current && !cancelled) {
           setSession(current);
@@ -229,9 +329,9 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
     // No stashed grant: a refresh, a restored laptop, an expired pass. The
     // session is still the server's, so resume is the front door back in.
     const joinByResume = async (): Promise<void> => {
-      let resumed: Awaited<ReturnType<typeof resumeInterview>>;
+      let resumed: Awaited<ReturnType<LiveApi["resume"]>>;
       try {
-        resumed = await resumeInterview(sessionId);
+        resumed = await routes.resume(sessionId);
       } catch (error) {
         const code = error instanceof ApiError ? error.code : "";
         if (code === "SESSION_NOT_RESUMABLE") {
@@ -250,9 +350,20 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
         token: resumed.realtime.token,
       });
       if (!cancelled) {
-        setSession(resumed.session);
+        if (resumed.session) {
+          setSession(resumed.session);
+        } else {
+          // The answer carried no session; the framing is a read away, and
+          // a failed read leaves the minimal surface rather than no room.
+          void routes
+            .read(sessionId)
+            .then((current) => {
+              if (!cancelled) setSession(current);
+            })
+            .catch(() => undefined);
+        }
       }
-      open(resumed.session.cursor?.connection_epoch ?? 1);
+      open(resumed.epoch ?? 1);
       setPhase({ kind: "live" });
     };
 
@@ -300,7 +411,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
       void connection.current?.end();
       connection.current = null;
     };
-  }, [sessionId]);
+  }, [sessionId, routes]);
 
   useEffect(() => {
     if (phase.kind !== "live") return;
@@ -310,7 +421,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
       if (reading) return;
       reading = true;
       try {
-        const current = await getInterview(sessionId);
+        const current = await routes.read(sessionId);
         if (cancelled || !current) return;
         const finished = [
           "finalizing",
@@ -332,7 +443,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
           await live?.end();
         } finally {
           setPhase({ kind: "ended" });
-          router.replace(`/session/${sessionId}/complete`);
+          router.replace(routes.completeHref(sessionId));
         }
       } catch {
         // A temporary status-read failure leaves the live conversation intact.
@@ -345,7 +456,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [phase.kind, router, sessionId]);
+  }, [phase.kind, router, sessionId, routes]);
 
   const endInterview = async (): Promise<void> => {
     recovery.current?.cancel();
@@ -361,17 +472,17 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
     // flaky request converges. A session that never established (no
     // cursor) has nothing to seal; practice is the honest landing.
     try {
-      const session = await getInterview(sessionId);
+      const session = await routes.read(sessionId);
       if (session.cursor) {
-        await completeInterview(
+        await routes.complete(
           sessionId,
           session.cursor.connection_epoch,
           session.cursor.accepted_sequence,
         );
       }
-      router.push(`/session/${sessionId}/complete`);
+      router.push(routes.completeHref(sessionId));
     } catch {
-      router.push(`/session/${sessionId}/complete`);
+      router.push(routes.completeHref(sessionId));
     }
   };
 
@@ -410,7 +521,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
         </p>
         <a
           className="text-sm font-semibold text-primary underline"
-          href={`/session/${sessionId}/prepare`}
+          href={routes.prepareHref(sessionId)}
         >
           Back to the prepare screen
         </a>
@@ -432,7 +543,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
         </p>
         <a
           className="text-sm font-semibold text-primary underline"
-          href={`/session/${sessionId}/complete`}
+          href={routes.completeHref(sessionId)}
         >
           See where your session stands
         </a>
@@ -467,7 +578,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
         </p>
         <a
           className="text-sm font-semibold text-primary underline"
-          href={`/session/${sessionId}/complete`}
+          href={routes.completeHref(sessionId)}
         >
           See where your session stands
         </a>
@@ -476,7 +587,12 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
   }
 
   if (phase.kind === "failed") {
-    return <Failed failure={phase.failure} sessionId={sessionId} />;
+    return (
+      <Failed
+        failure={phase.failure}
+        prepareHref={routes.prepareHref(sessionId)}
+      />
+    );
   }
 
   if (phase.kind === "ended") {
@@ -502,6 +618,7 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
         <InterviewSurface
           sessionId={sessionId}
           session={session}
+          replay={routes.replay}
           mic={micControl}
           subscribeSpeakers={subscribeSpeakers}
           paused={recovering !== null}
@@ -518,8 +635,8 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
         // the framing is missing. A minimal surface beats a refusal.
         <div className="max-w-[560px] space-y-4">
           <p className="rounded-md border border-success-border bg-success-soft px-4 py-3 text-sm text-success-fg">
-            You are live. Recording is on, exactly as you consented on the
-            prepare screen.
+            You are live. Recording is on, exactly as you consented before
+            starting.
           </p>
           <p className="text-sm text-fg-2">
             Your microphone releases the moment you end or leave, whichever
@@ -548,10 +665,10 @@ export function LiveScreen({ sessionId }: { sessionId: string }) {
 
 function Failed({
   failure,
-  sessionId,
+  prepareHref,
 }: {
   failure: ConnectionFailure["kind"];
-  sessionId: string;
+  prepareHref: string;
 }) {
   const named: Record<
     ConnectionFailure["kind"],
@@ -582,7 +699,7 @@ function Failed({
       <p className="text-sm text-fg-2">Nothing was recorded.</p>
       <a
         className="text-sm font-semibold text-primary underline"
-        href={`/session/${sessionId}/prepare`}
+        href={prepareHref}
       >
         Back to the prepare screen
       </a>

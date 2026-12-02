@@ -620,6 +620,25 @@ func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string)
 // the candidate-owner policy, and a coincidence that holds is still a
 // coincidence to build on.
 func (a interviewAdapter) CompleteInterview(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (api.CompletionReceiptView, error) {
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.CompletionReceiptView{}, err
+	}
+	return a.seal(ctx, userID, sessionID, epoch, finalSequence)
+}
+
+// CompleteScreening seals the caller's own screening session. The seal is
+// written under the session's own tenant, which seal reads from the session
+// rather than from the caller, so the hiring team can read it.
+func (a interviewAdapter) CompleteScreening(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (api.CompletionReceiptView, error) {
+	if _, err := a.screeningOwned(ctx, userID, sessionID); err != nil {
+		return api.CompletionReceiptView{}, err
+	}
+	return a.seal(ctx, userID, sessionID, epoch, finalSequence)
+}
+
+// seal is the candidate's completion for either mode, once the route has
+// proven the session is the caller's and of its own mode.
+func (a interviewAdapter) seal(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (api.CompletionReceiptView, error) {
 	session, err := a.sessions.SessionForAgent(ctx, sessionID, userID)
 	if errors.Is(err, interview.ErrNotFound) {
 		return api.CompletionReceiptView{}, api.ErrSessionMissing
@@ -670,6 +689,25 @@ func completionView(receipt interview.Receipt) api.CompletionReceiptView {
 
 // IngestEvents accepts one control batch under the owner's practice scope.
 func (a interviewAdapter) IngestEvents(ctx context.Context, userID, sessionID string, epoch int, events []api.ControlEventIn) (api.ControlAck, error) {
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.ControlAck{}, err
+	}
+	return a.ingest(ctx, sessionID, "practice", userID, "", epoch, events)
+}
+
+// IngestScreeningEvents accepts one control batch for the caller's own
+// screening session, written under the employer's tenant: a screening
+// conversation is a hiring record, and one written under the candidate's
+// authority would be invisible to the people who ran the campaign.
+func (a interviewAdapter) IngestScreeningEvents(ctx context.Context, userID, sessionID string, epoch int, events []api.ControlEventIn) (api.ControlAck, error) {
+	session, err := a.screeningOwned(ctx, userID, sessionID)
+	if err != nil {
+		return api.ControlAck{}, err
+	}
+	return a.ingest(ctx, sessionID, "screening", userID, session.TenantID, epoch, events)
+}
+
+func (a interviewAdapter) ingest(ctx context.Context, sessionID, mode, userID, tenantID string, epoch int, events []api.ControlEventIn) (api.ControlAck, error) {
 	batch := make([]interview.ControlEvent, 0, len(events))
 	for _, event := range events {
 		batch = append(batch, interview.ControlEvent{
@@ -677,7 +715,7 @@ func (a interviewAdapter) IngestEvents(ctx context.Context, userID, sessionID st
 			Type: event.Type, Payload: event.Payload, OccurredAt: event.OccurredAt,
 		})
 	}
-	ack, err := a.events.Ingest(ctx, sessionID, "practice", userID, "", epoch, batch)
+	ack, err := a.events.Ingest(ctx, sessionID, mode, userID, tenantID, epoch, batch)
 	switch {
 	case errors.Is(err, interview.ErrNotFound):
 		return api.ControlAck{}, api.ErrSessionMissing
@@ -742,7 +780,24 @@ func (a interviewAdapter) Transcript(ctx context.Context, userID, sessionID stri
 
 // ReplayEvents answers the durable timeline after a cursor.
 func (a interviewAdapter) ReplayEvents(ctx context.Context, userID, sessionID string, afterEpoch, afterSequence int) ([]api.ControlEventOut, error) {
-	replayed, err := a.events.Replay(ctx, sessionID, "practice", userID, "", afterEpoch, afterSequence)
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return nil, err
+	}
+	return a.replay(ctx, sessionID, "practice", userID, "", afterEpoch, afterSequence)
+}
+
+// ReplayScreeningEvents answers the caller's own screening timeline, read
+// under the employer's tenant where it was written.
+func (a interviewAdapter) ReplayScreeningEvents(ctx context.Context, userID, sessionID string, afterEpoch, afterSequence int) ([]api.ControlEventOut, error) {
+	session, err := a.screeningOwned(ctx, userID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return a.replay(ctx, sessionID, "screening", userID, session.TenantID, afterEpoch, afterSequence)
+}
+
+func (a interviewAdapter) replay(ctx context.Context, sessionID, mode, userID, tenantID string, afterEpoch, afterSequence int) ([]api.ControlEventOut, error) {
+	replayed, err := a.events.Replay(ctx, sessionID, mode, userID, tenantID, afterEpoch, afterSequence)
 	if errors.Is(err, interview.ErrNotFound) {
 		return nil, api.ErrSessionMissing
 	}
@@ -804,115 +859,133 @@ func (g grantsPort) MintJoin(room, identity string, ttl time.Duration) (intervie
 	}, nil
 }
 
-// StartPractice runs the start command for the owner's practice session and
-// translates each distinct refusal onto the wire's stable codes.
-func (a interviewAdapter) StartPractice(ctx context.Context, userID, sessionID string) (api.StartedInterview, error) {
-	started, err := a.starter.Start(ctx, sessionID, "practice", userID, "")
+// practiceOwned proves the session is the caller's own practice session.
+//
+// The owner scope the practice routes read under admits a candidate's
+// screening sessions as well as their practice ones (migration 0059), so a
+// read alone would let a practice route start, write into or seal a
+// screening interview under the candidate's own authority, and reserve the
+// employer's quota through the practice door. IAM-06 says each practice
+// route refuses the mode; this is that refusal, answered as not found so
+// the practice surface learns nothing about screening.
+func (a interviewAdapter) practiceOwned(ctx context.Context, userID, sessionID string) error {
+	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.ErrSessionMissing
+	}
+	if err != nil {
+		return err
+	}
+	if session.Mode != "practice" {
+		return api.ErrSessionMissing
+	}
+	return nil
+}
+
+// screeningOwned proves the session is the caller's own screening session
+// and answers it, so the caller can act under the tenant it names. The read
+// is the owner-scoped one: the tenant-scoped commands that follow do not
+// check the candidate themselves, so this read is their authorization.
+func (a interviewAdapter) screeningOwned(ctx context.Context, userID, sessionID string) (interview.Session, error) {
+	session, err := a.sessions.GetScreeningForCandidate(ctx, sessionID, userID)
+	if errors.Is(err, interview.ErrNotFound) {
+		return interview.Session{}, api.ErrSessionMissing
+	}
+	return session, err
+}
+
+// startRefusal translates each distinct start refusal onto the wire's
+// stable codes, the same for practice and screening.
+func startRefusal(err error) error {
 	switch {
 	case errors.Is(err, interview.ErrNotFound):
-		return api.StartedInterview{
-			Timing: api.TimingPolicyView{
-				PolicyVersion:         started.Timing.Version,
-				ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
-				MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
-			}}, api.ErrSessionMissing
+		return api.ErrSessionMissing
 	case errors.Is(err, interview.ErrStartExpired):
-		return api.StartedInterview{
-				Timing: api.TimingPolicyView{
-					PolicyVersion:         started.Timing.Version,
-					ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
-					MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
-				}}, &api.StartRefusedError{Code: "SESSION_EXPIRED",
-				Message: "This session has expired. Set up a fresh interview; nothing you configured is lost."}
+		return &api.StartRefusedError{Code: "SESSION_EXPIRED",
+			Message: "This session has expired. Set up a fresh interview; nothing you configured is lost."}
 	case errors.Is(err, interview.ErrStartAlreadyStarted):
-		return api.StartedInterview{
-				Timing: api.TimingPolicyView{
-					PolicyVersion:         started.Timing.Version,
-					ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
-					MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
-				}}, &api.StartRefusedError{Code: "SESSION_ALREADY_STARTED",
-				Message: "This session has already started."}
+		return &api.StartRefusedError{Code: "SESSION_ALREADY_STARTED",
+			Message: "This session has already started."}
 	case errors.Is(err, interview.ErrStartNotReady):
-		return api.StartedInterview{
-				Timing: api.TimingPolicyView{
-					PolicyVersion:         started.Timing.Version,
-					ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
-					MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
-				}}, &api.StartRefusedError{Code: "SESSION_NOT_READY",
-				Message: "This session is not ready to start yet."}
+		return &api.StartRefusedError{Code: "SESSION_NOT_READY",
+			Message: "This session is not ready to start yet."}
 	case errors.Is(err, interview.ErrStartQuotaExhausted):
-		return api.StartedInterview{
-				Timing: api.TimingPolicyView{
-					PolicyVersion:         started.Timing.Version,
-					ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
-					MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
-				}}, &api.StartRefusedError{Code: "QUOTA_EXHAUSTED",
-				Message: "This workspace is at capacity right now. The hiring team has been told; nothing you did caused this."}
-	case err != nil:
-		return api.StartedInterview{
-			Timing: api.TimingPolicyView{
-				PolicyVersion:         started.Timing.Version,
-				ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
-				MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
-			}}, err
+		return &api.StartRefusedError{Code: "QUOTA_EXHAUSTED",
+			Message: "This workspace is at capacity right now. The hiring team has been told; nothing you did caused this."}
 	}
+	return err
+}
 
-	session, err := a.GetPractice(ctx, userID, sessionID)
-	if err != nil {
-		return api.StartedInterview{
-			Timing: api.TimingPolicyView{
-				PolicyVersion:         started.Timing.Version,
-				ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
-				MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
-			}}, err
-	}
+func startedView(started interview.Started) api.StartedInterview {
 	return api.StartedInterview{
 		Timing: api.TimingPolicyView{
 			PolicyVersion:         started.Timing.Version,
 			ReconnectGraceSeconds: started.Timing.ReconnectGraceSeconds,
 			MaxOverrunSeconds:     started.Timing.MaxOverrunSeconds,
 		},
-		Session: session,
 		Realtime: api.RoomGrantView{
-			URL:       started.Grant.URL,
-			Room:      started.Grant.Room,
-			Token:     started.Grant.Token,
-			ExpiresAt: started.Grant.ExpiresAt,
+			URL: started.Grant.URL, Room: started.Grant.Room,
+			Token: started.Grant.Token, ExpiresAt: started.Grant.ExpiresAt,
 		},
-	}, nil
+	}
 }
 
-// ResumePractice opens the next connection attempt for the owner's practice
-// session, translating each refusal onto the wire's stable codes.
-func (a interviewAdapter) ResumePractice(ctx context.Context, userID, sessionID string) (api.ResumedInterview, error) {
-	resumed, err := a.resumer.Resume(ctx, sessionID, "practice", userID, "")
-	switch {
-	case errors.Is(err, interview.ErrNotFound):
-		return api.ResumedInterview{}, api.ErrSessionMissing
-	case errors.Is(err, interview.ErrResumeNotResumable):
-		return api.ResumedInterview{}, &api.StartRefusedError{Code: "SESSION_NOT_RESUMABLE",
-			Message: "No interview is in flight to resume. Start the session, or review what it already holds."}
-	case errors.Is(err, interview.ErrResumeGraceExpired):
-		return api.ResumedInterview{}, &api.StartRefusedError{Code: "GRACE_EXPIRED",
-			Message: "The reconnection window has passed. What you said was kept and is being finalized; nothing you did caused this."}
-	case errors.Is(err, interview.ErrEpochStale):
-		return api.ResumedInterview{}, &api.StartRefusedError{Code: "EPOCH_STALE",
-			Message: "Another connection resumed this session first. That connection owns it now."}
-	case err != nil:
-		return api.ResumedInterview{}, err
+// StartPractice runs the start command for the owner's practice session and
+// translates each distinct refusal onto the wire's stable codes.
+func (a interviewAdapter) StartPractice(ctx context.Context, userID, sessionID string) (api.StartedInterview, error) {
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.StartedInterview{}, err
 	}
-
+	started, err := a.starter.Start(ctx, sessionID, "practice", userID, "")
+	if err != nil {
+		return api.StartedInterview{}, startRefusal(err)
+	}
 	session, err := a.GetPractice(ctx, userID, sessionID)
 	if err != nil {
-		return api.ResumedInterview{}, err
+		return api.StartedInterview{}, err
 	}
+	view := startedView(started)
+	view.Session = session
+	return view, nil
+}
+
+// StartScreening runs the start command for the caller's own screening
+// session under the employer's tenant, where the quota it reserves lives.
+func (a interviewAdapter) StartScreening(ctx context.Context, userID, sessionID string) (api.StartedInterview, error) {
+	session, err := a.screeningOwned(ctx, userID, sessionID)
+	if err != nil {
+		return api.StartedInterview{}, err
+	}
+	started, err := a.starter.Start(ctx, sessionID, "screening", userID, session.TenantID)
+	if err != nil {
+		return api.StartedInterview{}, startRefusal(err)
+	}
+	return startedView(started), nil
+}
+
+// resumeRefusal translates each distinct resume refusal.
+func resumeRefusal(err error) error {
+	switch {
+	case errors.Is(err, interview.ErrNotFound):
+		return api.ErrSessionMissing
+	case errors.Is(err, interview.ErrResumeNotResumable):
+		return &api.StartRefusedError{Code: "SESSION_NOT_RESUMABLE",
+			Message: "No interview is in flight to resume. Start the session, or review what it already holds."}
+	case errors.Is(err, interview.ErrResumeGraceExpired):
+		return &api.StartRefusedError{Code: "GRACE_EXPIRED",
+			Message: "The reconnection window has passed. What you said was kept and is being finalized; nothing you did caused this."}
+	case errors.Is(err, interview.ErrEpochStale):
+		return &api.StartRefusedError{Code: "EPOCH_STALE",
+			Message: "Another connection resumed this session first. That connection owns it now."}
+	}
+	return err
+}
+
+func resumedView(resumed interview.Resumed) api.ResumedInterview {
 	view := api.ResumedInterview{
-		Session: session,
 		Realtime: api.RoomGrantView{
-			URL:       resumed.Grant.URL,
-			Room:      resumed.Grant.Room,
-			Token:     resumed.Grant.Token,
-			ExpiresAt: resumed.Grant.ExpiresAt,
+			URL: resumed.Grant.URL, Room: resumed.Grant.Room,
+			Token: resumed.Grant.Token, ExpiresAt: resumed.Grant.ExpiresAt,
 		},
 		Timing: api.TimingPolicyView{
 			PolicyVersion:         resumed.Timing.Version,
@@ -928,6 +1001,41 @@ func (a interviewAdapter) ResumePractice(ctx context.Context, userID, sessionID 
 	for _, gap := range resumed.Missing {
 		view.Recovery.Missing = append(view.Recovery.Missing, [2]int{gap.From, gap.To})
 	}
+	return view
+}
+
+// ResumePractice opens the next connection attempt for the owner's practice
+// session, translating each refusal onto the wire's stable codes.
+func (a interviewAdapter) ResumePractice(ctx context.Context, userID, sessionID string) (api.ResumedInterview, error) {
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.ResumedInterview{}, err
+	}
+	resumed, err := a.resumer.Resume(ctx, sessionID, "practice", userID, "")
+	if err != nil {
+		return api.ResumedInterview{}, resumeRefusal(err)
+	}
+	session, err := a.GetPractice(ctx, userID, sessionID)
+	if err != nil {
+		return api.ResumedInterview{}, err
+	}
+	view := resumedView(resumed)
+	view.Session = session
+	return view, nil
+}
+
+// ResumeScreening opens the next connection attempt for the caller's own
+// screening session, under the employer's tenant.
+func (a interviewAdapter) ResumeScreening(ctx context.Context, userID, sessionID string) (api.ResumedInterview, error) {
+	session, err := a.screeningOwned(ctx, userID, sessionID)
+	if err != nil {
+		return api.ResumedInterview{}, err
+	}
+	resumed, err := a.resumer.Resume(ctx, sessionID, "screening", userID, session.TenantID)
+	if err != nil {
+		return api.ResumedInterview{}, resumeRefusal(err)
+	}
+	view := resumedView(resumed)
+	view.Session.ConnectionEpoch = resumed.Session.ConnectionEpoch
 	return view, nil
 }
 

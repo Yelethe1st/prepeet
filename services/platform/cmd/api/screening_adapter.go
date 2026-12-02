@@ -364,6 +364,7 @@ func (a screeningAdapter) ScreeningSession(ctx context.Context, candidateID, ses
 	view := api.ScreeningSessionView{
 		SessionID: session.ID, CampaignID: session.CampaignID, State: string(session.State),
 		Employer: employerName(ctx, a.settings, session.TenantID), FailureCode: session.FailureCode,
+		ConnectionEpoch: session.ConnectionEpoch, AcceptedSequence: session.AcceptedSequence,
 	}
 	// The role is a courtesy: a campaign that cannot be read leaves it out
 	// rather than failing a read the candidate needs to see their state.

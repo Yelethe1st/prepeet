@@ -1,10 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { CalendarX2, LogIn, PlayCircle, SearchX, Send } from "lucide-react";
 import { useState } from "react";
 
 import { ApiError } from "@/lib/api/client";
+import { stashGrant } from "@/lib/rtc/grant";
 import {
   Badge,
   Button,
@@ -24,11 +26,12 @@ import {
 
 import { realRunners, type CheckRunners } from "./checks";
 import { DeviceCheck } from "./DeviceCheck";
-import type { CheckStatus, Checks } from "./gate";
+import { startBlocker, type CheckStatus, type Checks } from "./gate";
 import {
   getScreeningSession,
   listAccommodations,
   requestAccommodation,
+  startScreeningInterview,
   type Accommodation,
   type Adjustment,
   type ScreeningSession,
@@ -42,10 +45,10 @@ import {
  * as what it adds. There is no consent here, because consent was given on
  * the disclosure screen against the employer's own words and recorded with
  * the session. There is no brief of what will be assessed, because the
- * campaign's rubric belongs to the hiring team. And there is no working
- * start: the live room is practice-only, and a screening start reserves the
- * employer's quota and opens the session, so offering it before the room
- * exists would bill for an interview nobody can sit (DEC-34).
+ * campaign's rubric belongs to the hiring team. Start is the screening
+ * route's, never practice's (IAM-06): it reserves the employer's quota and
+ * opens the session, so it is offered only once the microphone works, and
+ * the grant it returns is handed to the screening live room.
  */
 
 /** Where a session is after it began, so the screen can say so plainly. */
@@ -167,7 +170,7 @@ function Phase({
       <SurfaceState
         role="status"
         icon={Send}
-        heading="This interview was already submitted"
+        heading="Your interview has been submitted"
       >
         <p>
           {view.employer} has it, and a named person there decides what happens
@@ -208,6 +211,27 @@ function Ready({
   }));
   const onCheck = (check: keyof Checks, status: CheckStatus) =>
     setChecks((previous) => ({ ...previous, [check]: status }));
+  const router = useRouter();
+
+  // Consent was given and recorded before this session existed, so the only
+  // gates left are the ones the device check owns.
+  const blocked = startBlocker(checks, true);
+
+  // Start, stash the one-use grant for the live route, go. The grant lives
+  // in session storage for one navigation and is consumed on arrival.
+  const start = useMutation({
+    mutationFn: () => startScreeningInterview(view.session_id),
+    onSuccess: (started) => {
+      stashGrant({
+        sessionId: view.session_id,
+        url: started.realtime.url,
+        room: started.realtime.room,
+        token: started.realtime.token,
+        expiresAt: started.realtime.expires_at,
+      });
+      router.push(`/screening/session/${view.session_id}`);
+    },
+  });
 
   return (
     <>
@@ -233,15 +257,25 @@ function Ready({
           <Button
             type="button"
             size="lg"
-            disabled
-            aria-describedby="start-closed"
+            disabled={blocked !== null || start.isPending}
+            busy={start.isPending}
+            aria-describedby="start-state"
+            onClick={() => start.mutate()}
           >
             Start interview
           </Button>
-          <p id="start-closed" className="mt-2 text-sm text-fg-2">
-            The interview room for screening interviews is not open yet, so this
-            interview cannot be started from here. Nothing has been recorded.
+          <p id="start-state" className="mt-2 text-sm text-fg-2">
+            {blocked
+              ? blocked.message
+              : "Ready. Starting begins recording, exactly as you consented."}
           </p>
+          {start.isError ? (
+            <p role="alert" className="mt-2 text-sm font-semibold text-danger">
+              {start.error instanceof ApiError
+                ? start.error.message
+                : "Starting did not work. Nothing was recorded; try again."}
+            </p>
+          ) : null}
         </CardBody>
       </Card>
     </>

@@ -412,3 +412,44 @@ describe("ending is an explicit, mode-aware decision", () => {
     expect(ended).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a screening session carries no practice configuration", () => {
+  // A screening session's interview is the campaign's pinned plan; it has no
+  // practice selection to name, so the surface must not invent a length or
+  // look the catalogue up for ids that are not there.
+  function renderScreening(replay = vi.fn(async () => [])) {
+    render(
+      <InterviewSurface
+        sessionId="ses-s"
+        session={{ mode: "screening" }}
+        replay={replay}
+        mic={{ setMicrophoneEnabled: async () => undefined }}
+        subscribeSpeakers={() => () => undefined}
+        paused={false}
+        onEndConfirmed={() => undefined}
+      />,
+    );
+    return replay;
+  }
+
+  it("names no planned length and asks the catalogue nothing", async () => {
+    renderScreening();
+    expect(await screen.findByText(/screening interview/i)).toBeInTheDocument();
+    expect(screen.queryByText(/minutes planned/i)).not.toBeInTheDocument();
+    expect(liveApi.fetchLiveContext).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/your interviewer/i).length).toBeGreaterThan(0);
+  });
+
+  it("reads captions through the replay it was given, not the practice route", async () => {
+    const replay = renderScreening(
+      vi.fn(async () => [
+        finalSegment(1, "interviewer", "Tell me about a hard handover."),
+      ]),
+    );
+    expect(
+      await screen.findByText(/tell me about a hard handover/i),
+    ).toBeInTheDocument();
+    expect(replay).toHaveBeenCalledWith("ses-s", 0, 0);
+    expect(liveApi.replayEvents).not.toHaveBeenCalled();
+  });
+});

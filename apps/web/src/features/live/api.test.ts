@@ -4,9 +4,14 @@ import { apiFetch } from "@/lib/api/client";
 
 import {
   completeInterview,
+  completeScreening,
   getInterview,
+  getScreeningLive,
+  replayScreeningEvents,
   resumeInterview,
+  resumeScreening,
   sendEvents,
+  sendScreeningEvents,
 } from "./api";
 
 vi.mock("@/lib/api/client", () => ({ apiFetch: vi.fn() }));
@@ -110,5 +115,44 @@ describe("replay and context", () => {
       "/catalog/roles",
     ]);
     expect(context).toEqual({ personas: ["p"], roles: ["r"], shapes: ["s"] });
+  });
+});
+
+describe("the screening live room's calls", () => {
+  // Every one on a screening route: the practice routes refuse a screening
+  // session (IAM-06), so a call that drifted onto one would fail live.
+  it("reads, resumes, sends, replays and completes on the screening routes", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({
+      accepted_sequence: 3,
+      outcomes: [],
+      events: [],
+    } as never);
+
+    await getScreeningLive("ses-s");
+    expect(apiFetch).toHaveBeenLastCalledWith("/screening/sessions/ses-s");
+
+    await resumeScreening("ses-s");
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/screening/sessions/ses-s/resume",
+      { method: "POST" },
+    );
+
+    const ack = await sendScreeningEvents("ses-s", 2, []);
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/screening/sessions/ses-s/events",
+      { method: "POST", body: { connection_epoch: 2, events: [] } },
+    );
+    expect(ack).toEqual({ accepted_sequence: 3, outcomes: [] });
+
+    expect(await replayScreeningEvents("ses-s", 1, 4)).toEqual([]);
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/screening/sessions/ses-s/events?after_epoch=1&after_sequence=4",
+    );
+
+    await completeScreening("ses-s", 2, 9);
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/screening/sessions/ses-s/complete",
+      { method: "POST", body: { connection_epoch: 2, final_sequence: 9 } },
+    );
   });
 });

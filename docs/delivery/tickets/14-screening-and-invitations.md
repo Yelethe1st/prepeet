@@ -180,8 +180,10 @@ records where this departs from the prototype. Still open: no disclosure has bee
 legally approved (TEN-06), so no campaign can open; and an admitted start now leads to the screening
 prepare screen, which reads the session through `GET /screening/sessions/{sessionId}` (owner-scoped,
 so another candidate's session and a practice session are both not found), waits while it
-composes, and checks devices. It does not start the interview: the live room is practice-only, and
-DEC-34 records why start waits for it.
+composes, and checks devices. Start reserves the employer's quota and hands the grant to the
+screening live room at `/screening/session/[id]`, which runs the practice room's protocol on the
+screening routes (DEC-34). After submitting, the candidate lands back on the prepare page, which
+says the interview has been submitted; a screening receipt screen of its own is still to come.
 
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md)
 

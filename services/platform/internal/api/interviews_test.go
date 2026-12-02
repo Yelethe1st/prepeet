@@ -89,6 +89,33 @@ func (f *fakeInterviews) ReplayEvents(_ context.Context, userID, sessionID strin
 	return f.replayed, f.err
 }
 
+func (f *fakeInterviews) StartScreening(_ context.Context, userID, sessionID string) (api.StartedInterview, error) {
+	f.users = append(f.users, "screening-start:"+userID+":"+sessionID)
+	return f.started, f.err
+}
+
+func (f *fakeInterviews) ResumeScreening(_ context.Context, userID, sessionID string) (api.ResumedInterview, error) {
+	f.users = append(f.users, "screening-resume:"+userID+":"+sessionID)
+	return f.resumed, f.err
+}
+
+func (f *fakeInterviews) IngestScreeningEvents(_ context.Context, userID, sessionID string, epoch int, events []api.ControlEventIn) (api.ControlAck, error) {
+	f.users = append(f.users, "screening-ingest:"+userID+":"+sessionID)
+	f.ingested = events
+	f.epoch = epoch
+	return f.ack, f.err
+}
+
+func (f *fakeInterviews) ReplayScreeningEvents(_ context.Context, userID, sessionID string, afterEpoch, afterSequence int) ([]api.ControlEventOut, error) {
+	f.users = append(f.users, fmt.Sprintf("screening-replay:%s:%s:%d:%d", userID, sessionID, afterEpoch, afterSequence))
+	return f.replayed, f.err
+}
+
+func (f *fakeInterviews) CompleteScreening(_ context.Context, userID, sessionID string, epoch, finalSequence int) (api.CompletionReceiptView, error) {
+	f.users = append(f.users, fmt.Sprintf("screening-complete:%s:%s:%d:%d", userID, sessionID, epoch, finalSequence))
+	return f.receipt, f.err
+}
+
 func (f *fakeInterviews) Transcript(_ context.Context, userID, sessionID string) (api.TranscriptView, error) {
 	f.users = append(f.users, "transcript:"+userID+":"+sessionID)
 	return f.transcript, f.err

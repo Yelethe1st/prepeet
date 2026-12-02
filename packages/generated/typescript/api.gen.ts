@@ -1577,6 +1577,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/screening/sessions/{sessionId}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the candidate's ready screening interview and receive the room grant
+         * @description The screening counterpart of startInterview, on its own route so the
+         *     practice surface never acts on a screening session (IAM-06). The
+         *     employer's quota is reserved before anything else moves (ADR-0014),
+         *     then the session moves to connecting and the answer carries a
+         *     short-lived grant for exactly this session and this candidate. Each
+         *     refusal has its own code: SESSION_EXPIRED, SESSION_ALREADY_STARTED,
+         *     SESSION_NOT_READY, or QUOTA_EXHAUSTED, which tells the candidate the
+         *     workspace is at capacity and that nothing they did caused it.
+         *
+         *     Read as the candidate: somebody else's session, or a practice one, is
+         *     not found.
+         */
+        post: operations["startScreeningInterview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/screening/sessions/{sessionId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume a dropped screening interview into a fresh connection attempt
+         * @description resumeInterview's rules for a screening session: the next epoch, a
+         *     fresh grant, the stamped timing and the recovery cursor. A session
+         *     past its reconnection window is GRACE_EXPIRED, and expiry finalizes
+         *     what was captured rather than restarting the interview: a restart is
+         *     a recruiter's re-invitation, never the candidate's own.
+         */
+        post: operations["resumeScreeningInterview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/screening/sessions/{sessionId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Replay the screening interview's durable timeline after a cursor
+         * @description replayControlEvents for a screening session: what the live room's
+         *     captions and recovery rebuild from, in the one authoritative order.
+         */
+        get: operations["replayScreeningEvents"];
+        put?: never;
+        /**
+         * Send a batch of control events for the screening interview's current epoch
+         * @description ingestControlEvents' protocol, written under the employer's tenant,
+         *     which is where a screening conversation belongs, after the session is
+         *     proven to be the caller's own.
+         */
+        post: operations["ingestScreeningEvents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/screening/sessions/{sessionId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit the screening interview
+         * @description Seals the transcript at the final cursor and hands the session to
+         *     evaluation, idempotently to the receipt, exactly as completeInterview
+         *     does. What the candidate may see afterwards is getScreeningResult's
+         *     to decide.
+         */
+        post: operations["completeScreeningInterview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/screening/sessions/{sessionId}/result": {
         parameters: {
             query?: never;
@@ -3683,6 +3787,35 @@ export interface components {
             role?: string;
             /** @description Present when composing failed, as a reference the candidate can quote to the employer. */
             failure_code?: string;
+            /** @description Where the durable timeline stands, present once the interview has opened a connection epoch. */
+            cursor?: {
+                connection_epoch: number;
+                accepted_sequence: number;
+            };
+        };
+        /**
+         * @description A started screening interview: the grant to join and the timing rules
+         *     in force. The session itself is read from getScreeningSession, so
+         *     this carries nothing practice-shaped.
+         */
+        ScreeningStarted: {
+            realtime: components["schemas"]["RoomGrant"];
+            timing: components["schemas"]["TimingPolicyView"];
+        };
+        /** @description The next connection attempt for a screening interview, with its recovery cursor. */
+        ScreeningResumed: {
+            /** @description The epoch this new connection must speak. Every batch it sends names it. */
+            connection_epoch: number;
+            realtime: components["schemas"]["RoomGrant"];
+            timing: components["schemas"]["TimingPolicyView"];
+            recovery: {
+                previous_epoch: number;
+                accepted_sequence: number;
+                missing: {
+                    from: number;
+                    to: number;
+                }[];
+            };
         };
         /**
          * @description A campaign's pinned disclosure as the candidate reads it. Every word a
@@ -7573,6 +7706,187 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    startScreeningInterview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The grant and the timing rules stamped on the session. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningStarted"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SESSION_EXPIRED, SESSION_ALREADY_STARTED, SESSION_NOT_READY or QUOTA_EXHAUSTED. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resumeScreeningInterview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The next attempt, with its recovery cursor. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningResumed"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SESSION_NOT_RESUMABLE or GRACE_EXPIRED. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    replayScreeningEvents: {
+        parameters: {
+            query?: {
+                after_epoch?: number;
+                after_sequence?: number;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The events after the cursor. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlEventList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    ingestScreeningEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlEventBatch"];
+            };
+        };
+        responses: {
+            /** @description The acknowledgment. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlAcknowledgment"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description EPOCH_STALE or NO_ATTEMPT, whole-batch refusals. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    completeScreeningInterview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteInterviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The receipt. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletionReceipt"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SESSION_NOT_RUNNING, SEAL_CONFLICT or EPOCH_STALE. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getScreeningResult: {

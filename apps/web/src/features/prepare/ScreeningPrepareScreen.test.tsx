@@ -12,12 +12,17 @@ import * as api from "./screeningApi";
 
 vi.mock("./screeningApi");
 
+const push = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push, replace: push }),
+}));
+
 /**
  * The screening prepare screen. What it promises: it says who the interview
  * is for and how far it has got; it lets the candidate check their devices
- * and ask for an adjustment by name, never by reason; and it does not start
- * an interview the platform has no room for yet (DEC-34), because starting
- * reserves the employer's quota and opens the session.
+ * and ask for an adjustment by name, never by reason; and it starts the
+ * interview only on the screening route, once the microphone works, with
+ * every refusal said in the server's words.
  */
 
 const sessionId = "00000000-0000-7000-8000-0000000000aa";
@@ -53,6 +58,7 @@ function renderScreen() {
 
 afterEach(() => {
   vi.resetAllMocks();
+  sessionStorage.clear();
 });
 
 describe("ScreeningPrepareScreen", () => {
@@ -86,17 +92,69 @@ describe("ScreeningPrepareScreen", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not offer a start the platform has no room for", async () => {
+  it("keeps start closed until the microphone passes, then starts on the screening route", async () => {
     vi.mocked(api.getScreeningSession).mockResolvedValue(ready);
     vi.mocked(api.listAccommodations).mockResolvedValue([]);
+    vi.mocked(api.startScreeningInterview).mockResolvedValue({
+      realtime: {
+        url: "wss://rtc.test",
+        room: sessionId,
+        token: "tok-s",
+        expires_at: "2026-12-02T12:02:00Z",
+      },
+      timing: {
+        policy_version: 1,
+        reconnect_grace_seconds: 120,
+        max_overrun_seconds: 300,
+      },
+    });
     renderScreen();
 
     const start = await screen.findByRole("button", {
       name: /start interview/i,
     });
     expect(start).toBeDisabled();
-    expect(screen.getByText(/not open yet/i)).toBeInTheDocument();
-  });
+    expect(screen.getByText(/run the microphone check/i)).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /test microphone/i }),
+    );
+    await waitFor(() => expect(start).toBeEnabled());
+    await userEvent.click(start);
+
+    expect(api.startScreeningInterview).toHaveBeenCalledWith(sessionId);
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(`/screening/session/${sessionId}`),
+    );
+    // The one-use grant is handed to the live route through the session.
+    expect(sessionStorage.length).toBeGreaterThan(0);
+  }, 15_000);
+
+  it("says, in the server's words, why the interview could not start", async () => {
+    vi.mocked(api.getScreeningSession).mockResolvedValue(ready);
+    vi.mocked(api.listAccommodations).mockResolvedValue([]);
+    vi.mocked(api.startScreeningInterview).mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: "QUOTA_EXHAUSTED",
+        message:
+          "This workspace is at capacity right now. The hiring team has been told; nothing you did caused this.",
+      }),
+    );
+    renderScreen();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /test microphone/i }),
+    );
+    const start = screen.getByRole("button", { name: /start interview/i });
+    await waitFor(() => expect(start).toBeEnabled());
+    await userEvent.click(start);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /nothing you did caused this/i,
+    );
+    expect(push).not.toHaveBeenCalled();
+  }, 15_000);
 
   it("asks for an adjustment by name, with nowhere to say why", async () => {
     vi.mocked(api.getScreeningSession).mockResolvedValue(ready);
@@ -227,7 +285,7 @@ describe("ScreeningPrepareScreen", () => {
   it.each([
     ["expired", /expired before it started/i],
     ["in_progress", /already begun/i],
-    ["evaluating", /already submitted/i],
+    ["evaluating", /has been submitted/i],
   ])("a %s session says where it is", async (state, heading) => {
     vi.mocked(api.getScreeningSession).mockResolvedValue({ ...ready, state });
     vi.mocked(api.listAccommodations).mockResolvedValue([]);

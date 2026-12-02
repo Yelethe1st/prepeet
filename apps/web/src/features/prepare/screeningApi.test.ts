@@ -4,6 +4,7 @@ import { apiFetch } from "@/lib/api/client";
 
 import {
   getScreeningSession,
+  startScreeningInterview,
   listAccommodations,
   requestAccommodation,
 } from "./screeningApi";
@@ -21,6 +22,14 @@ describe("the screening prepare calls", () => {
     vi.mocked(apiFetch).mockResolvedValue({} as never);
     await getScreeningSession("ses-1");
     expect(apiFetch).toHaveBeenCalledWith("/screening/sessions/ses-1");
+  });
+
+  it("starts on the screening route, never the practice one", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({} as never);
+    await startScreeningInterview("ses-1");
+    expect(apiFetch).toHaveBeenCalledWith("/screening/sessions/ses-1/start", {
+      method: "POST",
+    });
   });
 
   it("lists the campaign's accommodation requests and unwraps them", async () => {

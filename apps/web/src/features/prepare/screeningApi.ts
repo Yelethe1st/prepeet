@@ -20,6 +20,21 @@ export async function getScreeningSession(
   return apiFetch<ScreeningSession>(`/screening/sessions/${sessionId}`);
 }
 
+export type ScreeningStarted = components["schemas"]["ScreeningStarted"];
+
+/**
+ * Starts the interview: the employer's quota is reserved, the session moves
+ * to connecting, and the answer is the one-use grant to join the room. Each
+ * refusal arrives with its own code and the server's words for it.
+ */
+export async function startScreeningInterview(
+  sessionId: string,
+): Promise<ScreeningStarted> {
+  return apiFetch<ScreeningStarted>(`/screening/sessions/${sessionId}/start`, {
+    method: "POST",
+  });
+}
+
 /** The candidate's own adjustment requests for the campaign. */
 export async function listAccommodations(
   campaignId: string,

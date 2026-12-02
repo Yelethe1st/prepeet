@@ -2641,6 +2641,215 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /screening/sessions/{sessionId}/start:
+    post:
+      tags: [recruiting]
+      operationId: startScreeningInterview
+      x-prepeet-capability: session.participate
+      summary: Start the candidate's ready screening interview and receive the room grant
+      description: |
+        The screening counterpart of startInterview, on its own route so the
+        practice surface never acts on a screening session (IAM-06). The
+        employer's quota is reserved before anything else moves (ADR-0014),
+        then the session moves to connecting and the answer carries a
+        short-lived grant for exactly this session and this candidate. Each
+        refusal has its own code: SESSION_EXPIRED, SESSION_ALREADY_STARTED,
+        SESSION_NOT_READY, or QUOTA_EXHAUSTED, which tells the candidate the
+        workspace is at capacity and that nothing they did caused it.
+
+        Read as the candidate: somebody else's session, or a practice one, is
+        not found.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The grant and the timing rules stamped on the session.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScreeningStarted"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: SESSION_EXPIRED, SESSION_ALREADY_STARTED, SESSION_NOT_READY or QUOTA_EXHAUSTED.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /screening/sessions/{sessionId}/resume:
+    post:
+      tags: [recruiting]
+      operationId: resumeScreeningInterview
+      x-prepeet-capability: session.participate
+      summary: Resume a dropped screening interview into a fresh connection attempt
+      description: |
+        resumeInterview's rules for a screening session: the next epoch, a
+        fresh grant, the stamped timing and the recovery cursor. A session
+        past its reconnection window is GRACE_EXPIRED, and expiry finalizes
+        what was captured rather than restarting the interview: a restart is
+        a recruiter's re-invitation, never the candidate's own.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The next attempt, with its recovery cursor.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScreeningResumed"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: SESSION_NOT_RESUMABLE or GRACE_EXPIRED.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /screening/sessions/{sessionId}/events:
+    post:
+      tags: [recruiting]
+      operationId: ingestScreeningEvents
+      x-prepeet-capability: session.participate
+      summary: Send a batch of control events for the screening interview's current epoch
+      description: |
+        ingestControlEvents' protocol, written under the employer's tenant,
+        which is where a screening conversation belongs, after the session is
+        proven to be the caller's own.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ControlEventBatch"
+      responses:
+        "200":
+          description: The acknowledgment.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ControlAcknowledgment"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: EPOCH_STALE or NO_ATTEMPT, whole-batch refusals.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      tags: [recruiting]
+      operationId: replayScreeningEvents
+      x-prepeet-capability: session.participate
+      summary: Replay the screening interview's durable timeline after a cursor
+      description: |
+        replayControlEvents for a screening session: what the live room's
+        captions and recovery rebuild from, in the one authoritative order.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: after_epoch
+          in: query
+          required: false
+          schema: { type: integer, default: 0 }
+        - name: after_sequence
+          in: query
+          required: false
+          schema: { type: integer, default: 0 }
+      responses:
+        "200":
+          description: The events after the cursor.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ControlEventList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /screening/sessions/{sessionId}/complete:
+    post:
+      tags: [recruiting]
+      operationId: completeScreeningInterview
+      x-prepeet-capability: session.participate
+      summary: Submit the screening interview
+      description: |
+        Seals the transcript at the final cursor and hands the session to
+        evaluation, idempotently to the receipt, exactly as completeInterview
+        does. What the candidate may see afterwards is getScreeningResult's
+        to decide.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteInterviewRequest"
+      responses:
+        "200":
+          description: The receipt.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompletionReceipt"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: SESSION_NOT_RUNNING, SEAL_CONFLICT or EPOCH_STALE.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /screening/sessions/{sessionId}/result:
     get:
       tags: [recruiting]
@@ -5783,6 +5992,53 @@ components:
         failure_code:
           type: string
           description: Present when composing failed, as a reference the candidate can quote to the employer.
+        cursor:
+          type: object
+          description: Where the durable timeline stands, present once the interview has opened a connection epoch.
+          required: [connection_epoch, accepted_sequence]
+          properties:
+            connection_epoch: { type: integer }
+            accepted_sequence: { type: integer }
+
+    ScreeningStarted:
+      type: object
+      description: |
+        A started screening interview: the grant to join and the timing rules
+        in force. The session itself is read from getScreeningSession, so
+        this carries nothing practice-shaped.
+      required: [realtime, timing]
+      properties:
+        realtime:
+          $ref: "#/components/schemas/RoomGrant"
+        timing:
+          $ref: "#/components/schemas/TimingPolicyView"
+
+    ScreeningResumed:
+      type: object
+      description: The next connection attempt for a screening interview, with its recovery cursor.
+      required: [connection_epoch, realtime, timing, recovery]
+      properties:
+        connection_epoch:
+          type: integer
+          description: The epoch this new connection must speak. Every batch it sends names it.
+        realtime:
+          $ref: "#/components/schemas/RoomGrant"
+        timing:
+          $ref: "#/components/schemas/TimingPolicyView"
+        recovery:
+          type: object
+          required: [previous_epoch, accepted_sequence, missing]
+          properties:
+            previous_epoch: { type: integer }
+            accepted_sequence: { type: integer }
+            missing:
+              type: array
+              items:
+                type: object
+                required: [from, to]
+                properties:
+                  from: { type: integer }
+                  to: { type: integer }
 
     ScreeningDisclosure:
       type: object

@@ -999,10 +999,19 @@ So the start endpoint for screening and the live room's screening scope land tog
 change. No campaign can open until a disclosure is published (TEN-06), so no candidate reaches this
 button yet, and the disabled state costs nobody anything today.
 
+**Landed together, 2026-12-02.** `POST /screening/sessions/{id}/start`, `/resume`, `/events` (both
+directions) and `/complete` prove ownership with the owner-scoped read, then act under the
+session's tenant, so the conversation and the seal are records the hiring team can read. The web
+live room is written once and told which mode's routes to speak to (`practiceLive`,
+`screeningLive`), and `/screening/session/[id]` opens it on screening's. The prepare screen's Start
+is enabled once the microphone passes. Proven end to end against PostgreSQL: start reserves one
+quota entry, ingest and replay round-trip, resume opens epoch two, and the seal is visible to the
+tenant.
+
 **Done when**
-- [ ] `POST /screening/sessions/{sessionId}/start` exists, owner-scoped, and the live room's
+- [x] `POST /screening/sessions/{sessionId}/start` exists, owner-scoped, and the live room's
   ingest, replay, resume and completion accept a screening session under the same scope.
-- [ ] The prepare screen's Start is enabled and goes to the screening live route.
+- [x] The prepare screen's Start is enabled and goes to the screening live route.
 
 **Spec** [screen-mode.md](../../product/screen-mode.md) ·
 [ADR-0014](../../architecture/decisions/0014-billing-unit-and-quota-behaviour.md)

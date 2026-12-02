@@ -9,8 +9,9 @@ import { emptyCaptions, foldCaptions, type CaptionState } from "./captions";
 import {
   fetchLiveContext,
   replayEvents,
-  type InterviewSession,
   type LiveContext,
+  type Replay,
+  type SurfaceSession,
 } from "./api";
 
 /**
@@ -42,6 +43,7 @@ const CAPTION_POLL_MS = 2500;
 export function InterviewSurface({
   sessionId,
   session,
+  replay = replayEvents,
   mic,
   subscribeSpeakers,
   paused,
@@ -50,7 +52,13 @@ export function InterviewSurface({
   onDoneAnswering,
 }: {
   sessionId: string;
-  session: InterviewSession;
+  session: SurfaceSession;
+  /**
+   * Where captions are read from. Practice and screening replay the same
+   * timeline on different routes (IAM-06), so the caller names the route;
+   * practice's is the default.
+   */
+  replay?: Replay;
   mic: MicrophoneControl;
   subscribeSpeakers: (onChange: (speaker: Speaker) => void) => () => void;
   /** True while recovery runs: the timer stops with the connection. */
@@ -73,8 +81,14 @@ export function InterviewSurface({
   onDoneAnswering?: () => void;
 }) {
   const isScreening = session.mode === "screening";
-  const plannedMinutes = session.config.minutes;
-  const plannedSeconds = plannedMinutes * 60;
+  // Absent for screening: the campaign's plan sets the pace, and a length
+  // the surface made up would be a promise nobody made.
+  const plannedMinutes = session.config?.minutes;
+  const plannedSeconds =
+    plannedMinutes === undefined ? undefined : plannedMinutes * 60;
+  const hasCatalogueIds = Boolean(
+    session.config?.persona || session.config?.role || session.config?.shape,
+  );
 
   const [context, setContext] = useState<LiveContext | null>(null);
   const [speaker, setSpeaker] = useState<Speaker>(null);
@@ -96,6 +110,9 @@ export function InterviewSurface({
   // The persona speaking and the role and shape the session was configured
   // from, resolved from the catalogue because the config records only ids.
   useEffect(() => {
+    if (!hasCatalogueIds) {
+      return;
+    }
     let cancelled = false;
     Promise.resolve(fetchLiveContext())
       .then((resolved) => {
@@ -107,7 +124,7 @@ export function InterviewSurface({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasCatalogueIds]);
 
   useEffect(() => subscribeSpeakers(setSpeaker), [subscribeSpeakers]);
 
@@ -136,11 +153,7 @@ export function InterviewSurface({
     let cursor = emptyCaptions.cursor;
     const poll = async (): Promise<void> => {
       try {
-        const events = await replayEvents(
-          sessionId,
-          cursor.epoch,
-          cursor.sequence,
-        );
+        const events = await replay(sessionId, cursor.epoch, cursor.sequence);
         if (cancelled || events.length === 0) {
           return;
         }
@@ -159,7 +172,7 @@ export function InterviewSurface({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [sessionId]);
+  }, [sessionId, replay]);
 
   // The clock: one honest second at a time while the interview runs.
   // Reconnecting does not count against the candidate, so the tick pauses
@@ -173,7 +186,11 @@ export function InterviewSurface({
   }, [paused]);
 
   useEffect(() => {
-    if (!warnedFive.current && elapsed >= plannedSeconds - 300) {
+    if (
+      plannedSeconds !== undefined &&
+      !warnedFive.current &&
+      elapsed >= plannedSeconds - 300
+    ) {
       warnedFive.current = true;
       announce(
         `Five minutes left of the planned interview length. The planned length is ${plannedMinutes} minutes.`,
@@ -182,13 +199,13 @@ export function InterviewSurface({
   }, [elapsed, plannedSeconds, plannedMinutes, announce]);
 
   const persona = context?.personas.find(
-    (candidate) => candidate.id === session.config.persona,
+    (candidate) => candidate.id === session.config?.persona,
   );
   const role = context?.roles.find(
-    (candidate) => candidate.id === session.config.role,
+    (candidate) => candidate.id === session.config?.role,
   );
   const shape = context?.shapes.find(
-    (candidate) => candidate.id === session.config.shape,
+    (candidate) => candidate.id === session.config?.shape,
   );
   const personaName = persona?.name ?? "Your interviewer";
   const initials = personaName.slice(0, 2).toUpperCase();
@@ -338,7 +355,9 @@ export function InterviewSurface({
           className="font-mono"
         >
           {mmss(elapsed)}
-          <span className="text-fg-3"> / {mmss(plannedSeconds)}</span>
+          {plannedSeconds === undefined ? null : (
+            <span className="text-fg-3"> / {mmss(plannedSeconds)}</span>
+          )}
         </span>
         <span role="status" className="flex items-center gap-2">
           <span
@@ -363,8 +382,14 @@ export function InterviewSurface({
           {shape?.name ?? "Live interview"}
         </h2>
         <p className="text-sm text-fg-3">
-          {role ? `${role.title} · ` : ""}
-          {plannedMinutes} minutes planned
+          {[
+            role?.title,
+            plannedMinutes === undefined
+              ? undefined
+              : `${plannedMinutes} minutes planned`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       </div>
 

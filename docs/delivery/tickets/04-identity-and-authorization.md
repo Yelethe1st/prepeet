@@ -322,6 +322,18 @@ runtime write tripwire fails closed with a message naming the invariant, and rea
 authority return nothing by construction. The pager rule on the tripwire's log line lands with
 the first practice repository, which is the first code that could trip it.
 
+**The other direction, 2026-12-02.** A candidate's own authority reached their screening sessions
+through the practice live routes. The owner scope those routes read under admits a candidate's
+screening sessions as well as their practice ones (migration 0059), so `POST
+/interviews/{id}/start` on a screening session started it and reserved the employer's quota, and
+ingest, replay, resume and complete would have written or sealed a hiring record under the
+candidate's authority. Each of the five now proves the session is practice before acting and
+answers a screening one as not found (`practiceOwned`). Screening has its own five routes under
+`/screening/sessions/{id}`, which prove the session is the caller's own screening session and act
+under the employer's tenant. `TestThePracticeRoutesDoNotActOnAScreeningInterview` fails with the
+check removed from start, and also asserts no quota was reserved. The read-side practice routes
+(transcript, recording, results, review, delivery) have not been swept for the same shape yet.
+
 **Spec** [authorization-model.md](../../architecture/authorization-model.md) · [responsible-hiring.md](../../security/responsible-hiring.md)
 
 ---

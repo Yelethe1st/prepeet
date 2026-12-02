@@ -65,3 +65,22 @@ func TestTheScreeningSessionRequiresASession(t *testing.T) {
 		t.Fatalf("status = %d, want 401", status)
 	}
 }
+
+func TestTheCursorAppearsOnceTheInterviewHasOpenedAnEpoch(t *testing.T) {
+	stub := defaultStubScreening()
+	stub.screeningSession = api.ScreeningSessionView{
+		SessionID: "00000000-0000-7000-8000-00000000dd01", CampaignID: "00000000-0000-7000-8000-00000000c123",
+		State: "in_progress", Employer: "Acme", ConnectionEpoch: 2, AcceptedSequence: 7,
+	}
+	_, body := jsonGetAuthed(t, serveScreeningAuthed(t, stub), screeningSessionPath, true)
+	cursor, ok := body["cursor"].(map[string]any)
+	if !ok || cursor["connection_epoch"] != float64(2) || cursor["accepted_sequence"] != float64(7) {
+		t.Fatalf("body = %v", body)
+	}
+
+	stub.screeningSession.ConnectionEpoch = 0
+	_, body = jsonGetAuthed(t, serveScreeningAuthed(t, stub), screeningSessionPath, true)
+	if _, present := body["cursor"]; present {
+		t.Fatalf("a session that never connected carries a cursor: %v", body)
+	}
+}

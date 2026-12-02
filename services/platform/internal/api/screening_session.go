@@ -18,6 +18,10 @@ type ScreeningSessionView struct {
 	Employer    string
 	Role        string
 	FailureCode string
+	// ConnectionEpoch and AcceptedSequence are where the durable timeline
+	// stands; zero epoch means the interview never opened a connection.
+	ConnectionEpoch  int
+	AcceptedSequence int
 }
 
 // GetScreeningSession answers the caller's own screening session. Somebody
@@ -52,6 +56,12 @@ func (h *screeningHandlers) GetScreeningSession(ctx context.Context, request pre
 	if view.FailureCode != "" {
 		code := view.FailureCode
 		body.FailureCode = &code
+	}
+	if view.ConnectionEpoch > 0 {
+		body.Cursor = &struct {
+			AcceptedSequence int `json:"accepted_sequence"`
+			ConnectionEpoch  int `json:"connection_epoch"`
+		}{AcceptedSequence: view.AcceptedSequence, ConnectionEpoch: view.ConnectionEpoch}
 	}
 	return prepeetapi.GetScreeningSession200JSONResponse{
 		Body:    body,

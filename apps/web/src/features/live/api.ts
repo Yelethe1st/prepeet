@@ -1,6 +1,6 @@
 import type { components } from "@contracts";
 
-import { apiFetch } from "@/lib/api/client";
+import { apiFetch, type ApiPath } from "@/lib/api/client";
 import type { AckView, WireEvent } from "@/lib/rtc/timeline";
 
 /**
@@ -109,4 +109,94 @@ export async function completeInterview(
       final_sequence: finalSequence,
     },
   });
+}
+
+/**
+ * What the live surface needs of a session, whichever mode it is. A practice
+ * session's whole record satisfies it; a screening session has no practice
+ * selection, so its config is absent rather than invented.
+ */
+export interface SurfaceSession {
+  mode: string;
+  config?: {
+    minutes?: number;
+    persona?: string;
+    role?: string;
+    shape?: string;
+  };
+}
+
+/** Reads the durable timeline after a cursor, on whichever mode's route. */
+export type Replay = typeof replayEvents;
+
+// The screening live room's calls (IAM-06): the practice protocol on the
+// screening routes, so neither surface reaches the other's sessions.
+
+export type ScreeningSessionView =
+  components["schemas"]["ScreeningSessionView"];
+export type ScreeningResumed = components["schemas"]["ScreeningResumed"];
+
+/** The candidate's own screening session: its state and cursor. */
+export async function getScreeningLive(
+  sessionId: string,
+): Promise<ScreeningSessionView> {
+  return apiFetch<ScreeningSessionView>(`/screening/sessions/${sessionId}`);
+}
+
+/** Opens the next connection attempt for a dropped screening interview. */
+export async function resumeScreening(
+  sessionId: string,
+): Promise<ScreeningResumed> {
+  return apiFetch<ScreeningResumed>(`/screening/sessions/${sessionId}/resume`, {
+    method: "POST",
+  });
+}
+
+/** Sends one control batch for the screening interview's current epoch. */
+export async function sendScreeningEvents(
+  sessionId: string,
+  epoch: number,
+  events: WireEvent[],
+): Promise<AckView> {
+  const ack = await apiFetch<ControlAcknowledgment>(
+    `/screening/sessions/${sessionId}/events`,
+    { method: "POST", body: { connection_epoch: epoch, events } },
+  );
+  return {
+    accepted_sequence: ack.accepted_sequence,
+    outcomes: ack.outcomes,
+  };
+}
+
+/** Replays the screening timeline after a cursor. */
+export const replayScreeningEvents: Replay = async (
+  sessionId,
+  afterEpoch,
+  afterSequence,
+) => {
+  // A trailing parameter would swallow a query on the practice paths; this
+  // path ends in a fixed segment, so it is checked before the query joins.
+  const path: ApiPath = `/screening/sessions/${sessionId}/events`;
+  const list = await apiFetch<components["schemas"]["ControlEventList"]>(
+    `${path}?after_epoch=${afterEpoch}&after_sequence=${afterSequence}` as ApiPath,
+  );
+  return list.events;
+};
+
+/** Submits the screening interview at the final cursor. */
+export async function completeScreening(
+  sessionId: string,
+  connectionEpoch: number,
+  finalSequence: number,
+): Promise<CompletionReceipt> {
+  return apiFetch<CompletionReceipt>(
+    `/screening/sessions/${sessionId}/complete`,
+    {
+      method: "POST",
+      body: {
+        connection_epoch: connectionEpoch,
+        final_sequence: finalSequence,
+      },
+    },
+  );
 }

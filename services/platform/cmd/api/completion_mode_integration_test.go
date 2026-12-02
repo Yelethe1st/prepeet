@@ -59,7 +59,13 @@ func TestACandidateCanCompleteTheirOwnInterviewInEitherMode(t *testing.T) {
 			events:    events,
 			completer: interview.NewCompleter(store),
 		}
-		receipt, err := adapter.CompleteInterview(ctx, agentCandidate, session.ID,
+		// Each mode completes on its own route (IAM-06): the practice route
+		// refuses a screening session.
+		complete := adapter.CompleteInterview
+		if session.Mode == "screening" {
+			complete = adapter.CompleteScreening
+		}
+		receipt, err := complete(ctx, agentCandidate, session.ID,
 			running.ConnectionEpoch, ack.Accepted)
 		if err != nil {
 			t.Fatalf("the candidate could not complete their own %s interview: %v", session.Mode, err)
@@ -79,7 +85,7 @@ func TestACandidateCanCompleteTheirOwnInterviewInEitherMode(t *testing.T) {
 
 		// And the receipt is the same however many times it is asked for,
 		// which is what makes every ending idempotent.
-		again, err := adapter.CompleteInterview(ctx, agentCandidate, session.ID,
+		again, err := complete(ctx, agentCandidate, session.ID,
 			running.ConnectionEpoch, ack.Accepted)
 		if err != nil {
 			t.Fatalf("completing twice: %v", err)

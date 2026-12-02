@@ -61,6 +61,18 @@ type Interviews interface {
 	// CompleteInterview seals at the final cursor, idempotently to the
 	// receipt. Refusals arrive as *StartRefusedError with their codes.
 	CompleteInterview(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (CompletionReceiptView, error)
+
+	// The screening live room: the same protocol as the practice methods
+	// above, for the caller's own screening session, written under the
+	// employer's tenant. Somebody else's session, or a practice one, is
+	// ErrSessionMissing. The screening wire carries no practice session, so
+	// a started answer leaves Session empty and a resumed one fills only its
+	// ConnectionEpoch, the epoch the new connection must speak.
+	StartScreening(ctx context.Context, userID, sessionID string) (StartedInterview, error)
+	ResumeScreening(ctx context.Context, userID, sessionID string) (ResumedInterview, error)
+	IngestScreeningEvents(ctx context.Context, userID, sessionID string, epoch int, events []ControlEventIn) (ControlAck, error)
+	ReplayScreeningEvents(ctx context.Context, userID, sessionID string, afterEpoch, afterSequence int) ([]ControlEventOut, error)
+	CompleteScreening(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (CompletionReceiptView, error)
 	// Results answers the stored evaluation. ErrResultNotReady while
 	// evaluation has not landed; ErrSessionMissing when the session is
 	// not the caller's to see.

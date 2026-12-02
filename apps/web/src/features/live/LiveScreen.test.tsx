@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { ConnectionFailure, type LiveConnection } from "@/lib/rtc/connection";
 
-import { LiveScreen } from "./LiveScreen";
+import { LiveScreen, screeningLive } from "./LiveScreen";
 import * as liveApi from "./api";
 import { stashGrant } from "@/lib/rtc/grant";
 import { resetGrantMemoryForTests } from "@/lib/rtc/grant";
@@ -73,6 +73,10 @@ afterEach(() => {
   vi.mocked(liveApi.sendEvents).mockReset();
   vi.mocked(liveApi.getInterview).mockReset();
   vi.mocked(liveApi.completeInterview).mockReset();
+  vi.mocked(liveApi.getScreeningLive).mockReset();
+  vi.mocked(liveApi.resumeScreening).mockReset();
+  vi.mocked(liveApi.sendScreeningEvents).mockReset();
+  vi.mocked(liveApi.completeScreening).mockReset();
 });
 
 describe("server-owned endings", () => {
@@ -459,5 +463,148 @@ describe("an unexpected drop runs the recovery chain", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/reconnection window has passed/i);
+  });
+});
+
+describe("the screening live room", () => {
+  // Joining runs a connect, a read and a flush before the timer renders;
+  // under a loaded coverage run that outlasts findBy's one-second default.
+  // The same room on the screening routes (IAM-06). Every call it makes is
+  // a screening one, and it never touches a practice route, which would
+  // refuse a screening session anyway.
+  function practiceUntouched(): void {
+    expect(liveApi.getInterview).not.toHaveBeenCalled();
+    expect(liveApi.resumeInterview).not.toHaveBeenCalled();
+    expect(liveApi.sendEvents).not.toHaveBeenCalled();
+    expect(liveApi.completeInterview).not.toHaveBeenCalled();
+  }
+
+  it("joins with the grant, speaks the epoch the screening read gives, and seals on the screening route", async () => {
+    freshGrant("ses-s");
+    const { connection, endCalls } = liveConnection();
+    connectLive.mockResolvedValue(connection);
+    vi.mocked(liveApi.getScreeningLive).mockResolvedValue({
+      session_id: "ses-s",
+      campaign_id: "cmp-1",
+      state: "in_progress",
+      employer: "Northwind Health",
+      cursor: { connection_epoch: 1, accepted_sequence: 5 },
+    });
+    vi.mocked(liveApi.sendScreeningEvents).mockResolvedValue({
+      accepted_sequence: 6,
+      outcomes: [],
+    });
+    vi.mocked(liveApi.completeScreening).mockResolvedValue(
+      {} as Awaited<ReturnType<typeof liveApi.completeScreening>>,
+    );
+    const user = userEvent.setup();
+
+    render(<LiveScreen sessionId="ses-s" routes={screeningLive} />);
+    await screen.findByRole("timer", {}, { timeout: 4000 });
+    expect(screen.getByText(/screening interview/i)).toBeInTheDocument();
+    expect(screen.queryByText(/minutes planned/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /end interview/i }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: /end this interview early/i,
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: /end interview/i }),
+    );
+
+    await waitFor(() => expect(endCalls()).toBe(1));
+    await waitFor(() =>
+      expect(liveApi.completeScreening).toHaveBeenCalledWith("ses-s", 1, 5),
+    );
+    expect(push).toHaveBeenCalledWith("/screening/session/ses-s/prepare");
+    await waitFor(() => expect(liveApi.sendScreeningEvents).toHaveBeenCalled());
+    expect(vi.mocked(liveApi.sendScreeningEvents).mock.calls[0]?.[1]).toBe(1);
+    practiceUntouched();
+  });
+
+  it("a refresh resumes onto the epoch the screening answer names", async () => {
+    const { connection } = liveConnection();
+    connectLive.mockResolvedValue(connection);
+    vi.mocked(liveApi.resumeScreening).mockResolvedValue({
+      connection_epoch: 3,
+      realtime: {
+        url: "wss://rtc.test",
+        room: "ses-s",
+        token: "tok-3",
+        expires_at: "2026-12-02T12:00:00Z",
+      },
+      timing: {
+        policy_version: 1,
+        reconnect_grace_seconds: 120,
+        max_overrun_seconds: 300,
+      },
+      recovery: { previous_epoch: 2, accepted_sequence: 4, missing: [] },
+    });
+    vi.mocked(liveApi.getScreeningLive).mockResolvedValue({
+      session_id: "ses-s",
+      campaign_id: "cmp-1",
+      state: "in_progress",
+      employer: "Northwind Health",
+      cursor: { connection_epoch: 3, accepted_sequence: 4 },
+    });
+    vi.mocked(liveApi.sendScreeningEvents).mockResolvedValue({
+      accepted_sequence: 5,
+      outcomes: [],
+    });
+
+    render(<LiveScreen sessionId="ses-s" routes={screeningLive} />);
+
+    // The framing comes from a read, since the resume answer carries none.
+    expect(
+      await screen.findByRole("timer", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(connectLive).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "tok-3" }),
+      expect.anything(),
+    );
+    await waitFor(() => expect(liveApi.sendScreeningEvents).toHaveBeenCalled());
+    expect(vi.mocked(liveApi.sendScreeningEvents).mock.calls[0]?.[1]).toBe(3);
+    practiceUntouched();
+  });
+
+  it("points back to the screening prepare page when there is nothing to rejoin", async () => {
+    vi.mocked(liveApi.resumeScreening).mockRejectedValue(
+      refused("SESSION_NOT_RESUMABLE"),
+    );
+    render(<LiveScreen sessionId="ses-s" routes={screeningLive} />);
+    expect(
+      await screen.findByRole("link", { name: /back to the prepare screen/i }),
+    ).toHaveAttribute("href", "/screening/session/ses-s/prepare");
+  });
+
+  it("observes a seal the agent made and lands on the screening page", async () => {
+    freshGrant("ses-s");
+    const { connection } = liveConnection();
+    connectLive.mockResolvedValue(connection);
+    vi.mocked(liveApi.getScreeningLive).mockResolvedValue({
+      session_id: "ses-s",
+      campaign_id: "cmp-1",
+      state: "in_progress",
+      employer: "Northwind Health",
+      cursor: { connection_epoch: 1, accepted_sequence: 0 },
+    });
+    vi.mocked(liveApi.sendScreeningEvents).mockResolvedValue({
+      accepted_sequence: 1,
+      outcomes: [],
+    });
+    render(<LiveScreen sessionId="ses-s" routes={screeningLive} />);
+    await screen.findByRole("timer", {}, { timeout: 4000 });
+    vi.mocked(liveApi.getScreeningLive).mockResolvedValue({
+      session_id: "ses-s",
+      campaign_id: "cmp-1",
+      state: "evaluating",
+      employer: "Northwind Health",
+    });
+    await waitFor(
+      () =>
+        expect(push).toHaveBeenCalledWith("/screening/session/ses-s/prepare"),
+      { timeout: 4000 },
+    );
+    expect(liveApi.completeScreening).not.toHaveBeenCalled();
   });
 });

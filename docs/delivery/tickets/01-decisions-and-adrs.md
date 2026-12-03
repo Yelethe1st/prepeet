@@ -1169,3 +1169,44 @@ writer that bypassed that scope could not have written a practice row at all.
 - [x] An erasure request alerts the privacy team rather than waiting in the queue.
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
+
+---
+
+### DEC-39 · Decide the provisional role standards readiness is measured against
+
+**Depends on** PRG-02, CAT-01, QUA-04 · **Blocks** PRG-02's first box in production · **Provisional** 2026-12-03
+
+Readiness was computed by nothing because no role standard existed to pin. Writing one requires a
+target band per competency per role, which is a product judgement about what "ready" means for a
+nurse, a teacher or an account executive. Nobody has made that judgement, and the code could not
+wait for it without leaving readiness dark.
+
+**One standard per catalogue role, every competency at solid.** Each standard requires exactly the
+competencies its role is evaluated on, derived the way evaluation derives them, and targets
+`solid`: the rubric's middle band, the first that says the evidence mostly supports the
+competency. A single target across roles is deliberately uninformed rather than invented, because
+the readiness card shows per-competency outcomes rather than a figure, so a target that is too low
+for one role is visible on its face and is corrected by a new version, not migrated.
+
+**Practice only.** Readiness is computed when a practice evaluation lands and when a practice
+session is deleted, and never for a screening. On a screening it would be a hiring signal, and no
+decision gives an employer one.
+
+**Only the roles a candidate practised.** A standard is answered when the candidate's history holds
+a reading of one of its competencies, so a backend engineer sees a backend card and not seven
+unassessed cards for roles they never chose.
+
+**The standards wait in `artifacts-proposed`.** A person has to approve them, and the publication
+policy has to say what evidence a role standard needs. Today `role_standard` is neither a material
+change type nor report-exempt, so the gate asks for an evaluation report the harness cannot
+produce for one, which is the catalogue's position exactly. The recommendation is to list
+`role_standard` as report-exempt beside `consent`: a standard judges no transcript and changes no
+evaluation result, it only reads the observations evaluation already produced. That is a change to
+the gate, so it is left for the policy's owner.
+
+**Done when**
+- [ ] The publication policy states what a role standard needs to publish.
+- [ ] A person other than their author approves the eight standards, or replaces their targets.
+- [ ] The targets are reviewed per role by somebody who hires for it.
+
+**Spec** [practice-mode.md](../../product/practice-mode.md)

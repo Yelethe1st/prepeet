@@ -1,0 +1,34 @@
+{
+  "type": "role_standard",
+  "reference": "role-standard/rl_swe",
+  "version": "1.0.0",
+  "schema_version": "1.0",
+  "body": {
+    "role": "rl_swe",
+    "discipline": "software-engineering",
+    "rubric_reference": "rubric/practice-default",
+    "bands": [
+      "developing",
+      "solid",
+      "strong"
+    ],
+    "requirements": [
+      {
+        "competency_id": "systems-design",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "debugging-incident-response",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "collaboration",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "technical-communication",
+        "target_band": "solid"
+      }
+    ]
+  }
+}

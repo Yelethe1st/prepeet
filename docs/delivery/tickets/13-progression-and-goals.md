@@ -109,6 +109,19 @@ empty list, and the dashboard's role cards never render outside tests. The boxes
 the product does not produce; they are ticked again when a standard is published and something
 computes readiness from an evaluation.
 
+**Wired, 2026-12-03. Still unticked, waiting on one approval.** The worker now computes readiness
+whenever the history changes: after a practice evaluation's observations are appended, and after a
+practice session is deleted, so the answer is always what the remaining history supports. It
+recomputes from the whole history rather than folding in the event, so a redelivery converges on
+the snapshot already stored. Standards are resolved through the registry's pointer, so a rollback
+moves readiness with it, and a draft is never measured against. Only standards whose competencies
+the candidate has a reading of are answered (DEC-39), and screenings compute nothing. `contentctl`
+validates `role_standard` with the calculation's own check, and a test holds every standard to its
+catalogue role's competencies and its rubric's band scale. Eight provisional standards, one per
+catalogue role, wait in `artifacts-proposed/role_standard` for a person's approval and a policy
+decision (DEC-39). The boxes are ticked the day they publish, because until then production
+computes nothing.
+
 **Spec** [practice-mode.md](../../product/practice-mode.md)
 
 ---

@@ -1,0 +1,34 @@
+{
+  "type": "role_standard",
+  "reference": "role-standard/rl_sales",
+  "version": "1.0.0",
+  "schema_version": "1.0",
+  "body": {
+    "role": "rl_sales",
+    "discipline": "sales",
+    "rubric_reference": "rubric/practice-default",
+    "bands": [
+      "developing",
+      "solid",
+      "strong"
+    ],
+    "requirements": [
+      {
+        "competency_id": "discovery",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "commercial-qualification",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "objection-handling",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "forecast-discipline",
+        "target_band": "solid"
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "type": "role_standard",
+  "reference": "role-standard/rl_em",
+  "version": "1.0.0",
+  "schema_version": "1.0",
+  "body": {
+    "role": "rl_em",
+    "discipline": "software-engineering",
+    "rubric_reference": "rubric/practice-default",
+    "bands": [
+      "developing",
+      "solid",
+      "strong"
+    ],
+    "requirements": [
+      {
+        "competency_id": "people-development",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "delivery-management",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "technical-judgement",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "conflict-handling",
+        "target_band": "solid"
+      }
+    ]
+  }
+}

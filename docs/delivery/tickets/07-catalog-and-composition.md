@@ -164,7 +164,7 @@ seniority default covers it until then). The prepare screen it hands off to is S
 transcript, or transcript only — and understands what each choice costs them.
 
 **Done when**
-- [ ] The recording preference is stored on the session and honoured by RTC-05.
+- [x] The recording preference is stored on the session and honoured by RTC-05.
 - [x] Choosing transcript-only visibly forfeits replay and delivery measurement for that session.
 - [x] The preference is versioned with the consent text presented alongside it.
 
@@ -182,8 +182,13 @@ Creation echoes the version back and the adapter refuses a stale one (CONSENT_ST
 error) - nobody consents to words they were not shown; the wizard refetches and re-presents. The
 preference and version land on the session under the same immutability trigger as config, proven
 by attacking it, with transcript_only as the schema's legacy default because data-minimising is
-the only defensible reading of a silence. The first box stays half-open honestly: the row is
-what RTC-05 reads when media capture exists, and nothing captures anything today.
+the only defensible reading of a silence.
+
+**Honoured, 2026-12-03.** RTC-05's media capture now exists and reads the row. `StartRecording` in
+`internal/interview/media.go` starts egress only for `audio_and_transcript`, and
+`TestTranscriptOnlyNeverStartsEgress` proves a transcript-only session starts none, so durable
+audio never exists for a candidate who declined it. The note above saying nothing captures anything
+predates that work.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) · [retention-and-deletion.md](../../security/retention-and-deletion.md)
 

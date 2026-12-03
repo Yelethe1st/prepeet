@@ -202,6 +202,22 @@ var proposedDigests = map[string]string{
 	// closing it means teaching the harness what a catalogue change does to a
 	// candidate's results.
 	"catalog": "sha256:782c1225a3b980880351a84d39776e291c29cc62c3e760920dd22b7f044a34bd",
+
+	// The role standards readiness is measured against (PRG-02, DEC-39),
+	// one per catalogue role, every competency targeted at solid. The
+	// targets are a product judgement nobody has made yet, which is why
+	// these wait for a person rather than shipping as a default. They wait
+	// on the policy too: role_standard is neither material nor exempt, so
+	// the gate asks for an evaluation report the harness cannot produce
+	// for one, the catalogue's refusal again.
+	"role-standard/rl_cne":   "sha256:92d972effcde49597ff670860c17de239793ad722db4554cd77a63c8e368c2e1",
+	"role-standard/rl_em":    "sha256:8bed8e9058a760f10d66991f20ad29669f08357bd7b0b51bf80157a0e81f6cb2",
+	"role-standard/rl_fin":   "sha256:5bf8294d47bd80164f455119a427282214622a35e8558ad2f2f09fb84f4288dc",
+	"role-standard/rl_pm":    "sha256:76dc3dd4d285376c4c6e64e08608568809ad685f32a610295668691b929f9af1",
+	"role-standard/rl_rn":    "sha256:b4977eb27349298334c0d9565e746d170e31cdcc535f6f9543f3b8114de1f145",
+	"role-standard/rl_sales": "sha256:9ae713442b5bd931f83e7563d014efd9fa37cd73cb001eb7559de43ddbd02777",
+	"role-standard/rl_swe":   "sha256:7107c32f489a535f76b59af5ed56ed444ab9a99ec1be6dc17c26f9e5db1d2a1b",
+	"role-standard/rl_teach": "sha256:1d93977ab14268f958bb7223ddbd2a3745083bb96684937145a9c1eafb3eba7d",
 }
 
 func TestTheBytesAwaitingApprovalHaveNotMoved(t *testing.T) {

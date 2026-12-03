@@ -29,6 +29,19 @@ to a candidate's results. Closing it means teaching the harness to measure
 that, and until then a drill list published on an approval nobody could support
 would be the gate working exactly as badly as no gate.
 
+`role_standard/*@1.0.0.json`, one role standard per catalogue role (PRG-02,
+DEC-39). They are what readiness is measured against, and until one publishes
+the worker computes no readiness at all. Every competency targets `solid`, a
+provisional choice made to unblock the wiring, not a judgement about any role.
+
+They wait on two things. A person who is not their author has to approve them,
+or replace their targets. And the policy has to say what a role standard needs:
+`role_standard` is neither a material type nor report-exempt, so the gate asks
+for an evaluation report that cannot cover one. A standard reads the
+observations evaluation already produced and changes no result, which is why
+DEC-39 recommends listing it as report-exempt beside `consent`. That is the
+policy owner's decision, not a file edit.
+
 ## What has landed
 
 Plan schema 2.0 for all five shapes, the rich rubric at 2.0.0 and the routed

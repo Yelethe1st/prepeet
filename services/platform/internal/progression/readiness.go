@@ -361,3 +361,42 @@ func ComputeAll(standards []Standard, observations []Observation, at time.Time) 
 	})
 	return readinesses, nil
 }
+
+// CheckStandard reports whether a role standard body is coherent, before
+// anything has pinned it.
+//
+// contentctl validates a body on its way into the registry, which is
+// before the registry has given it a digest. ParseStandard rightly refuses
+// a standard without a pin, so the check borrows a placeholder pin and
+// asks only about the body: the real pin is checked when the published
+// artifact is parsed for a computation.
+func CheckStandard(body []byte) error {
+	_, err := ParseStandard(Pin{Reference: "unpublished", Version: "0.0.0", Digest: "unpublished"}, body)
+	return err
+}
+
+// Practised answers the standards a candidate has practised for: those
+// requiring a competency their history has a reading of, assessed or not.
+//
+// Without this every published standard would be answered for everyone,
+// and a candidate preparing for one role would see an unassessed card for
+// every other role the catalogue knows. That is not wrong, but it is
+// noise that buries the one answer they came for. An unassessed reading
+// counts as practice, because the competency did come up, and the card is
+// where the product says it could not be judged.
+func Practised(standards []Standard, observations []Observation) []Standard {
+	seen := make(map[string]bool, len(observations))
+	for _, observation := range observations {
+		seen[observation.CompetencyID] = true
+	}
+	practised := make([]Standard, 0, len(standards))
+	for _, standard := range standards {
+		for _, requirement := range standard.Requirements {
+			if seen[requirement.CompetencyID] {
+				practised = append(practised, standard)
+				break
+			}
+		}
+	}
+	return practised
+}

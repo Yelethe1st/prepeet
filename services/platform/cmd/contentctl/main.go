@@ -27,6 +27,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 )
 
@@ -103,6 +104,12 @@ func artifactValidators() map[string]content.Validator {
 		"model_policy": func(body json.RawMessage) error {
 			_, err := evaluation.ParsePolicy(body)
 			return err
+		},
+		// PRG-02. A standard the calculation would refuse is one every
+		// readiness computation would then fail on, for every candidate
+		// who practised that role.
+		"role_standard": func(body json.RawMessage) error {
+			return progression.CheckStandard(body)
 		},
 		// SCR-02. Checked again when a campaign opens against it, but a
 		// disclosure missing an area should not reach published at all:

@@ -1,0 +1,34 @@
+{
+  "type": "role_standard",
+  "reference": "role-standard/rl_pm",
+  "version": "1.0.0",
+  "schema_version": "1.0",
+  "body": {
+    "role": "rl_pm",
+    "discipline": "product-management",
+    "rubric_reference": "rubric/practice-default",
+    "bands": [
+      "developing",
+      "solid",
+      "strong"
+    ],
+    "requirements": [
+      {
+        "competency_id": "product-sense",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "prioritisation",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "stakeholder-management",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "data-reasoning",
+        "target_band": "solid"
+      }
+    ]
+  }
+}

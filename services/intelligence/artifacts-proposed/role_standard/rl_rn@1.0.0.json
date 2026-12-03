@@ -1,0 +1,34 @@
+{
+  "type": "role_standard",
+  "reference": "role-standard/rl_rn",
+  "version": "1.0.0",
+  "schema_version": "1.0",
+  "body": {
+    "role": "rl_rn",
+    "discipline": "nursing",
+    "rubric_reference": "rubric/practice-default",
+    "bands": [
+      "developing",
+      "solid",
+      "strong"
+    ],
+    "requirements": [
+      {
+        "competency_id": "clinical-reasoning",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "patient-safety",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "escalation-handover",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "compassionate-communication",
+        "target_band": "solid"
+      }
+    ]
+  }
+}

@@ -112,6 +112,12 @@ func main() {
 	}
 	defer pool.Close()
 
+	// PRG-02: readiness, recomputed from the whole history whenever it
+	// changes. Needs only the database, so it is built here for every
+	// deployment.
+	readiness := recomputeReadiness(registryStandards{registry: content.NewStore(pool)},
+		progression.NewStore(pool), time.Now)
+
 	// The listener is established at startup rather than lazily, so a
 	// permission or connectivity problem is a startup failure instead of a
 	// silence somebody notices days later.
@@ -227,6 +233,9 @@ func main() {
 					return err
 				}
 				if err := project(ctx, event); err != nil {
+					return err
+				}
+				if err := readiness(ctx, event); err != nil {
 					return err
 				}
 				if judge != nil {
@@ -369,7 +378,11 @@ func main() {
 	router := routes(extraction, composition, completed, evaluationFailure, evaluationCompleted,
 		both(mediaStart, deadline), grace)
 	if erasure != nil {
-		router.Handle("interview.practice_session_erased.v1", erasure)
+		// Files first, then the readiness the remaining history supports.
+		// Only where the files can be removed: without a bucket the event
+		// still dead letters, which is how "files are not being removed
+		// here" stays visible.
+		router.Handle("interview.practice_session_erased.v1", both(erasure, readiness))
 	}
 	for eventType, disposition := range router.Routes() {
 		log.Info("outbox route registered",

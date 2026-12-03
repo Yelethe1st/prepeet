@@ -352,3 +352,50 @@ func TestComputeRefusesAStandardItCannotName(t *testing.T) {
 		t.Fatalf("err = %v, want ErrStandardIncoherent", err)
 	}
 }
+
+func TestAStandardBodyIsCheckedBeforeItHasAPin(t *testing.T) {
+	// contentctl validates a role standard before the registry has given
+	// it a digest, so the body's own coherence is checked on its own.
+	if err := progression.CheckStandard([]byte(standardBody)); err != nil {
+		t.Fatalf("a coherent standard was refused: %v", err)
+	}
+	for name, body := range map[string]string{
+		"not json":        `{`,
+		"no role":         `{"discipline": "d", "rubric_reference": "r", "bands": ["a"], "requirements": [{"competency_id": "c", "target_band": "a"}]}`,
+		"off-scale band":  `{"role": "r", "discipline": "d", "rubric_reference": "r", "bands": ["a"], "requirements": [{"competency_id": "c", "target_band": "b"}]}`,
+		"no requirements": `{"role": "r", "discipline": "d", "rubric_reference": "r", "bands": ["a"], "requirements": []}`,
+	} {
+		if err := progression.CheckStandard([]byte(body)); !errors.Is(err, progression.ErrStandardIncoherent) {
+			t.Errorf("%s: err = %v, want ErrStandardIncoherent", name, err)
+		}
+	}
+}
+
+func TestOnlyStandardsTheCandidateHasPractisedForAreAnswered(t *testing.T) {
+	// A candidate preparing for one role is shown that role, not an
+	// unassessed card for every role the catalogue knows.
+	backend, manager := backendStandard(t), managerStandard(t)
+	history := []progression.Observation{reading("o1", "systems-design", "solid", observedAt)}
+
+	practised := progression.Practised([]progression.Standard{backend, manager}, history)
+	if len(practised) != 1 || practised[0].Role != "rl_swe" {
+		t.Fatalf("practised = %+v, want only the backend standard", practised)
+	}
+	if got := progression.Practised([]progression.Standard{backend, manager}, nil); len(got) != 0 {
+		t.Fatalf("no history answered %d standards", len(got))
+	}
+}
+
+func TestAnUnassessedReadingStillCountsAsPractice(t *testing.T) {
+	// The competency came up and could not be judged. The candidate did
+	// practise for the role, and the card is where "not assessed" is said.
+	unassessed := progression.Observation{
+		ID: "o1", CompetencyID: "debugging", Status: "insufficient_evidence",
+		RubricReference: "rubric/practice-default", ObservedAt: observedAt,
+	}
+	practised := progression.Practised([]progression.Standard{backendStandard(t)},
+		[]progression.Observation{unassessed})
+	if len(practised) != 1 {
+		t.Fatalf("practised = %+v", practised)
+	}
+}

@@ -1,0 +1,34 @@
+{
+  "type": "role_standard",
+  "reference": "role-standard/rl_fin",
+  "version": "1.0.0",
+  "schema_version": "1.0",
+  "body": {
+    "role": "rl_fin",
+    "discipline": "finance",
+    "rubric_reference": "rubric/practice-default",
+    "bands": [
+      "developing",
+      "solid",
+      "strong"
+    ],
+    "requirements": [
+      {
+        "competency_id": "financial-modelling",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "variance-analysis",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "business-partnering",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "controls-awareness",
+        "target_band": "solid"
+      }
+    ]
+  }
+}

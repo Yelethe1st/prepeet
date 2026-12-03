@@ -1,0 +1,34 @@
+{
+  "type": "role_standard",
+  "reference": "role-standard/rl_teach",
+  "version": "1.0.0",
+  "schema_version": "1.0",
+  "body": {
+    "role": "rl_teach",
+    "discipline": "teaching",
+    "rubric_reference": "rubric/practice-default",
+    "bands": [
+      "developing",
+      "solid",
+      "strong"
+    ],
+    "requirements": [
+      {
+        "competency_id": "subject-pedagogy",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "behaviour-management",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "assessment-feedback",
+        "target_band": "solid"
+      },
+      {
+        "competency_id": "safeguarding-awareness",
+        "target_band": "solid"
+      }
+    ]
+  }
+}

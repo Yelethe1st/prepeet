@@ -335,7 +335,7 @@ func serveWith(t *testing.T, identity api.Identity, candidates api.CandidateProf
 		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
 		Environment: config.EnvironmentLocal,
 	})
 	if err != nil {
@@ -357,7 +357,7 @@ func serveWithLimiter(t *testing.T, identity api.Identity, limiter api.Limiter) 
 		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
 		AttemptsPerAddress: limiter,
 		AttemptsPerNetwork: limiter,
 		Environment:        config.EnvironmentLocal,
@@ -382,7 +382,7 @@ func serveIn(t *testing.T, identity api.Identity, environment config.Environment
 		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
 		Environment: environment,
 	})
 	if err != nil {

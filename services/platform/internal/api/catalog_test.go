@@ -62,7 +62,7 @@ func serveCatalog(t *testing.T, catalog *fakeCatalog) http.Handler {
 		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
 		Environment: config.EnvironmentLocal,
 	})
 	if err != nil {

@@ -75,6 +75,14 @@ func practisedAndScreened(t *testing.T) (person, screeningID, requestID string) 
 		t.Fatalf("profile: %v", err)
 	}
 	seedDocument(t, person)
+	example, err := candidate.NewExample(candidate.ExampleInput{Title: "Duplicate orders", Situation: "it broke"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	example.ID = id.New().String()
+	if _, err := candidate.NewStore(usagePool).CreateExample(ctx, person, example); err != nil {
+		t.Fatalf("example: %v", err)
+	}
 
 	filed, err := privacy.NewStore(usagePool).File(ctx, person, privacy.KindDeletion, "")
 	if err != nil {
@@ -102,7 +110,8 @@ func TestAPersonsPracticeIsErasedAndTheEmployersRecordIsKept(t *testing.T) {
 		keep[area.Area] = area.Amount
 	}
 	if erase["practice sessions"] != 2 || erase["goals"] != 1 || erase["profile"] != 1 ||
-		erase["documents"] != 1 || erase["competency readings"] != 1 {
+		erase["documents"] != 1 || erase["competency readings"] != 1 ||
+		erase["evidence bank examples"] != 1 {
 		t.Fatalf("plan erases %v", erase)
 	}
 	if keep["screening interviews (an employer's hiring record)"] != 1 || keep["the account"] != 1 {
@@ -114,6 +123,14 @@ func TestAPersonsPracticeIsErasedAndTheEmployersRecordIsKept(t *testing.T) {
 		session := interview.Session{ID: id.New().String(), Mode: "practice", CandidateID: person, BlueprintID: "bp"}
 		if err := interview.NewStore(usagePool).Create(ctx, session, interview.Actor{ID: person, Type: "user"}); err == nil {
 			t.Error("a practice session was recorded for a person being erased")
+		}
+		planted, err := candidate.NewExample(candidate.ExampleInput{Title: "written mid-erasure"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		planted.ID = id.New().String()
+		if _, err := candidate.NewStore(usagePool).CreateExample(ctx, person, planted); err == nil {
+			t.Error("an evidence bank example was written for a person being erased")
 		}
 	}}
 	report, err := store.EraseDeletion(ctx, operator, requestID, files)
@@ -130,6 +147,7 @@ func TestAPersonsPracticeIsErasedAndTheEmployersRecordIsKept(t *testing.T) {
 		`SELECT count(*) FROM progression.observations WHERE candidate_id = $1`:                       0,
 		`SELECT count(*) FROM progression.goals WHERE candidate_id = $1`:                              0,
 		`SELECT count(*) FROM candidate.profiles WHERE user_id = $1`:                                  0,
+		`SELECT count(*) FROM candidate.evidence_examples WHERE user_id = $1`:                         0,
 		`SELECT count(*) FROM candidate.documents WHERE user_id = $1 AND state <> 'deleted'`:          0,
 		// Kept: the employer's interview, the consent behind it, the account.
 		`SELECT count(*) FROM interview.sessions WHERE candidate_id = $1 AND mode = 'screening'`: 1,

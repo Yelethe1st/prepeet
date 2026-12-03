@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+const deleteExample = `-- name: DeleteExample :execrows
+DELETE FROM candidate.evidence_examples WHERE id = $1::uuid
+`
+
+func (q *Queries) DeleteExample(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExample, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteProposedFacts = `-- name: DeleteProposedFacts :exec
 DELETE FROM candidate.extracted_facts
 WHERE document_id = $1::uuid AND status = 'proposed'
@@ -179,6 +191,65 @@ func (q *Queries) InsertDocument(ctx context.Context, arg InsertDocumentParams) 
 	return err
 }
 
+const insertExample = `-- name: InsertExample :one
+INSERT INTO candidate.evidence_examples
+    (id, user_id, title, competency, situation, task, action, result)
+VALUES ($1::uuid, $2::uuid, $3::text,
+        NULLIF($4::text, ''), $5::text,
+        $6::text, $7::text, $8::text)
+RETURNING id::text AS id, title, coalesce(competency, '')::text AS competency,
+          situation, task, action, result, created_at, updated_at
+`
+
+type InsertExampleParams struct {
+	ID         string
+	UserID     string
+	Title      string
+	Competency string
+	Situation  string
+	Task       string
+	Action     string
+	Result     string
+}
+
+type InsertExampleRow struct {
+	ID         string
+	Title      string
+	Competency string
+	Situation  string
+	Task       string
+	Action     string
+	Result     string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+func (q *Queries) InsertExample(ctx context.Context, arg InsertExampleParams) (InsertExampleRow, error) {
+	row := q.db.QueryRow(ctx, insertExample,
+		arg.ID,
+		arg.UserID,
+		arg.Title,
+		arg.Competency,
+		arg.Situation,
+		arg.Task,
+		arg.Action,
+		arg.Result,
+	)
+	var i InsertExampleRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Competency,
+		&i.Situation,
+		&i.Task,
+		&i.Action,
+		&i.Result,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertFact = `-- name: InsertFact :exec
 INSERT INTO candidate.extracted_facts
     (id, user_id, document_id, kind, value, span_start, span_end,
@@ -328,6 +399,58 @@ func (q *Queries) ListEffectiveFacts(ctx context.Context, userID string) ([]List
 			&i.SpanEnd,
 			&i.Status,
 			&i.ExtractorVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExamples = `-- name: ListExamples :many
+SELECT id::text AS id, title, coalesce(competency, '')::text AS competency,
+       situation, task, action, result, created_at, updated_at
+FROM candidate.evidence_examples
+WHERE user_id = $1::uuid
+ORDER BY updated_at DESC, id
+`
+
+type ListExamplesRow struct {
+	ID         string
+	Title      string
+	Competency string
+	Situation  string
+	Task       string
+	Action     string
+	Result     string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// The owner's evidence bank, most recently changed first. Owner-scoped by
+// policy; the filter repeats it so the plan uses the index.
+func (q *Queries) ListExamples(ctx context.Context, userID string) ([]ListExamplesRow, error) {
+	rows, err := q.db.Query(ctx, listExamples, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExamplesRow{}
+	for rows.Next() {
+		var i ListExamplesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Competency,
+			&i.Situation,
+			&i.Task,
+			&i.Action,
+			&i.Result,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -589,6 +712,79 @@ func (q *Queries) SetDocumentExtractionState(ctx context.Context, arg SetDocumen
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateExample = `-- name: UpdateExample :many
+UPDATE candidate.evidence_examples
+SET title = $1::text, competency = NULLIF($2::text, ''),
+    situation = $3::text, task = $4::text,
+    action = $5::text, result = $6::text,
+    updated_at = now()
+WHERE id = $7::uuid
+RETURNING id::text AS id, title, coalesce(competency, '')::text AS competency,
+          situation, task, action, result, created_at, updated_at
+`
+
+type UpdateExampleParams struct {
+	Title      string
+	Competency string
+	Situation  string
+	Task       string
+	Action     string
+	Result     string
+	ID         string
+}
+
+type UpdateExampleRow struct {
+	ID         string
+	Title      string
+	Competency string
+	Situation  string
+	Task       string
+	Action     string
+	Result     string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// Many rather than one, so "not yours" and "absent" are the same empty
+// answer rather than an error the caller has to tell apart.
+func (q *Queries) UpdateExample(ctx context.Context, arg UpdateExampleParams) ([]UpdateExampleRow, error) {
+	rows, err := q.db.Query(ctx, updateExample,
+		arg.Title,
+		arg.Competency,
+		arg.Situation,
+		arg.Task,
+		arg.Action,
+		arg.Result,
+		arg.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpdateExampleRow{}
+	for rows.Next() {
+		var i UpdateExampleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Competency,
+			&i.Situation,
+			&i.Task,
+			&i.Action,
+			&i.Result,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertProfile = `-- name: UpsertProfile :exec

@@ -9,6 +9,9 @@ import ProfilePage from "./page";
 import * as api from "@/features/profile/api";
 
 vi.mock("@/features/profile/api");
+vi.mock("@/features/profile/EvidenceBankSection", () => ({
+  EvidenceBankSection: () => <p>the evidence bank</p>,
+}));
 
 /**
  * The profile destination: the page owns the heading and the promise; the CV
@@ -40,5 +43,13 @@ describe("ProfilePage", () => {
     // The stance PRO-04 exists to keep visible: the parsing proposes and the
     // person decides. The line most likely to be dropped in a redesign.
     expect(screen.getByText(/you decide/i)).toBeInTheDocument();
+  });
+
+  it("holds the evidence bank at the anchor the prototype links to", () => {
+    renderPage();
+
+    const heading = screen.getByRole("heading", { name: "Evidence bank" });
+    expect(heading.closest("section")).toHaveAttribute("id", "evidence-bank");
+    expect(screen.getByText("the evidence bank")).toBeInTheDocument();
   });
 });

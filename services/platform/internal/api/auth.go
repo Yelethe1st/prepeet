@@ -502,6 +502,21 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 		base.code = "RESULT_NOT_READY"
 		base.message = "Evaluation has not finished for this session. Ask again shortly."
 		return base
+	case errors.Is(err, ErrEvidenceExampleMissing):
+		base.status = http.StatusNotFound
+		base.code = string(prepeetapi.NOTFOUND)
+		base.message = "There is no example at that identifier."
+		return base
+	case errors.Is(err, ErrEvidenceExampleInvalid):
+		base.status = http.StatusBadRequest
+		base.code = string(prepeetapi.VALIDATIONFAILED)
+		var refusal evidenceRefusal
+		if errors.As(err, &refusal) {
+			base.message = "That example could not be saved: " + refusal.reason + "."
+		} else {
+			base.message = "That example could not be saved."
+		}
+		return base
 	case errors.Is(err, ErrConfidenceInvalid):
 		base.status = http.StatusBadRequest
 		base.code = string(prepeetapi.VALIDATIONFAILED)

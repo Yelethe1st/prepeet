@@ -42,6 +42,8 @@ type ServerConfig struct {
 	// PersonalRequirements serves what the candidate wants a practice
 	// session to look for, and the criteria that resolved to.
 	PersonalRequirements PersonalRequirements
+	// EvidenceBank serves the candidate's private written-up examples.
+	EvidenceBank EvidenceBank
 	// SensitiveReads records access to restricted content, for the operations
 	// the contract declares auditable.
 	SensitiveReads SensitiveReadAuditor
@@ -144,6 +146,9 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 	if cfg.PersonalRequirements == nil {
 		return nil, errors.New("api: a PersonalRequirements is required")
 	}
+	if cfg.EvidenceBank == nil {
+		return nil, errors.New("api: an EvidenceBank is required")
+	}
 	if cfg.Settings == nil {
 		return nil, errors.New("api: a TenantConfiguration is required")
 	}
@@ -219,6 +224,10 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 	handlers.personalRequirements = personalRequirements{
 		authentication: &handlers.authentication,
 		requirements:   cfg.PersonalRequirements,
+	}
+	handlers.evidenceBank = evidenceBank{
+		authentication: &handlers.authentication,
+		bank:           cfg.EvidenceBank,
 	}
 	handlers.settingsHandlers = settingsHandlers{
 		authentication: &handlers.authentication,
@@ -384,6 +393,7 @@ type server struct {
 	progression
 	goalHandlers
 	personalRequirements
+	evidenceBank
 	settingsHandlers
 	campaignHandlers
 	invitationHandlers

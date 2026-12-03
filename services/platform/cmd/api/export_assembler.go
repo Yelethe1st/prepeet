@@ -35,8 +35,10 @@ import (
 const exportFormat = "prepeet-data-export/1"
 
 type exportAssembler struct {
-	identity  *identity.Service
-	profiles  *candidate.Service
+	identity *identity.Service
+	profiles *candidate.Service
+	// examples is the evidence bank, the person's own written-up examples.
+	examples  *candidate.Store
 	documents *candidate.Documents
 	history   *progression.Store
 	sessions  *interview.Store
@@ -55,15 +57,16 @@ type exportAssembler struct {
 // deeper records are each module's own, written as that module keeps them,
 // so nothing is summarised away on the way out.
 type personExport struct {
-	Format       string            `json:"format"`
-	GeneratedAt  time.Time         `json:"generated_at"`
-	Account      exportAccount     `json:"account"`
-	Profile      candidate.Profile `json:"profile"`
-	Documents    []exportDocument  `json:"documents"`
-	Practice     exportPractice    `json:"practice"`
-	Screening    []exportScreening `json:"screening"`
-	DataRequests []exportedRequest `json:"data_requests"`
-	NotIncluded  []string          `json:"not_included"`
+	Format       string              `json:"format"`
+	GeneratedAt  time.Time           `json:"generated_at"`
+	Account      exportAccount       `json:"account"`
+	Profile      candidate.Profile   `json:"profile"`
+	EvidenceBank []candidate.Example `json:"evidence_bank"`
+	Documents    []exportDocument    `json:"documents"`
+	Practice     exportPractice      `json:"practice"`
+	Screening    []exportScreening   `json:"screening"`
+	DataRequests []exportedRequest   `json:"data_requests"`
+	NotIncluded  []string            `json:"not_included"`
 }
 
 type exportAccount struct {
@@ -159,6 +162,12 @@ func (e exportAssembler) Assemble(ctx context.Context, userID string) ([]byte, e
 		return nil, fmt.Errorf("export: the profile: %w", err)
 	}
 	out.Profile = profile
+
+	examples, err := e.examples.Examples(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("export: the evidence bank: %w", err)
+	}
+	out.EvidenceBank = examples
 
 	documents, err := e.documents.List(ctx, userID)
 	if err != nil {

@@ -33,6 +33,7 @@ func testAssembler() exportAssembler {
 	return exportAssembler{
 		identity:   identity.NewService(identity.NewRepository(usagePool), time.Now),
 		profiles:   candidate.NewService(candidateStore),
+		examples:   candidateStore,
 		documents:  candidate.NewDocuments(candidateStore, nil, outbox.New(usagePool)),
 		history:    progression.NewStore(usagePool),
 		sessions:   interview.NewStore(usagePool),

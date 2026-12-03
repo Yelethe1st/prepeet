@@ -1,13 +1,15 @@
 import { CvSection } from "@/features/profile/CvSection";
+import { EvidenceBankSection } from "@/features/profile/EvidenceBankSection";
 import { NameSection } from "@/features/profile/NameSection";
 import { NotificationSection } from "@/features/profile/NotificationSection";
 import { PageHeader } from "@/shared/components";
 
 /**
  * The candidate's profile: the CV, and what extraction read from it, span by
- * span, for them to confirm or correct. The rest of the prototype's profile
- * screen - career context, goals, the evidence bank - arrives with its own
- * tickets; this page grows around this section rather than being rebuilt.
+ * span, for them to confirm or correct, and the private evidence bank they
+ * rehearse from (PRO-05). The rest of the prototype's profile screen, career
+ * context and goals, arrives with its own tickets; this page grows around
+ * these sections rather than being rebuilt.
  */
 export default function ProfilePage() {
   return (
@@ -36,6 +38,18 @@ export default function ProfilePage() {
 
       <section aria-label="Your CV" className="mt-8">
         <CvSection />
+      </section>
+      <section
+        id="evidence-bank"
+        aria-labelledby="evidence-bank-heading"
+        className="mt-8"
+      >
+        <h2 id="evidence-bank-heading" className="text-lg font-semibold">
+          Evidence bank
+        </h2>
+        <div className="mt-2">
+          <EvidenceBankSection />
+        </div>
       </section>
       <section aria-labelledby="notifications-heading" className="mt-8">
         <h2 id="notifications-heading" className="text-lg font-semibold">

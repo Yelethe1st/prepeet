@@ -200,3 +200,36 @@ SELECT f.id::text AS id, f.document_id::text AS document_id, f.kind,
 FROM candidate.extracted_facts f
 WHERE f.user_id = sqlc.arg(user_id)::uuid AND f.status <> 'rejected'
 ORDER BY f.span_start, f.span_end, f.kind;
+
+-- name: ListExamples :many
+-- The owner's evidence bank, most recently changed first. Owner-scoped by
+-- policy; the filter repeats it so the plan uses the index.
+SELECT id::text AS id, title, coalesce(competency, '')::text AS competency,
+       situation, task, action, result, created_at, updated_at
+FROM candidate.evidence_examples
+WHERE user_id = sqlc.arg(user_id)::uuid
+ORDER BY updated_at DESC, id;
+
+-- name: InsertExample :one
+INSERT INTO candidate.evidence_examples
+    (id, user_id, title, competency, situation, task, action, result)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(title)::text,
+        NULLIF(sqlc.arg(competency)::text, ''), sqlc.arg(situation)::text,
+        sqlc.arg(task)::text, sqlc.arg(action)::text, sqlc.arg(result)::text)
+RETURNING id::text AS id, title, coalesce(competency, '')::text AS competency,
+          situation, task, action, result, created_at, updated_at;
+
+-- name: UpdateExample :many
+-- Many rather than one, so "not yours" and "absent" are the same empty
+-- answer rather than an error the caller has to tell apart.
+UPDATE candidate.evidence_examples
+SET title = sqlc.arg(title)::text, competency = NULLIF(sqlc.arg(competency)::text, ''),
+    situation = sqlc.arg(situation)::text, task = sqlc.arg(task)::text,
+    action = sqlc.arg(action)::text, result = sqlc.arg(result)::text,
+    updated_at = now()
+WHERE id = sqlc.arg(id)::uuid
+RETURNING id::text AS id, title, coalesce(competency, '')::text AS competency,
+          situation, task, action, result, created_at, updated_at;
+
+-- name: DeleteExample :execrows
+DELETE FROM candidate.evidence_examples WHERE id = sqlc.arg(id)::uuid;

@@ -139,8 +139,39 @@ The candidate's accumulated examples and evidence across sessions, owned by them
 access by construction rather than by filtering.
 
 **Done when**
-- [ ] The evidence bank is readable only by the owning candidate.
-- [ ] It is stored in a projection that tenant authority cannot reach, verified by IAM-06 tests.
-- [ ] The candidate can delete individual items and understand the consequence for progression.
+- [x] The evidence bank is readable only by the owning candidate.
+- [x] It is stored in a projection that tenant authority cannot reach, verified by IAM-06 tests.
+- [x] The candidate can delete individual items and understand the consequence for progression.
+
+**Done, 2026-12-03.** The evidence bank is what the profile prototype calls it: the candidate's own
+written-up examples in Situation, Task, Action, Result form, with a short title and an optional
+competency label, kept so they can rehearse a specific example instead of improvising one. Notes
+they wrote, not scores the product gave them. Nothing that evaluates, scores readiness or tracks
+progression reads an example, so the screen can say so and mean it.
+
+`candidate.evidence_examples` is migration 0090. It has no tenant column and one policy, which admits
+only the owner and only with no tenant context set; the same tripwire the profile carries refuses a
+write made under a tenant context even by the owner. Proven below the store as the profile is:
+another candidate, a tenant context, a tenant context carrying the owner's own id, and no context
+all read nothing while naming the row, paired with the owner's own read so the zeros are the policy.
+IAM-06's catalogue-driven test, `TestEveryCandidateTableIsOwnerScopedAndTenantFree`, holds every
+table in the schema to the same rules and covers this one without being told about it. Through the
+API, somebody else's example is not found rather than forbidden.
+
+The privacy workflow learned about the table in the same change. A deletion freeze refuses new
+examples, the erasure plan counts "evidence bank examples", and the erasure removes them; both
+functions are replaced whole with one area added, because each lists its tables explicitly. The data
+export carries every example.
+
+Deleting an example says what it changes, which is PRO-05's third box: "Deleting removes this
+example and nothing else. Your results, readiness, goals and progress stay exactly as they are,
+because none of them reads your evidence bank." A half-written example is kept as a draft and
+offered for finishing rather than refused. The competency is stored as the catalogue's name rather
+than an identifier, because it is a label the candidate files by and nothing joins on it.
+`/me/evidence-bank` serves it (GET, POST, and PUT and DELETE by example). Evidence:
+`examples_test.go`, `examples_integration_test.go`, `evidence_bank_test.go`,
+`evidence_bank_integration_test.go`, the evidence bank cases in
+`practice_person_erasure_integration_test.go`, `EvidenceBankSection.test.tsx` and `evidence.test.ts`.
+The prototype deviations are recorded under WEB-06.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md)

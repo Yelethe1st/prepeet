@@ -434,6 +434,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/evidence-bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The candidate's private evidence bank
+         * @description The candidate's own written-up examples in Situation, Task, Action
+         *     and Result form, most recently changed first (PRO-05). Notes they
+         *     wrote, not scores: nothing that evaluates, scores readiness or
+         *     tracks progression reads them, and no employer can, because the
+         *     storage has no tenant column and admits only its owner.
+         */
+        get: operations["listEvidenceExamples"];
+        put?: never;
+        /**
+         * Write an example into the evidence bank
+         * @description Only the title is required; a half-written example is a draft and is
+         *     kept as one.
+         */
+        post: operations["createEvidenceExample"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/evidence-bank/{exampleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rewrite one of the candidate's examples
+         * @description In place: an example is a working note and nothing was ever judged
+         *     against it, so there is no earlier version to keep.
+         */
+        put: operations["updateEvidenceExample"];
+        post?: never;
+        /**
+         * Delete one of the candidate's examples
+         * @description Removes the example and nothing else. Results, readiness, goals and
+         *     progression are unchanged, because none of them reads the evidence
+         *     bank. Somebody else's example is not found.
+         */
+        delete: operations["deleteEvidenceExample"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/documents": {
         parameters: {
             query?: never;
@@ -5202,6 +5258,34 @@ export interface components {
             /** Format: date-time */
             reported_at: string;
         };
+        EvidenceExampleInput: {
+            title: string;
+            /** @description The competency it evidences, by its catalogue name, for the candidate's own filing. Never a link to a reading. */
+            competency?: string;
+            situation?: string;
+            task?: string;
+            action?: string;
+            result?: string;
+        };
+        EvidenceExample: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            competency?: string;
+            situation: string;
+            task: string;
+            action: string;
+            result: string;
+            /** @description A STAR part is still empty. A normal state, not an error. */
+            draft: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        EvidenceExampleList: {
+            examples: components["schemas"]["EvidenceExample"][];
+        };
         RequirementMetricList: {
             metrics: components["schemas"]["RequirementMetric"][];
         };
@@ -6445,6 +6529,108 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+        };
+    };
+    listEvidenceExamples: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The examples. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceExampleList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    createEvidenceExample: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceExampleInput"];
+            };
+        };
+        responses: {
+            /** @description The example as stored. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceExample"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    updateEvidenceExample: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exampleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceExampleInput"];
+            };
+        };
+        responses: {
+            /** @description The example as stored. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceExample"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteEvidenceExample: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exampleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     listDocuments: {

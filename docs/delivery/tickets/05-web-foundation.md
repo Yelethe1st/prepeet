@@ -379,4 +379,15 @@ reads "Resting", with the longest run kept. The day cells are laid out from the 
 day in UTC, so a cell means the day the server counted. The dashboard's "This week" card has the
 same target and is not ported for the same reason.
 
+**A fifth gap, 2026-12-03: the profile's evidence bank.** The card on `candidate-profile.html` is
+ported (`features/profile/EvidenceBankSection.tsx`): the "notes you wrote, not scores we gave you"
+banner, one collapsible item per example with its competency badge and date, the STAR parts, "Not
+written up yet" for an empty part, and the draft that offers "Finish this example". Three things are
+not. The add and edit form opens in place rather than in a dialog, because the shared components
+have no dialog yet and a hand-rolled one is where focus handling goes wrong. "Practise this" is
+dropped, because the wizard takes no focus parameter to honour it. And the draft's banner, "your EM
+readiness is held back mainly by having two examples instead of six", is not ported, because it is
+false here: readiness is computed from evaluated sessions and never from this bank, which is the
+promise the banner above the list makes.
+
 **Spec** [information-architecture.md](../../product/information-architecture.md)

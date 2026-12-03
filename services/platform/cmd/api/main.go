@@ -221,6 +221,9 @@ func main() {
 			catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
 			now:       time.Now,
 		},
+		// PRO-05: the person's own written-up examples, beside the profile
+		// they belong to.
+		EvidenceBank:            evidenceBankAdapter{store: candidateStore},
 		SensitiveReads:          identityAdapter{service: identityService},
 		Settings:                settingsAdapter{settings: tenantadmin.NewSettingsStore(pool)},
 		Recruiting:              newRecruitingAdapter(recruiting.NewStore(pool), content.NewStore(pool)),
@@ -234,6 +237,7 @@ func main() {
 			exporter: exportAssembler{
 				identity:   identityService,
 				profiles:   candidate.NewService(candidateStore),
+				examples:   candidateStore,
 				documents:  candidate.NewDocuments(candidateStore, uploads, outbox.New(pool)),
 				history:    progression.NewStore(pool),
 				sessions:   interview.NewStore(pool),

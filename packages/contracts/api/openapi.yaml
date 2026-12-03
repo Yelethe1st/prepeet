@@ -690,6 +690,112 @@ paths:
         "400": { $ref: "#/components/responses/ValidationFailed" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
 
+  /me/evidence-bank:
+    get:
+      tags: [candidate]
+      operationId: listEvidenceExamples
+      x-prepeet-capability: candidate.profile.read_own
+      summary: The candidate's private evidence bank
+      description: |
+        The candidate's own written-up examples in Situation, Task, Action
+        and Result form, most recently changed first (PRO-05). Notes they
+        wrote, not scores: nothing that evaluates, scores readiness or
+        tracks progression reads them, and no employer can, because the
+        storage has no tenant column and admits only its owner.
+      responses:
+        "200":
+          description: The examples.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidenceExampleList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [candidate]
+      operationId: createEvidenceExample
+      x-prepeet-capability: candidate.profile.write_own
+      summary: Write an example into the evidence bank
+      description: |
+        Only the title is required; a half-written example is a draft and is
+        kept as one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvidenceExampleInput"
+      responses:
+        "201":
+          description: The example as stored.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidenceExample"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /me/evidence-bank/{exampleId}:
+    put:
+      tags: [candidate]
+      operationId: updateEvidenceExample
+      x-prepeet-capability: candidate.profile.write_own
+      summary: Rewrite one of the candidate's examples
+      description: |
+        In place: an example is a working note and nothing was ever judged
+        against it, so there is no earlier version to keep.
+      parameters:
+        - name: exampleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvidenceExampleInput"
+      responses:
+        "200":
+          description: The example as stored.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidenceExample"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [candidate]
+      operationId: deleteEvidenceExample
+      x-prepeet-capability: candidate.profile.write_own
+      summary: Delete one of the candidate's examples
+      description: |
+        Removes the example and nothing else. Results, readiness, goals and
+        progression are unchanged, because none of them reads the evidence
+        bank. Somebody else's example is not found.
+      parameters:
+        - name: exampleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /me/documents:
     get:
       tags: [candidate]
@@ -7972,6 +8078,45 @@ components:
       properties:
         rating: { type: integer, minimum: 1, maximum: 5 }
         reported_at: { type: string, format: date-time }
+
+    EvidenceExampleInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        competency:
+          type: string
+          maxLength: 120
+          description: The competency it evidences, by its catalogue name, for the candidate's own filing. Never a link to a reading.
+        situation: { type: string, maxLength: 2000 }
+        task: { type: string, maxLength: 2000 }
+        action: { type: string, maxLength: 2000 }
+        result: { type: string, maxLength: 2000 }
+
+    EvidenceExample:
+      type: object
+      required: [id, title, situation, task, action, result, draft, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        competency: { type: string }
+        situation: { type: string }
+        task: { type: string }
+        action: { type: string }
+        result: { type: string }
+        draft:
+          type: boolean
+          description: A STAR part is still empty. A normal state, not an error.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    EvidenceExampleList:
+      type: object
+      required: [examples]
+      properties:
+        examples:
+          type: array
+          items: { $ref: "#/components/schemas/EvidenceExample" }
 
     RequirementMetricList:
       type: object

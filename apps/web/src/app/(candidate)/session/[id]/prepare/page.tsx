@@ -1,3 +1,4 @@
+import { ConfidenceCheck } from "@/features/confidence/ConfidenceCheck";
 import { PrepareScreen } from "@/features/prepare/PrepareScreen";
 import { PageHeader } from "@/shared/components";
 
@@ -20,6 +21,10 @@ export default async function PreparePage({
       />
       <section aria-label="Preparation" className="mt-6">
         <PrepareScreen sessionId={id} />
+      </section>
+      {/* PRG-06: the optional self-rating, before anything is asked. */}
+      <section aria-label="Your confidence" className="mt-6">
+        <ConfidenceCheck sessionId={id} phase="before" />
       </section>
     </>
   );

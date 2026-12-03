@@ -2148,6 +2148,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interviews/{sessionId}/confidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The candidate's own confidence ratings for a practice session
+         * @description What the candidate said about their own confidence before and after
+         *     this session, each on a one-to-five scale, either absent when they
+         *     did not answer (PRG-06). Optional, and only ever the candidate's own
+         *     answer: confidence is never inferred from delivery or media, and
+         *     these ratings are stored apart from every evaluated reading and
+         *     never joined to one.
+         */
+        get: operations["getSessionConfidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{sessionId}/confidence/{phase}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say how confident one feels, before or after a practice session
+         * @description Records or changes the candidate's own rating for one phase. A
+         *     second answer for the same phase replaces the first, because it is
+         *     the candidate's own answer and theirs to correct. Practice only: a
+         *     screening session is not found.
+         */
+        put: operations["rateSessionConfidence"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interviews/{sessionId}/delivery": {
         parameters: {
             query?: never;
@@ -5140,6 +5188,19 @@ export interface components {
             prohibited?: string;
             /** Format: date-time */
             created_at: string;
+        };
+        /**
+         * @description The candidate's own confidence, before and after one session. Never
+         *     an evaluated reading.
+         */
+        SessionConfidence: {
+            before?: components["schemas"]["SelfRating"];
+            after?: components["schemas"]["SelfRating"];
+        };
+        SelfRating: {
+            rating: number;
+            /** Format: date-time */
+            reported_at: string;
         };
         RequirementMetricList: {
             metrics: components["schemas"]["RequirementMetric"][];
@@ -8757,6 +8818,64 @@ export interface operations {
                     "application/json": components["schemas"]["RequirementOutcomeList"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getSessionConfidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ratings given so far. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionConfidence"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rateSessionConfidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                phase: "before" | "after";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    rating: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The ratings, including this one. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionConfidence"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
         };

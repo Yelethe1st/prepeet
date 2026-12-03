@@ -336,11 +336,11 @@ without inviting the system to infer confidence or another prohibited trait.
 - [x] A session that offered no fair opportunity to demonstrate a criterion returns not assessable and never a zero or failure.
 - [x] Results state which criteria were demonstrated, what was missing and one or two concrete next actions where useful.
 - [x] Progress metrics expose their definition, evidence, sufficiency, version and comparison basis; incompatible sessions remain separate.
-- [ ] Optional pre/post confidence is candidate self-report stored separately from evaluated observations.
+- [x] Optional pre/post confidence is candidate self-report stored separately from evaluated observations.
 - [x] Prior observations produce explainable next-session suggestions and drills, and the candidate can inspect, stop using, export or delete the private history.
 - [x] No personal requirement, observation, metric or recommendation is reachable through employer authority.
 
-**Nine of ten.** Three boxes closed on 2026-11-30 and 2026-12-01; see the end of this ticket. The one open box is below.
+**Done.** The last two boxes closed on 2026-12-03; see the end of this ticket.
 
 Migrations 0052 and 0053 and `internal/progression/requirements.go`. Goals and personal requirements
 live in progression rather than in the candidate profile, against what the domain model said;
@@ -506,5 +506,20 @@ catalogue no longer offers keeps its identifier rather than hiding the series. E
 `requirements_test.go` (the metric cases), `requirement_metrics_test.go`,
 `requirement_metrics_integration_test.go`, `RequirementProgress.test.tsx` and the progress cases in
 `RequirementsPanel.test.tsx`. The seventh box is ticked; self-reported confidence is the one left.
+
+**Self-rated confidence, 2026-12-03.** `GET /interviews/{sessionId}/confidence` and
+`PUT /interviews/{sessionId}/confidence/{phase}` read and record the candidate's own one-to-five
+rating, before and after a practice session. The prepare page asks "How confident do you feel going
+in?" and the completion page asks "How confident do you feel now?" (`features/confidence/ConfidenceCheck.tsx`),
+each saying it is optional, only the candidate sees it, and it is never used to judge their answers.
+A choice saves at once and can be changed: the insert query's comment always said a second answer
+was a correction, while the query itself dropped it, and it now replaces the first. On the way out
+both answers are shown side by side and nothing is computed from them, because comparing the two is
+the candidate's to do. The adapter proves the session is the caller's own practice session first,
+so another candidate's session and the candidate's own screening interview are both not found. If
+the ratings cannot be read the question is simply not asked, rather than putting an error on the
+prepare or completion screen. Evidence: `confidence_test.go`, `confidence_integration_test.go`, the
+two self-report cases in `requirements_integration_test.go`, `ConfidenceCheck.test.tsx` and both
+page tests. With that every box on this ticket is ticked.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) · [product-requirements.md](../../product/product-requirements.md) · [domain-model.md](../../architecture/domain-model.md)

@@ -3541,6 +3541,74 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /interviews/{sessionId}/confidence:
+    get:
+      tags: [interview]
+      operationId: getSessionConfidence
+      x-prepeet-capability: session.read_own_practice
+      summary: The candidate's own confidence ratings for a practice session
+      description: |
+        What the candidate said about their own confidence before and after
+        this session, each on a one-to-five scale, either absent when they
+        did not answer (PRG-06). Optional, and only ever the candidate's own
+        answer: confidence is never inferred from delivery or media, and
+        these ratings are stored apart from every evaluated reading and
+        never joined to one.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: The ratings given so far.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionConfidence"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /interviews/{sessionId}/confidence/{phase}:
+    put:
+      tags: [interview]
+      operationId: rateSessionConfidence
+      x-prepeet-capability: candidate.practice.write_own
+      summary: Say how confident one feels, before or after a practice session
+      description: |
+        Records or changes the candidate's own rating for one phase. A
+        second answer for the same phase replaces the first, because it is
+        the candidate's own answer and theirs to correct. Practice only: a
+        screening session is not found.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - name: phase
+          in: path
+          required: true
+          schema: { type: string, enum: [before, after] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: integer, minimum: 1, maximum: 5 }
+      responses:
+        "200":
+          description: The ratings, including this one.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionConfidence"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /interviews/{sessionId}/delivery:
     get:
       tags: [interview]
@@ -7888,6 +7956,22 @@ components:
           type: string
           description: The inference that was declined, when one was.
         created_at: { type: string, format: date-time }
+
+    SessionConfidence:
+      type: object
+      description: |
+        The candidate's own confidence, before and after one session. Never
+        an evaluated reading.
+      properties:
+        before: { $ref: "#/components/schemas/SelfRating" }
+        after: { $ref: "#/components/schemas/SelfRating" }
+
+    SelfRating:
+      type: object
+      required: [rating, reported_at]
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        reported_at: { type: string, format: date-time }
 
     RequirementMetricList:
       type: object

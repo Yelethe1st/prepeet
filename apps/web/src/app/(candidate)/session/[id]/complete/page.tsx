@@ -1,4 +1,5 @@
 import { CompleteScreen } from "@/features/complete/CompleteScreen";
+import { ConfidenceCheck } from "@/features/confidence/ConfidenceCheck";
 import { PageHeader } from "@/shared/components";
 
 /**
@@ -20,6 +21,10 @@ export default async function CompletePage({
       />
       <section aria-label="Completion status" className="mt-6">
         <CompleteScreen sessionId={id} />
+      </section>
+      {/* PRG-06: the optional self-rating, asked again on the way out. */}
+      <section aria-label="Your confidence" className="mt-6">
+        <ConfidenceCheck sessionId={id} phase="after" />
       </section>
     </>
   );

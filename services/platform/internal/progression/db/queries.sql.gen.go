@@ -430,7 +430,8 @@ INSERT INTO progression.confidence_self_reports
 VALUES ($1::uuid, $2::uuid,
         $3::text, $4::smallint,
         $5::timestamptz)
-ON CONFLICT (candidate_id, session_id, phase) DO NOTHING
+ON CONFLICT (candidate_id, session_id, phase) DO UPDATE
+    SET rating = EXCLUDED.rating, reported_at = EXCLUDED.reported_at
 `
 
 type InsertSelfReportParams struct {
@@ -889,6 +890,46 @@ func (q *Queries) ListSelfReports(ctx context.Context) ([]ListSelfReportsRow, er
 	items := []ListSelfReportsRow{}
 	for rows.Next() {
 		var i ListSelfReportsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Phase,
+			&i.Rating,
+			&i.ReportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionSelfReports = `-- name: ListSessionSelfReports :many
+SELECT session_id::text AS session_id, phase, rating, reported_at
+FROM progression.confidence_self_reports
+WHERE session_id = $1::uuid
+ORDER BY CASE phase WHEN 'before' THEN 0 ELSE 1 END
+`
+
+type ListSessionSelfReportsRow struct {
+	SessionID  string
+	Phase      string
+	Rating     int16
+	ReportedAt time.Time
+}
+
+// One session's ratings, before then after. Read alone, as above.
+func (q *Queries) ListSessionSelfReports(ctx context.Context, sessionID string) ([]ListSessionSelfReportsRow, error) {
+	rows, err := q.db.Query(ctx, listSessionSelfReports, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionSelfReportsRow{}
+	for rows.Next() {
+		var i ListSessionSelfReportsRow
 		if err := rows.Scan(
 			&i.SessionID,
 			&i.Phase,

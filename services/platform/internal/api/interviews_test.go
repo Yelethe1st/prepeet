@@ -46,6 +46,8 @@ type fakeInterviews struct {
 	recording      api.RecordingView
 	outcomes       []api.SessionRequirementOutcomeView
 	erased         api.PracticeErasedView
+	confidence     api.ConfidenceView
+	rated          []string
 }
 
 func (f *fakeInterviews) RequirementOutcomes(_ context.Context, userID, _ string) ([]api.SessionRequirementOutcomeView, error) {

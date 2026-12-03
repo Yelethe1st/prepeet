@@ -516,3 +516,75 @@ func TestEveryOutcomeTheJudgeProducesIsOneTheSchemaAccepts(t *testing.T) {
 		})
 	}
 }
+
+func TestACandidateCanChangeTheirOwnConfidenceAnswer(t *testing.T) {
+	// The rating is the candidate's own answer, so it is theirs to
+	// correct. A second answer for the same phase replaces the first.
+	ctx := context.Background()
+	store := progression.NewStore(pool)
+	owner := requirementOwner(requirementCandidateID)
+	sessionID := id.New().String()
+	for _, rating := range []int{2, 4} {
+		report, err := progression.NewSelfReport(sessionID, progression.SelfReportBefore, rating, time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.RecordSelfReport(ctx, owner, report); err != nil {
+			t.Fatalf("record %d: %v", rating, err)
+		}
+	}
+	after, err := progression.NewSelfReport(sessionID, progression.SelfReportAfter, 5, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordSelfReport(ctx, owner, after); err != nil {
+		t.Fatal(err)
+	}
+	// A rating for another session is not this session's.
+	elsewhere, err := progression.NewSelfReport(id.New().String(), progression.SelfReportBefore, 1, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordSelfReport(ctx, owner, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+
+	reports, err := store.SessionSelfReports(ctx, owner, sessionID)
+	if err != nil {
+		t.Fatalf("reading: %v", err)
+	}
+	if len(reports) != 2 || reports[0].Phase != progression.SelfReportBefore || reports[0].Rating != 4 ||
+		reports[1].Phase != progression.SelfReportAfter || reports[1].Rating != 5 {
+		t.Fatalf("reports = %+v; want before 4 (the correction) and after 5", reports)
+	}
+}
+
+func TestAnotherCandidateCannotChangeAConfidenceAnswer(t *testing.T) {
+	ctx := context.Background()
+	store := progression.NewStore(pool)
+	owner := requirementOwner(requirementCandidateID)
+	sessionID := id.New().String()
+	report, err := progression.NewSelfReport(sessionID, progression.SelfReportBefore, 3, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordSelfReport(ctx, owner, report); err != nil {
+		t.Fatal(err)
+	}
+
+	matched, err := scopedTo(t, requirementOwner(requirementOtherID),
+		`UPDATE progression.confidence_self_reports SET rating = 1 WHERE session_id = $1`, sessionID)
+	if err != nil {
+		t.Fatalf("the attack failed for the wrong reason: %v", err)
+	}
+	if matched != 0 {
+		t.Fatalf("another candidate changed %d ratings", matched)
+	}
+	// Paired with the owner's own update, so the zero above is the policy
+	// and not the row being absent.
+	mine, err := scopedTo(t, owner,
+		`UPDATE progression.confidence_self_reports SET rating = 3 WHERE session_id = $1`, sessionID)
+	if err != nil || mine != 1 {
+		t.Fatalf("the owner's own update matched %d: %v", mine, err)
+	}
+}

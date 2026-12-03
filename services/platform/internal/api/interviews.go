@@ -86,6 +86,13 @@ type Interviews interface {
 	// personal requirement it pinned, in pin order, with an unjudged entry
 	// for one whose outcome is not recorded yet.
 	RequirementOutcomes(ctx context.Context, userID, sessionID string) ([]SessionRequirementOutcomeView, error)
+	// Confidence answers the caller's own self-ratings for one of their
+	// practice sessions; ErrSessionMissing for anyone else's or a
+	// screening session.
+	Confidence(ctx context.Context, userID, sessionID string) (ConfidenceView, error)
+	// RecordConfidence records or corrects one phase's self-rating and
+	// answers both, with the same refusals as Confidence.
+	RecordConfidence(ctx context.Context, userID, sessionID, phase string, rating int) (ConfidenceView, error)
 	// CreateRedo creates the retake session for one of the caller's own
 	// answers. Refusals arrive as *StartRefusedError with their codes.
 	CreateRedo(ctx context.Context, userID, sessionID string, sequence int) (InterviewSession, error)

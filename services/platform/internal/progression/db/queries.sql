@@ -240,13 +240,21 @@ INSERT INTO progression.confidence_self_reports
 VALUES (sqlc.arg(candidate_id)::uuid, sqlc.arg(session_id)::uuid,
         sqlc.arg(phase)::text, sqlc.arg(rating)::smallint,
         sqlc.arg(reported_at)::timestamptz)
-ON CONFLICT (candidate_id, session_id, phase) DO NOTHING;
+ON CONFLICT (candidate_id, session_id, phase) DO UPDATE
+    SET rating = EXCLUDED.rating, reported_at = EXCLUDED.reported_at;
 
 -- name: ListSelfReports :many
 -- Read on its own, never joined to an observation.
 SELECT session_id::text AS session_id, phase, rating, reported_at
 FROM progression.confidence_self_reports
 ORDER BY reported_at, session_id, phase;
+
+-- name: ListSessionSelfReports :many
+-- One session's ratings, before then after. Read alone, as above.
+SELECT session_id::text AS session_id, phase, rating, reported_at
+FROM progression.confidence_self_reports
+WHERE session_id = sqlc.arg(session_id)::uuid
+ORDER BY CASE phase WHEN 'before' THEN 0 ELSE 1 END;
 
 -- name: SetPersonalisation :exec
 -- The candidate's switch. Absent means the default, which is on.

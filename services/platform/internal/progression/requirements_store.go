@@ -287,6 +287,34 @@ func (s *Store) RecordSelfReport(ctx context.Context, owner Owner, report SelfRe
 	return tx.Commit(ctx)
 }
 
+// SessionSelfReports answers the candidate's own confidence ratings for one
+// session, before then after.
+//
+// Read from the self-report table alone and never beside an observation,
+// for the same reason the table has no column that could join to one.
+func (s *Store) SessionSelfReports(ctx context.Context, owner Owner, sessionID string) ([]SelfReport, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("progression: beginning the self-report read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := asCandidate(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	rows, err := db.New(tx).ListSessionSelfReports(ctx, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("progression: reading self-reports: %w", err)
+	}
+	reports := make([]SelfReport, 0, len(rows))
+	for _, row := range rows {
+		reports = append(reports, SelfReport{
+			SessionID: row.SessionID, Phase: row.Phase,
+			Rating: int(row.Rating), ReportedAt: row.ReportedAt,
+		})
+	}
+	return reports, nil
+}
+
 // SetPersonalisation turns the use of prior evidence on or off.
 //
 // The candidate's switch, and the only one. Recommendations read it, so

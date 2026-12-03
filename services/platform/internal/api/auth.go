@@ -502,6 +502,11 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 		base.code = "RESULT_NOT_READY"
 		base.message = "Evaluation has not finished for this session. Ask again shortly."
 		return base
+	case errors.Is(err, ErrConfidenceInvalid):
+		base.status = http.StatusBadRequest
+		base.code = string(prepeetapi.VALIDATIONFAILED)
+		base.message = "A confidence rating is a whole number from 1 to 5, given before or after the session."
+		return base
 	case errors.Is(err, ErrSessionMissing):
 		base.status = http.StatusNotFound
 		base.code = string(prepeetapi.NOTFOUND)

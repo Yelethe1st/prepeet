@@ -8,6 +8,19 @@ import PreparePage from "./page";
 import * as api from "@/features/prepare/api";
 
 vi.mock("@/features/prepare/api");
+vi.mock("@/features/confidence/ConfidenceCheck", () => ({
+  ConfidenceCheck: ({
+    sessionId,
+    phase,
+  }: {
+    sessionId: string;
+    phase: string;
+  }) => (
+    <p>
+      confidence {phase} {sessionId}
+    </p>
+  ),
+}));
 
 /** The prepare destination: heading, promise, and the screen underneath. */
 describe("PreparePage", () => {
@@ -31,5 +44,7 @@ describe("PreparePage", () => {
     expect(
       screen.getByText(/nothing is recorded until you press start/i),
     ).toBeInTheDocument();
+    // PRG-06: the optional self-rating, asked before anything else is.
+    expect(screen.getByText("confidence before ses-1")).toBeInTheDocument();
   });
 });

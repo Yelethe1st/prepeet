@@ -128,6 +128,16 @@ type Identity interface {
 	// session held unaffected.
 	Reauthenticate(ctx context.Context, sessionToken, password string) (Session, error)
 
+	// SendReauthenticationCode emails a one-time code to the session's own
+	// address, for stepping up without a password. ErrSessionRejected for a
+	// session that no longer resolves.
+	SendReauthenticationCode(ctx context.Context, sessionToken string) error
+
+	// ReauthenticateWithCode is Reauthenticate with that code as the proof:
+	// ErrCodeIncorrect for a wrong or another person's code, which leaves the
+	// session held unaffected, ErrCodeExhausted after five wrong guesses.
+	ReauthenticateWithCode(ctx context.Context, sessionToken, code string) (Session, error)
+
 	// Revoke ends a session and its family. It is idempotent, because logging
 	// out twice is not an error and a browser will do it.
 	Revoke(ctx context.Context, sessionToken, reason string) error

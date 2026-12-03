@@ -215,3 +215,26 @@ export type PersonName = components["schemas"]["PersonName"];
 export async function saveName(name: PersonName): Promise<PersonName> {
   return apiFetch<PersonName>("/me/name", { method: "PUT", body: name });
 }
+
+/**
+ * Emails a one-time code to the address of the session being held, for
+ * proving who you are again. The address is the server's to know; nothing
+ * here can send a code anywhere else.
+ */
+export async function requestReauthenticationCode(): Promise<void> {
+  await apiFetch("/auth/reauthenticate/code", { method: "POST" });
+}
+
+export type Proof = { password: string } | { code: string };
+
+/**
+ * Proves who you are again, by password or by the emailed code, without
+ * signing out. The session is rotated and the workspace kept; a wrong proof
+ * changes nothing.
+ */
+export async function reauthenticate(proof: Proof): Promise<Session> {
+  return apiFetch<Session>("/auth/reauthenticate", {
+    method: "POST",
+    body: proof,
+  });
+}

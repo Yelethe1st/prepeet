@@ -269,44 +269,94 @@ func (s *Service) ConfirmOTP(ctx context.Context, rawEmail, code string) (Sessio
 		return Session{}, fmt.Errorf("identity: looking up address: %w", err)
 	}
 
+	if err := s.consumeCode(ctx, userID, code); err != nil {
+		return Session{}, err
+	}
+
+	now := s.clock()
+	return s.issue(ctx, userID, id.New().String(), now, now, "")
+}
+
+// consumeCode checks and spends the person's live one-time code: the check
+// signing in and stepping up share, so neither can be laxer than the other.
+//
+// The code is short enough to guess, so everything here is about the cap:
+// wrong guesses are counted on the token, the fifth kills it, and the count
+// survives restarts because it lives on the row rather than in memory.
+func (s *Service) consumeCode(ctx context.Context, userID, code string) error {
 	live, err := s.repo.FindLiveOTP(ctx, userID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return Session{}, ErrCodeIncorrect
+			return ErrCodeIncorrect
 		}
-		return Session{}, err
+		return err
 	}
 	if s.clock().After(live.ExpiresAt) {
-		return Session{}, ErrTokenExpired
+		return ErrTokenExpired
 	}
 
 	if !token.Equals(live.TokenHash, token.HashOf(code)) {
 		attempts, err := s.repo.RecordTokenAttempt(ctx, live.ID)
 		if err != nil {
-			return Session{}, err
+			return err
 		}
 		if attempts >= otpMaxAttempts {
 			// The token dies by being marked used, so the right code arriving
 			// on the next try is told "already used" rather than let through
 			// after five wrong neighbours.
 			if _, err := s.repo.ConsumeForSignIn(ctx, live.ID, userID); err != nil {
-				return Session{}, err
+				return err
 			}
-			return Session{}, ErrTooManyAttempts
+			return ErrTooManyAttempts
 		}
-		return Session{}, ErrCodeIncorrect
+		return ErrCodeIncorrect
 	}
 
 	won, err := s.repo.ConsumeForSignIn(ctx, live.ID, userID)
 	if err != nil {
-		return Session{}, err
+		return err
 	}
 	if !won {
-		return Session{}, ErrTokenUsed
+		return ErrTokenUsed
 	}
+	return nil
+}
 
-	now := s.clock()
-	return s.issue(ctx, userID, id.New().String(), now, now, "")
+// SendReauthenticationCode emails a one-time code to the session's own
+// address, for stepping up without a password. The address is the
+// session's, never the caller's to name: a code sent wherever a request
+// asked would let anybody prove somebody else's mailbox.
+func (s *Service) SendReauthenticationCode(ctx context.Context, sessionToken string) error {
+	row, err := s.Lookup(ctx, sessionToken)
+	if err != nil {
+		return err
+	}
+	user, err := s.repo.FindUserByID(ctx, row.UserID)
+	if err != nil {
+		return fmt.Errorf("identity: reading the session's person: %w", err)
+	}
+	return s.sendCode(ctx, user.Email)
+}
+
+// ReauthenticateWithCode proves who the session holder is again with the
+// code SendReauthenticationCode emailed them, and answers the rotated
+// session exactly as Reauthenticate does for a password. It is how somebody
+// with no password, every candidate who signs in by link, by code or through
+// a provider, can satisfy a capability that asks for recent proof.
+func (s *Service) ReauthenticateWithCode(ctx context.Context, sessionToken, code string) (Session, error) {
+	if _, err := s.requireFlows(); err != nil {
+		return Session{}, err
+	}
+	row, err := s.Lookup(ctx, sessionToken)
+	if err != nil {
+		return Session{}, err
+	}
+	// Checked against the session's own person: another person's code has
+	// no live token here to match, and reads as a wrong code.
+	if err := s.consumeCode(ctx, row.UserID, code); err != nil {
+		return Session{}, err
+	}
+	return s.stepUp(ctx, row)
 }
 
 // sendToken is the request half every link flow shares.

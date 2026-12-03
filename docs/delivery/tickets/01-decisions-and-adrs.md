@@ -1115,8 +1115,8 @@ handling but cannot prove the row-level-security lift; that half rests on the fu
 reasoning until a non-superuser test database exists.
 
 **It needs a recent sign-in, and it refuses busy sessions.** The catalogue's
-`candidate.practice.delete_own` asks for step-up. The web app has no password prompt for it yet, so
-a stale sign-in is told to sign in again. A session that is running, or being composed, sealed or
+`candidate.practice.delete_own` asks for step-up, which the deletion meets with the step-up prompt
+(IAM-04's note): an emailed code or a password, then the deletion goes ahead. A session that is running, or being composed, sealed or
 evaluated, is refused, because whatever is working on it would write into it afterwards.
 
 **Files follow through the outbox.** The rows and the event share one transaction. The worker
@@ -1125,7 +1125,7 @@ does.
 
 **Done when**
 - [ ] The row-level-security lift is proven against a database whose migrator is not a superuser.
-- [ ] A step-up prompt in the web app replaces "sign in again".
+- [x] A step-up prompt in the web app replaces "sign in again".
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md) ·
 [authorization-model.md](../../architecture/authorization-model.md)

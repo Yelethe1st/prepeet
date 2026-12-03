@@ -117,6 +117,8 @@ type fakeIdentity struct {
 	// password, and stepUpErr is what it answers.
 	steppedUp []string
 	stepUpErr error
+	// codesSent is every session a step-up code was asked for.
+	codesSent []string
 
 	// allowed, when set, makes Authorize answer the capability it was asked
 	// for rather than ignoring it. Nil means every capability is granted,
@@ -1062,6 +1064,19 @@ func (f *fakeIdentity) Reauthenticate(
 	return f.session, nil
 }
 
+func (f *fakeIdentity) SendReauthenticationCode(_ context.Context, presented string) error {
+	f.codesSent = append(f.codesSent, presented)
+	return f.stepUpErr
+}
+
+func (f *fakeIdentity) ReauthenticateWithCode(_ context.Context, presented, code string) (api.Session, error) {
+	f.steppedUp = append(f.steppedUp, presented+":code:"+code)
+	if f.stepUpErr != nil {
+		return api.Session{}, f.stepUpErr
+	}
+	return f.session, nil
+}
+
 func (f *fakeIdentity) CompleteOAuth(
 	_ context.Context, provider, state, code, transaction string,
 ) (api.Session, string, error) {
@@ -1464,6 +1479,90 @@ func TestReauthenticatingWithoutASessionIsRefused(t *testing.T) {
 
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("status %d, want 401: there is no session to step up", response.Code)
+	}
+}
+
+// The step-up a person without a password can complete: a code emailed to
+// the session's own address, then reauthenticate with it.
+
+func TestAStepUpCodeIsSentForTheHeldSessionOnly(t *testing.T) {
+	identity := workingIdentity()
+	handler := serve(t, identity)
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/reauthenticate/code", nil)
+	request.AddCookie(&http.Cookie{Name: api.SessionCookieName, Value: "ses_x"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	if len(identity.codesSent) != 1 || identity.codesSent[0] != "ses_x" {
+		t.Fatalf("codes sent for %v, want the held session", identity.codesSent)
+	}
+	if without := post(t, handler, "/api/v1/auth/reauthenticate/code", ""); without.Code != http.StatusUnauthorized {
+		t.Fatalf("without a session: %d, want 401", without.Code)
+	}
+}
+
+func TestAStepUpCodeStepsUpTheHeldSession(t *testing.T) {
+	identity := workingIdentity()
+	handler := serve(t, identity)
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/reauthenticate",
+		strings.NewReader(`{"code":"123456"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: api.SessionCookieName, Value: "ses_x"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK || len(response.Result().Cookies()) != 2 {
+		t.Fatalf("status %d, cookies %d: %s", response.Code, len(response.Result().Cookies()), response.Body)
+	}
+	if len(identity.steppedUp) != 1 || identity.steppedUp[0] != "ses_x:code:123456" {
+		t.Fatalf("stepped up %v", identity.steppedUp)
+	}
+}
+
+func TestReauthenticatingTakesExactlyOneProof(t *testing.T) {
+	// Both would leave the server choosing which to believe; neither is
+	// nothing to check.
+	for _, body := range []string{`{}`, `{"password":"x","code":"123456"}`} {
+		identity := workingIdentity()
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/reauthenticate", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.AddCookie(&http.Cookie{Name: api.SessionCookieName, Value: "ses_x"})
+		response := httptest.NewRecorder()
+		serve(t, identity).ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("%s answered %d, want 400", body, response.Code)
+		}
+		if len(identity.steppedUp) != 0 {
+			t.Errorf("%s reached the service: %v", body, identity.steppedUp)
+		}
+	}
+}
+
+func TestAWrongStepUpCodeSaysSo(t *testing.T) {
+	identity := workingIdentity()
+	identity.stepUpErr = api.ErrCodeIncorrect
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/reauthenticate",
+		strings.NewReader(`{"code":"000000"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: api.SessionCookieName, Value: "ses_x"})
+	response := httptest.NewRecorder()
+	serve(t, identity).ServeHTTP(response, request)
+	if response.Code == http.StatusOK {
+		t.Fatal("a wrong code stepped somebody up")
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	decodeInto(t, response, &body)
+	if body.Error.Code == "" {
+		t.Fatal("a wrong code answered with no code the screen can act on")
 	}
 }
 

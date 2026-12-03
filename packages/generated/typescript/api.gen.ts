@@ -99,6 +99,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/reauthenticate/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email a code for proving who you are again
+         * @description Sends a six-digit code to the address of the session being held, for
+         *     reauthenticate. The address is never the caller's to name, so the code
+         *     can only ever reach the person whose session asked. The same cooldown
+         *     and the same five-guess limit as signing in with a code apply.
+         */
+        post: operations["requestReauthenticationCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/reauthenticate": {
         parameters: {
             query?: never;
@@ -5423,13 +5446,17 @@ export interface components {
             status: "verification_sent";
         };
         /**
-         * @description A password, for the session already being held. No address: the server
-         *     knows whose session it is and taking one would let somebody prove a
-         *     different person's password.
+         * @description Proof, for the session already being held: a password, or the code
+         *     requestReauthenticationCode emailed to the session's own address.
+         *     Exactly one. No address: the server knows whose session it is, and
+         *     taking one would let somebody prove a different person's password or
+         *     mailbox. The code is for everybody without a password, which is every
+         *     candidate who signs in by link, by code or through a provider.
          */
         ReauthenticateRequest: {
             /** Format: password */
-            password: string;
+            password?: string;
+            code?: string;
         };
         LoginRequest: {
             /** Format: email */
@@ -5811,6 +5838,27 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    requestReauthenticationCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sent. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
         };
     };

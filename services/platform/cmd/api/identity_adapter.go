@@ -151,6 +151,20 @@ func (a identityAdapter) Reauthenticate(
 	return sessionFrom(session), nil
 }
 
+// SendReauthenticationCode emails a step-up code to the session's own address.
+func (a identityAdapter) SendReauthenticationCode(ctx context.Context, sessionToken string) error {
+	return a.translate(a.service.SendReauthenticationCode(ctx, sessionToken))
+}
+
+// ReauthenticateWithCode steps the session up with that code.
+func (a identityAdapter) ReauthenticateWithCode(ctx context.Context, sessionToken, code string) (api.Session, error) {
+	session, err := a.service.ReauthenticateWithCode(ctx, sessionToken, code)
+	if err != nil {
+		return api.Session{}, a.translate(err)
+	}
+	return sessionFrom(session), nil
+}
+
 func (a identityAdapter) SelectTenant(ctx context.Context, sessionToken, tenantID string) (api.Principal, error) {
 	if err := a.service.SelectTenant(ctx, sessionToken, tenantID); err != nil {
 		return api.Principal{}, a.translate(err)

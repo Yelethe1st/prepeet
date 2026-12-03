@@ -251,6 +251,20 @@ distinguishes an owner is the anchor to the workspace's creation, not holding mo
 holds only reads, and a recruiter raises re-reviews but can never resolve one - the matrix's one
 asymmetric row, carried by the new appeal.raise capability.
 
+**Step-up anyone can complete, 2026-12-03.** Recent authentication was enforced, but the only way
+to satisfy it was `POST /auth/reauthenticate` with a password, so nobody without one could. That
+meant every candidate who signs in by link, by code or through a provider, which is every
+screening candidate. Reauthenticate now takes exactly one proof: a password, or a six-digit code
+that `POST /auth/reauthenticate/code` emails to the held session's own address. No address is ever
+taken from the request. The code goes through the same check as signing in with one
+(`consumeCode`): five wrong guesses kill it, it is single use, and a wrong or another person's
+code leaves the held session untouched. The session is then rotated and the workspace kept,
+exactly as a password does it (`stepUp`). In the web app, `features/stepup` is the prompt:
+"Email me a code" first, a password as the alternative, and the person's own action retried once
+they have confirmed, without signing out. A screen that can meet `STEP_UP_REQUIRED` takes a
+`renderStepUp` prop and its route supplies the prompt, because one feature may not import another.
+Deleting a practice session is its first user (`app/(candidate)/practice/SessionHistory.tsx`).
+
 **Spec** [authorization-model.md](../../architecture/authorization-model.md)
 
 ---

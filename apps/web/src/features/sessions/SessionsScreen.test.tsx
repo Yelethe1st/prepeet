@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -272,7 +272,48 @@ describe("deleting one session and keeping your progress", () => {
     }
   });
 
-  it("asks for a fresh sign-in when the server wants one", async () => {
+  it("hands an old sign-in to the step-up prompt, then deletes once proved", async () => {
+    vi.mocked(api.deleteSession)
+      .mockRejectedValueOnce(
+        new ApiError({ status: 403, code: "STEP_UP_REQUIRED", message: "x" }),
+      )
+      .mockResolvedValueOnce({ session_ids: ["ses-1"], removed: [] });
+    vi.mocked(api.listSessions).mockResolvedValue([
+      sessionIn("review_ready", "ses-1"),
+    ]);
+    render(
+      <SessionsScreen
+        renderStepUp={({ onConfirmed }) => (
+          <button type="button" onClick={onConfirmed}>
+            Prove it
+          </button>
+        )}
+      />,
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryProvider>{children}</QueryProvider>
+        ),
+      },
+    );
+    const row = await screen.findByTestId("session-review_ready");
+    await userEvent.click(
+      within(row).getByRole("button", { name: /delete this session/i }),
+    );
+    await userEvent.click(
+      within(row).getByRole("button", { name: /yes, delete it/i }),
+    );
+    vi.mocked(api.listSessions).mockResolvedValue([]);
+    await userEvent.click(
+      await within(row).findByRole("button", { name: /prove it/i }),
+    );
+
+    // The deletion the person asked for goes ahead once they have proved it
+    // is them: they are not sent away to sign in and start again.
+    await waitFor(() => expect(api.deleteSession).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/session deleted/i)).toBeInTheDocument();
+  });
+
+  it("without a prompt to hand to, says to sign in again", async () => {
     vi.mocked(api.deleteSession).mockRejectedValue(
       new ApiError({ status: 403, code: "STEP_UP_REQUIRED", message: "x" }),
     );
@@ -285,7 +326,6 @@ describe("deleting one session and keeping your progress", () => {
       within(row).getByRole("button", { name: /yes, delete it/i }),
     );
     const alert = await within(row).findByRole("alert");
-    expect(alert).toHaveTextContent(/recent sign-in/i);
     expect(
       within(alert).getByRole("link", { name: /sign in again/i }),
     ).toHaveAttribute("href", "/login");

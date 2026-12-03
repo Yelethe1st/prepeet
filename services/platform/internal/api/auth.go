@@ -101,8 +101,23 @@ func (a *authentication) Reauthenticate(ctx context.Context, request prepeetapi.
 	if request.Body == nil {
 		return a.failed(ctx, ErrCredentialsRejected), nil
 	}
+	password, code := request.Body.Password, request.Body.Code
+	// Exactly one proof: both would leave the server choosing which to
+	// believe, and neither is nothing to check.
+	if (password == nil) == (code == nil) {
+		return a.failed(ctx, Invalid("password", "PROOF_REQUIRED",
+			"Give your password or the code we emailed you, one or the other.")), nil
+	}
 
-	session, err := a.identity.Reauthenticate(ctx, presented, request.Body.Password)
+	var (
+		session Session
+		err     error
+	)
+	if code != nil {
+		session, err = a.identity.ReauthenticateWithCode(ctx, presented, *code)
+	} else {
+		session, err = a.identity.Reauthenticate(ctx, presented, *password)
+	}
 	if err != nil {
 		return a.failed(ctx, err), nil
 	}
@@ -111,6 +126,30 @@ func (a *authentication) Reauthenticate(ctx context.Context, request prepeetapi.
 		return a.failed(ctx, err), nil
 	}
 	return issued, nil
+}
+
+// RequestReauthenticationCode emails a step-up code to the held session's
+// own address. Rate limited by network as the other code requests are, and
+// cooled down per address by the service, so it is not a way to fill
+// somebody's inbox.
+func (a *authentication) RequestReauthenticationCode(ctx context.Context, _ prepeetapi.RequestReauthenticationCodeRequestObject) (prepeetapi.RequestReauthenticationCodeResponseObject, error) {
+	if err := a.limits.check(ctx, "reauthenticate-code", "", networkFromContext(ctx)); err != nil {
+		return a.failed(ctx, err), nil
+	}
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		return a.rejectedSession(ctx), nil
+	}
+	if err := a.identity.SendReauthenticationCode(ctx, presented); err != nil {
+		return a.failed(ctx, err), nil
+	}
+	return prepeetapi.RequestReauthenticationCode204Response{
+		Headers: prepeetapi.RequestReauthenticationCode204ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
+func (f failure) VisitRequestReauthenticationCodeResponse(w http.ResponseWriter) error {
+	return f.write(w)
 }
 
 // Refresh rotates the session.

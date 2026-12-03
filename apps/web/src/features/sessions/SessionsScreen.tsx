@@ -3,7 +3,7 @@
 import { History } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError } from "@/lib/api/client";
@@ -41,7 +41,23 @@ const FILTERS: { key: FilterGroup | "all"; label: string }[] = [
   { key: "attention", label: "Needs attention" },
 ];
 
-export function SessionsScreen() {
+/**
+ * What the screen hands a step-up prompt. Declared here rather than imported
+ * from the step-up feature, because a feature never imports another: the
+ * route supplies the prompt (WEB architecture rule).
+ */
+export interface StepUpSlot {
+  onConfirmed: () => void;
+  onCancel: () => void;
+}
+
+export function SessionsScreen({
+  renderStepUp,
+}: {
+  /** Renders the prompt that proves who the person is again. Without it, a
+   * refusal for an old sign-in says to sign in again. */
+  renderStepUp?: (slot: StepUpSlot) => ReactNode;
+} = {}) {
   // No silent retries: a history read that fails is told at once, with a
   // retry the person chooses, exactly as the other session screens do.
   const sessions = useQuery({
@@ -156,6 +172,7 @@ export function SessionsScreen() {
               key={session.id}
               session={session}
               onDeleted={() => setDeleted(true)}
+              renderStepUp={renderStepUp}
             />
           ))}
         </ul>
@@ -182,9 +199,11 @@ const BUSY = new Set([
 function SessionRow({
   session,
   onDeleted,
+  renderStepUp,
 }: {
   session: InterviewSession;
   onDeleted: () => void;
+  renderStepUp?: (slot: StepUpSlot) => ReactNode;
 }) {
   const row = rowFor(session.state);
   const [confirming, setConfirming] = useState(false);
@@ -226,6 +245,7 @@ function SessionRow({
           sessionId={session.id}
           onCancel={() => setConfirming(false)}
           onDeleted={onDeleted}
+          renderStepUp={renderStepUp}
         />
       ) : null}
     </li>
@@ -241,10 +261,12 @@ function ConfirmDelete({
   sessionId,
   onCancel,
   onDeleted,
+  renderStepUp,
 }: {
   sessionId: string;
   onCancel: () => void;
   onDeleted: () => void;
+  renderStepUp?: (slot: StepUpSlot) => ReactNode;
 }) {
   const client = useQueryClient();
   const remove = useMutation({
@@ -278,21 +300,28 @@ function ConfirmDelete({
           Download your data first
         </Link>
       </p>
-      {remove.isError ? (
+      {stepUp && renderStepUp ? (
+        renderStepUp({
+          onConfirmed: () => {
+            // Proved; the deletion the person asked for goes ahead.
+            remove.reset();
+            remove.mutate();
+          },
+          onCancel,
+        })
+      ) : stepUp ? (
         <p role="alert" className="font-semibold text-danger">
-          {stepUp ? (
-            <>
-              For your protection, deleting needs a recent sign-in.{" "}
-              <Link className="underline" href="/login">
-                Sign in again
-              </Link>
-              , then delete it.
-            </>
-          ) : remove.error instanceof ApiError ? (
-            remove.error.message
-          ) : (
-            "The session could not be deleted. Nothing changed; try again."
-          )}
+          For your protection, deleting needs a recent sign-in.{" "}
+          <Link className="underline" href="/login">
+            Sign in again
+          </Link>
+          , then delete it.
+        </p>
+      ) : remove.isError ? (
+        <p role="alert" className="font-semibold text-danger">
+          {remove.error instanceof ApiError
+            ? remove.error.message
+            : "The session could not be deleted. Nothing changed; try again."}
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">

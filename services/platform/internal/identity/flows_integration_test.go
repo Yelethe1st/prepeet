@@ -553,3 +553,105 @@ func TestProvisionCandidateSessionIsIdempotent(t *testing.T) {
 		t.Fatalf("provisioning one address made two accounts: %q and %q", first, second)
 	}
 }
+
+// ──────────────────────────────────────────── stepping up with an emailed code
+
+// The step-up a person without a password can complete. Reauthenticate took a
+// password only, so anyone who signs in by link, by code or through a
+// provider, which is every screening candidate, had no way to prove who they
+// were again and was refused every capability that asks for it.
+
+// registeredSession registers a fresh address, unique per call, so a test
+// with two people has two people: emailFor would give both the same one.
+func registeredSession(t *testing.T, service *identity.Service) (string, identity.Session) {
+	t.Helper()
+	email := uniqueAddress()
+	return email, register(t, service, email)
+}
+
+func TestACodeToTheSessionsOwnAddressProvesWhoYouAreAgain(t *testing.T) {
+	ctx := context.Background()
+	service := flowService(t, time.Now)
+	email, session := registeredSession(t, service)
+
+	if err := service.SendReauthenticationCode(ctx, session.SessionToken); err != nil {
+		t.Fatalf("sending: %v", err)
+	}
+	code := tokenFromEmail(t, email, "code")
+
+	stepped, err := service.ReauthenticateWithCode(ctx, session.SessionToken, code)
+	if err != nil {
+		t.Fatalf("stepping up: %v", err)
+	}
+	if !stepped.AuthenticatedAt.After(session.AuthenticatedAt) || stepped.UserID != session.UserID {
+		t.Fatalf("stepped = %+v from %+v", stepped, session)
+	}
+	// Rotated, not stamped, exactly as the password route does.
+	if _, err := service.Lookup(ctx, session.SessionToken); err == nil {
+		t.Error("the session stepped up from still resolves")
+	}
+	// Single use.
+	if _, err := service.ReauthenticateWithCode(ctx, stepped.SessionToken, code); !errors.Is(err, identity.ErrCodeIncorrect) {
+		t.Fatalf("a replayed code = %v, want ErrCodeIncorrect", err)
+	}
+}
+
+func TestAWrongCodeChangesNothingAndFiveKillIt(t *testing.T) {
+	ctx := context.Background()
+	service := flowService(t, time.Now)
+	email, session := registeredSession(t, service)
+	if err := service.SendReauthenticationCode(ctx, session.SessionToken); err != nil {
+		t.Fatal(err)
+	}
+	code := tokenFromEmail(t, email, "code")
+	wrong := "000000"
+	if wrong == code {
+		wrong = "000001"
+	}
+
+	if _, err := service.ReauthenticateWithCode(ctx, session.SessionToken, wrong); !errors.Is(err, identity.ErrCodeIncorrect) {
+		t.Fatalf("a wrong code = %v", err)
+	}
+	// A mistyped code must not sign anybody out.
+	if _, err := service.Lookup(ctx, session.SessionToken); err != nil {
+		t.Fatalf("a wrong code took the session with it: %v", err)
+	}
+	var last error
+	for range 4 {
+		_, last = service.ReauthenticateWithCode(ctx, session.SessionToken, wrong)
+	}
+	if !errors.Is(last, identity.ErrTooManyAttempts) {
+		t.Fatalf("fifth wrong guess = %v, want ErrTooManyAttempts", last)
+	}
+	if _, err := service.ReauthenticateWithCode(ctx, session.SessionToken, code); err == nil {
+		t.Fatal("the code still worked after being guessed at")
+	}
+}
+
+func TestOnePersonsCodeNeverStepsUpAnothersSession(t *testing.T) {
+	// The code is sent to the session's own address and checked against the
+	// session's own person: nothing in either call names anybody else.
+	ctx := context.Background()
+	service := flowService(t, time.Now)
+	email, mine := registeredSession(t, service)
+	_, theirs := registeredSession(t, service)
+
+	if err := service.SendReauthenticationCode(ctx, mine.SessionToken); err != nil {
+		t.Fatal(err)
+	}
+	code := tokenFromEmail(t, email, "code")
+	if _, err := service.ReauthenticateWithCode(ctx, theirs.SessionToken, code); !errors.Is(err, identity.ErrCodeIncorrect) {
+		t.Fatalf("another person's code = %v, want ErrCodeIncorrect", err)
+	}
+}
+
+func TestSteppingUpWithACodeNeedsALiveSession(t *testing.T) {
+	ctx := context.Background()
+	service := flowService(t, time.Now)
+	if err := service.SendReauthenticationCode(ctx, "not-a-session"); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("send = %v, want ErrSessionInvalid", err)
+	}
+	if _, err := service.ReauthenticateWithCode(ctx, "not-a-session", "123456"); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("confirm = %v, want ErrSessionInvalid", err)
+	}
+}

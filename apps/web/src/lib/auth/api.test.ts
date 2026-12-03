@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   currentUser,
+  reauthenticate,
+  requestReauthenticationCode,
   listMemberships,
   register,
   setActiveTenant,
@@ -274,5 +276,29 @@ describe("name api", () => {
       first_name: "Ada",
       last_name: "",
     });
+  });
+
+  it("asks for a step-up code with no body, so no address can be named", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await requestReauthenticationCode();
+
+    const [url, init] = lastCall();
+    expect(url).toContain("/api/v1/auth/reauthenticate/code");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+  });
+
+  it("steps up with a code, and nothing else in the body", async () => {
+    await reauthenticate({ code: "123456" });
+    const [url, init] = lastCall();
+    expect(url).toContain("/api/v1/auth/reauthenticate");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ code: "123456" });
+  });
+
+  it("steps up with a password, and nothing else in the body", async () => {
+    await reauthenticate({ password: "pw" });
+    const [, init] = lastCall();
+    expect(JSON.parse(init.body as string)).toEqual({ password: "pw" });
   });
 });

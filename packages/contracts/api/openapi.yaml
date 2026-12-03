@@ -210,6 +210,26 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /auth/reauthenticate/code:
+    post:
+      tags: [authentication]
+      operationId: requestReauthenticationCode
+      x-prepeet-capability: authenticated
+      summary: Email a code for proving who you are again
+      description: |
+        Sends a six-digit code to the address of the session being held, for
+        reauthenticate. The address is never the caller's to name, so the code
+        can only ever reach the person whose session asked. The same cooldown
+        and the same five-guess limit as signing in with a code apply.
+      responses:
+        "204":
+          description: Sent.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /auth/reauthenticate:
     post:
       tags: [authentication]
@@ -8343,15 +8363,20 @@ components:
     ReauthenticateRequest:
       type: object
       description: |
-        A password, for the session already being held. No address: the server
-        knows whose session it is and taking one would let somebody prove a
-        different person's password.
-      required: [password]
+        Proof, for the session already being held: a password, or the code
+        requestReauthenticationCode emailed to the session's own address.
+        Exactly one. No address: the server knows whose session it is, and
+        taking one would let somebody prove a different person's password or
+        mailbox. The code is for everybody without a password, which is every
+        candidate who signs in by link, by code or through a provider.
       properties:
         password:
           type: string
           format: password
           maxLength: 1024
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
 
     LoginRequest:
       type: object

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 
-import { SessionsScreen } from "@/features/sessions/SessionsScreen";
+import { SessionHistory } from "./SessionHistory";
 import { ButtonLink, PageHeader } from "@/shared/components";
 
 /**
@@ -23,7 +23,7 @@ export default function PracticePage() {
       />
       <section aria-label="Session history" className="mt-6">
         <Suspense>
-          <SessionsScreen />
+          <SessionHistory />
         </Suspense>
       </section>
     </>

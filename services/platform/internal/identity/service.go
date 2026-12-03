@@ -562,6 +562,13 @@ func (s *Service) Reauthenticate(ctx context.Context, sessionToken, plaintext st
 		}
 	}
 
+	return s.stepUp(ctx, row)
+}
+
+// stepUp rotates a session whose holder has just proved who they are, by
+// password or by emailed code, moving authenticated_at to now and keeping
+// the workspace.
+func (s *Service) stepUp(ctx context.Context, row SessionRow) (Session, error) {
 	now := s.clock()
 	// The predecessor is revoked rather than retired. Retiring leaves a row
 	// that still resolves, which is deliberate for a rotation so that

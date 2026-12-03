@@ -271,6 +271,43 @@ class TestPublicationIsBlockedWithoutAnEvaluationReport:
             r.startswith(publication.APPROVER_IS_THE_AUTHOR) for r in _refusals(record, tree)
         )
 
+    def test_a_role_standard_needs_no_report_but_still_needs_an_approver(
+        self, record: dict[str, Any], tree: pathlib.Path
+    ) -> None:
+        """A role standard judges no transcript and changes no evaluation result.
+
+        It reads the observations evaluation already produced and says which
+        band counts as ready (DEC-39). The harness records no role standard,
+        so a report could never cover one, and requiring it would leave
+        readiness unpublishable rather than better evidenced.
+        """
+        standards = tree / "role_standard"
+        standards.mkdir()
+        body = {"type": "role_standard", "reference": "role-standard/x", "version": "1.0.0"}
+        path = standards / "x@1.0.0.json"
+        path.write_text(json.dumps(body) + "\n")
+        record["artifact"] = {
+            "file": "role_standard/x@1.0.0.json",
+            "type": "role_standard",
+            "reference": "role-standard/x",
+            "version": "1.0.0",
+            "sha256": _digest(path),
+        }
+        record["rollback"] = {"kind": "withdraw", "why": "First version of this reference."}
+        del record["evaluation_report"]
+
+        assert _refusals(record, tree) == []
+
+        record["approver"] = record["author"]
+        assert any(
+            r.startswith(publication.APPROVER_IS_THE_AUTHOR) for r in _refusals(record, tree)
+        )
+
+    def test_a_role_standard_is_not_a_material_change(self) -> None:
+        """Exempt from the report, and listed as exempt rather than merely unlisted."""
+        assert "role_standard" in POLICY.report_exempt_types
+        assert "role_standard" not in POLICY.material_change_types
+
 
 class TestTheApproverIsANamedPersonWhoIsNotTheAuthor:
     """QUA-04's second criterion, and ADR-0011's stricter version of it."""

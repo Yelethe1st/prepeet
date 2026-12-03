@@ -1199,13 +1199,16 @@ unassessed cards for roles they never chose.
 **The standards wait in `artifacts-proposed`.** A person has to approve them, and the publication
 policy has to say what evidence a role standard needs. Today `role_standard` is neither a material
 change type nor report-exempt, so the gate asks for an evaluation report the harness cannot
-produce for one, which is the catalogue's position exactly. The recommendation is to list
-`role_standard` as report-exempt beside `consent`: a standard judges no transcript and changes no
-evaluation result, it only reads the observations evaluation already produced. That is a change to
-the gate, so it is left for the policy's owner.
+produce for one, which is the catalogue's position exactly.
+
+**The policy exempts it from the report, and the owner made that call.** Publication policy 1.1.0
+lists `role_standard` as report-exempt beside `consent`: a standard judges no transcript and
+changes no evaluation result, it only reads the observations evaluation already produced. The
+approver and rollback rules still apply, so the standards still need a person who is not their
+author.
 
 **Done when**
-- [ ] The publication policy states what a role standard needs to publish.
+- [x] The publication policy states what a role standard needs to publish.
 - [ ] A person other than their author approves the eight standards, or replaces their targets.
 - [ ] The targets are reviewed per role by somebody who hires for it.
 

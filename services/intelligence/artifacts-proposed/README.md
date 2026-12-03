@@ -34,13 +34,12 @@ DEC-39). They are what readiness is measured against, and until one publishes
 the worker computes no readiness at all. Every competency targets `solid`, a
 provisional choice made to unblock the wiring, not a judgement about any role.
 
-They wait on two things. A person who is not their author has to approve them,
-or replace their targets. And the policy has to say what a role standard needs:
-`role_standard` is neither a material type nor report-exempt, so the gate asks
-for an evaluation report that cannot cover one. A standard reads the
-observations evaluation already produced and changes no result, which is why
-DEC-39 recommends listing it as report-exempt beside `consent`. That is the
-policy owner's decision, not a file edit.
+They wait on one thing: a person who is not their author has to approve them,
+or replace their targets. Publication policy 1.1.0 lists `role_standard` as
+report-exempt beside `consent`, because a standard reads the observations
+evaluation already produced and changes no result, so no evaluation report is
+needed. Each still needs a publication record naming its approver and its
+rollback.
 
 ## What has landed
 

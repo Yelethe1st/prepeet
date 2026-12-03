@@ -206,10 +206,9 @@ var proposedDigests = map[string]string{
 	// The role standards readiness is measured against (PRG-02, DEC-39),
 	// one per catalogue role, every competency targeted at solid. The
 	// targets are a product judgement nobody has made yet, which is why
-	// these wait for a person rather than shipping as a default. They wait
-	// on the policy too: role_standard is neither material nor exempt, so
-	// the gate asks for an evaluation report the harness cannot produce
-	// for one, the catalogue's refusal again.
+	// these wait for a person rather than shipping as a default. The policy
+	// exempts a role standard from the evaluation report (1.1.0), so the
+	// approval is all that is missing.
 	"role-standard/rl_cne":   "sha256:92d972effcde49597ff670860c17de239793ad722db4554cd77a63c8e368c2e1",
 	"role-standard/rl_em":    "sha256:8bed8e9058a760f10d66991f20ad29669f08357bd7b0b51bf80157a0e81f6cb2",
 	"role-standard/rl_fin":   "sha256:5bf8294d47bd80164f455119a427282214622a35e8558ad2f2f09fb84f4288dc",

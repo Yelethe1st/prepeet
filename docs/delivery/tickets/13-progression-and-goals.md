@@ -118,8 +118,8 @@ moves readiness with it, and a draft is never measured against. Only standards w
 the candidate has a reading of are answered (DEC-39), and screenings compute nothing. `contentctl`
 validates `role_standard` with the calculation's own check, and a test holds every standard to its
 catalogue role's competencies and its rubric's band scale. Eight provisional standards, one per
-catalogue role, wait in `artifacts-proposed/role_standard` for a person's approval and a policy
-decision (DEC-39). The boxes are ticked the day they publish, because until then production
+catalogue role, wait in `artifacts-proposed/role_standard` for a person's approval (DEC-39); the
+publication policy exempts them from the evaluation report. The boxes are ticked the day they publish, because until then production
 computes nothing.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md)

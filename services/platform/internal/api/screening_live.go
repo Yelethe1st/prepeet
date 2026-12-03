@@ -20,9 +20,10 @@ import (
 // Each handler asks authorization for the operation's capability rather than
 // only looking the session up, as the other screening routes do.
 
-// screeningCaller resolves the presented session to the candidate, or the
-// refusal to send.
-func (i *interviews) screeningCaller(ctx context.Context) (string, *failure) {
+// authorizedCaller resolves the presented session to the candidate, asking
+// authorization for the operation's own capability (so a step-up the
+// capability requires is enforced here), or answers the refusal to send.
+func (i *interviews) authorizedCaller(ctx context.Context) (string, *failure) {
 	presented := sessionTokenFromContext(ctx)
 	if presented == "" {
 		refusal := i.authentication.rejectedSession(ctx)
@@ -52,7 +53,7 @@ func timingBody(timing TimingPolicyView) prepeetapi.TimingPolicyView {
 // answer carries no session: the practice session shape does not describe a
 // screening interview, and the live screen reads it from getScreeningSession.
 func (i *interviews) StartScreeningInterview(ctx context.Context, request prepeetapi.StartScreeningInterviewRequestObject) (prepeetapi.StartScreeningInterviewResponseObject, error) {
-	candidate, refused := i.screeningCaller(ctx)
+	candidate, refused := i.authorizedCaller(ctx)
 	if refused != nil {
 		return *refused, nil
 	}
@@ -68,7 +69,7 @@ func (i *interviews) StartScreeningInterview(ctx context.Context, request prepee
 
 // ResumeScreeningInterview opens the next connection attempt.
 func (i *interviews) ResumeScreeningInterview(ctx context.Context, request prepeetapi.ResumeScreeningInterviewRequestObject) (prepeetapi.ResumeScreeningInterviewResponseObject, error) {
-	candidate, refused := i.screeningCaller(ctx)
+	candidate, refused := i.authorizedCaller(ctx)
 	if refused != nil {
 		return *refused, nil
 	}
@@ -100,7 +101,7 @@ func (i *interviews) ResumeScreeningInterview(ctx context.Context, request prepe
 
 // IngestScreeningEvents accepts one control batch.
 func (i *interviews) IngestScreeningEvents(ctx context.Context, request prepeetapi.IngestScreeningEventsRequestObject) (prepeetapi.IngestScreeningEventsResponseObject, error) {
-	candidate, refused := i.screeningCaller(ctx)
+	candidate, refused := i.authorizedCaller(ctx)
 	if refused != nil {
 		return *refused, nil
 	}
@@ -145,7 +146,7 @@ type replayedEvent = struct {
 
 // ReplayScreeningEvents answers the timeline after a cursor.
 func (i *interviews) ReplayScreeningEvents(ctx context.Context, request prepeetapi.ReplayScreeningEventsRequestObject) (prepeetapi.ReplayScreeningEventsResponseObject, error) {
-	candidate, refused := i.screeningCaller(ctx)
+	candidate, refused := i.authorizedCaller(ctx)
 	if refused != nil {
 		return *refused, nil
 	}
@@ -185,7 +186,7 @@ func (i *interviews) ReplayScreeningEvents(ctx context.Context, request prepeeta
 
 // CompleteScreeningInterview submits the interview.
 func (i *interviews) CompleteScreeningInterview(ctx context.Context, request prepeetapi.CompleteScreeningInterviewRequestObject) (prepeetapi.CompleteScreeningInterviewResponseObject, error) {
-	candidate, refused := i.screeningCaller(ctx)
+	candidate, refused := i.authorizedCaller(ctx)
 	if refused != nil {
 		return *refused, nil
 	}

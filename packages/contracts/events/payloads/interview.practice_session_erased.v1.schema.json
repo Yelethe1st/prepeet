@@ -1,0 +1,33 @@
+{
+  "$id": "https://contracts.prepeet.com/events/payloads/interview.practice_session_erased.v1.schema.json",
+  "title": "interview.practice_session_erased.v1",
+  "description": "A candidate deleted one of their own practice sessions, and its rows are gone. Published in the same transaction as the deletion, so the session's recording files are removed from the object store by a consumer that retries until they are, rather than by a call that could fail after the rows had already gone. Identifiers only: the session's content no longer exists to carry.",
+  "type": "object",
+  "additionalProperties": false,
+  "x-owner": "interview",
+  "x-consumers": [
+    "object cleanup"
+  ],
+  "x-since": "1.0",
+  "required": [
+    "candidate_id",
+    "session_ids"
+  ],
+  "properties": {
+    "candidate_id": {
+      "type": "string",
+      "description": "Whose sessions they were, which names the object store prefix their files live under.",
+      "x-since": "1.0",
+      "format": "uuid"
+    },
+    "session_ids": {
+      "type": "array",
+      "description": "The session deleted and every retake deleted with it.",
+      "x-since": "1.0",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    }
+  }
+}

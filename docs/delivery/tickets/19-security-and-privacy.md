@@ -241,6 +241,32 @@ deletion, reconcile, and report what could not be deleted and why.
 - [ ] No new derivative is created after the freeze.
 - [ ] Reconciliation proves the objects are gone; backup expiry is documented rather than faked.
 
+**Per-session practice deletion, 2026-12-03 (DEC-37).** Before the whole-person workflow, the
+narrower deletion people actually want: a candidate deletes one practice session from their
+history and keeps their progress. `DELETE /interviews/{id}` (`candidate.practice.delete_own`, which
+asks for a recent sign-in) runs `interview.erase_practice_session` (migration 0087) in one
+transaction. It removes the session and every retake of it: its transcript, seal, media records,
+evaluation, competency observations, requirement outcomes and confidence ratings, any readiness
+snapshot resting on one of its readings, and any goal milestone it earned. The same transaction
+publishes `interview.practice_session_erased.v1`. The worker then removes everything under the
+session's storage prefix, unfinished uploads included, and lists the prefix again, failing the
+delivery so the outbox retries until it lists empty. That is the third box's reconciliation for
+this scope.
+
+Progress is recalculated by the reads that already derive it: goal progress, skills, the delivery
+baseline and cadence all work from what remains, and a milestone the remaining sessions still reach
+is earned again from them. Goals stay. A session something is still working on is refused
+(`SESSION_BUSY`), a screening interview reads as missing, and the append-only guards are lifted
+only inside the function's own transaction and restored before it returns, which the tests check.
+
+Proven against PostgreSQL: the deleted session's rows are gone, and a kept session's rows and
+readings are intact. A goal drops the milestone the deleted session earned and keeps the one the
+remaining evidence still reaches. Retakes go with their session. Another candidate's session, a
+screening session and a running session are each refused and left in place. The guards are back
+afterwards, and the event names the session for its files. The worker's reconciliation is proven
+with a store whose delete leaves an object behind, and the prefix listing against LocalStack. The
+boxes stay open: they are about deleting a whole person, which waits on DEC-15 and TEN-07.
+
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 
 ---

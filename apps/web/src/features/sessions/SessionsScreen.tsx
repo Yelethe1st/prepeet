@@ -1,7 +1,9 @@
 "use client";
 
 import { History } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError } from "@/lib/api/client";
@@ -13,9 +15,13 @@ import {
   SkeletonText,
 } from "@/shared/states";
 
-import { listSessions, type InterviewSession } from "@/lib/api/sessions";
+import {
+  deleteSession,
+  listSessions,
+  type InterviewSession,
+} from "@/lib/api/sessions";
 import { STATE_ROWS, type FilterGroup, type MachineState } from "./states";
-import { Button, ButtonLink } from "@/shared/components";
+import { Banner, Button, ButtonLink } from "@/shared/components";
 
 /**
  * The session history - SES-07, from the prototype's candidate-sessions
@@ -47,6 +53,9 @@ export function SessionsScreen() {
   const pathname = usePathname();
   const params = useSearchParams();
   const raw = params.get("filter");
+  // Said once the list has refreshed without the session, so the person is
+  // told what happened to the row that just disappeared.
+  const [deleted, setDeleted] = useState(false);
   const filter: FilterGroup | "all" =
     raw === "active" || raw === "finished" || raw === "attention" ? raw : "all";
 
@@ -78,20 +87,28 @@ export function SessionsScreen() {
 
   if (sessions.data.length === 0) {
     return (
-      <EmptyState
-        title="No practice sessions yet"
-        icon={History}
-        action={
-          <ButtonLink variant="primary" href="/practice/new">
-            Start a practice interview
-          </ButtonLink>
-        }
-      >
-        <p>
-          Your history lives here: every session, whatever became of it, with
-          the way onward from each.
-        </p>
-      </EmptyState>
+      <>
+        {deleted ? (
+          <Banner tone="success">
+            Session deleted. Your progress has been recalculated from your other
+            sessions.
+          </Banner>
+        ) : null}
+        <EmptyState
+          title="No practice sessions yet"
+          icon={History}
+          action={
+            <ButtonLink variant="primary" href="/practice/new">
+              Start a practice interview
+            </ButtonLink>
+          }
+        >
+          <p>
+            Your history lives here: every session, whatever became of it, with
+            the way onward from each.
+          </p>
+        </EmptyState>
+      </>
     );
   }
 
@@ -101,6 +118,12 @@ export function SessionsScreen() {
 
   return (
     <div className="space-y-4">
+      {deleted ? (
+        <Banner tone="success">
+          Session deleted. Your progress has been recalculated from your other
+          sessions.
+        </Banner>
+      ) : null}
       <div role="tablist" aria-label="Filter sessions" className="flex gap-2">
         {FILTERS.map(({ key, label }) => (
           <button
@@ -129,7 +152,11 @@ export function SessionsScreen() {
       ) : (
         <ul className="space-y-3">
           {shown.map((session) => (
-            <SessionRow key={session.id} session={session} />
+            <SessionRow
+              key={session.id}
+              session={session}
+              onDeleted={() => setDeleted(true)}
+            />
           ))}
         </ul>
       )}
@@ -137,31 +164,151 @@ export function SessionsScreen() {
   );
 }
 
+/**
+ * States something is still working on: running, or being composed,
+ * sealed or evaluated. The server refuses to delete these, and the row does
+ * not offer to, so the button is never one that fails.
+ */
+const BUSY = new Set([
+  "composing",
+  "connecting",
+  "in_progress",
+  "reconnecting",
+  "finalizing",
+  "evaluating",
+]);
+
 /** One session: when, what, where it stands, and the action that applies. */
-function SessionRow({ session }: { session: InterviewSession }) {
+function SessionRow({
+  session,
+  onDeleted,
+}: {
+  session: InterviewSession;
+  onDeleted: () => void;
+}) {
   const row = rowFor(session.state);
+  const [confirming, setConfirming] = useState(false);
   return (
     <li
       data-testid={`session-${session.state}`}
       data-session-id={session.id}
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3"
+      className="rounded-lg border border-border bg-surface px-4 py-3"
     >
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">
-          {new Date(session.created_at).toLocaleDateString()} ·{" "}
-          {session.config.minutes} minutes
-        </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-fg-2">
-          <span>{row.label}</span>
-          {session.failure_code && (
-            <span className="font-mono">{session.failure_code}</span>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">
+            {new Date(session.created_at).toLocaleDateString()} ·{" "}
+            {session.config.minutes} minutes
+          </p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-fg-2">
+            <span>{row.label}</span>
+            {session.failure_code && (
+              <span className="font-mono">{session.failure_code}</span>
+            )}
+          </p>
+        </div>
+        <ButtonLink variant="secondary" size="sm" href={row.href(session.id)}>
+          {row.action}
+        </ButtonLink>
+        {BUSY.has(session.state) || confirming ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Delete this session"
+            onClick={() => setConfirming(true)}
+          >
+            Delete
+          </Button>
+        )}
+      </div>
+      {confirming ? (
+        <ConfirmDelete
+          sessionId={session.id}
+          onCancel={() => setConfirming(false)}
+          onDeleted={onDeleted}
+        />
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * The confirmation, in words: what goes, what stays, and that it cannot be
+ * undone, with the way to keep a copy first. Deleting is the person's
+ * second, deliberate act, never the first click.
+ */
+function ConfirmDelete({
+  sessionId,
+  onCancel,
+  onDeleted,
+}: {
+  sessionId: string;
+  onCancel: () => void;
+  onDeleted: () => void;
+}) {
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => deleteSession(sessionId),
+    onSuccess: () => {
+      onDeleted();
+      // Every screen that reads progress is recalculated from what remains,
+      // so every cached read is stale.
+      void client.invalidateQueries();
+    },
+  });
+  const stepUp =
+    remove.error instanceof ApiError &&
+    remove.error.code === "STEP_UP_REQUIRED";
+
+  return (
+    <div
+      role="group"
+      aria-label="Delete this session"
+      className="mt-3 space-y-2 rounded-md bg-surface-2 px-3 py-3 text-sm"
+    >
+      <p className="font-semibold">Delete this session?</p>
+      <p className="text-fg-2">
+        Its transcript, recording and evaluation go, along with the progress
+        readings it produced and any retakes made from it. Your goals stay, and
+        your progress is recalculated from your other sessions. This cannot be
+        undone.
+      </p>
+      <p>
+        <Link className="text-primary underline" href="/privacy/requests">
+          Download your data first
+        </Link>
+      </p>
+      {remove.isError ? (
+        <p role="alert" className="font-semibold text-danger">
+          {stepUp ? (
+            <>
+              For your protection, deleting needs a recent sign-in.{" "}
+              <Link className="underline" href="/login">
+                Sign in again
+              </Link>
+              , then delete it.
+            </>
+          ) : remove.error instanceof ApiError ? (
+            remove.error.message
+          ) : (
+            "The session could not be deleted. Nothing changed; try again."
           )}
         </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="danger"
+          size="sm"
+          busy={remove.isPending}
+          onClick={() => remove.mutate()}
+        >
+          Yes, delete it
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          Keep it
+        </Button>
       </div>
-      <ButtonLink variant="secondary" size="sm" href={row.href(session.id)}>
-        {row.action}
-      </ButtonLink>
-    </li>
+    </div>
   );
 }
 

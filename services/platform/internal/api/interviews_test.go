@@ -45,6 +45,7 @@ type fakeInterviews struct {
 	users          []string
 	recording      api.RecordingView
 	outcomes       []api.SessionRequirementOutcomeView
+	erased         api.PracticeErasedView
 }
 
 func (f *fakeInterviews) RequirementOutcomes(_ context.Context, userID, _ string) ([]api.SessionRequirementOutcomeView, error) {
@@ -87,6 +88,11 @@ func (f *fakeInterviews) IngestEvents(_ context.Context, userID, sessionID strin
 func (f *fakeInterviews) ReplayEvents(_ context.Context, userID, sessionID string, afterEpoch, afterSequence int) ([]api.ControlEventOut, error) {
 	f.users = append(f.users, "replay:"+userID+":"+sessionID)
 	return f.replayed, f.err
+}
+
+func (f *fakeInterviews) DeletePractice(_ context.Context, userID, sessionID string) (api.PracticeErasedView, error) {
+	f.users = append(f.users, "erase:"+userID+":"+sessionID)
+	return f.erased, f.err
 }
 
 func (f *fakeInterviews) StartScreening(_ context.Context, userID, sessionID string) (api.StartedInterview, error) {

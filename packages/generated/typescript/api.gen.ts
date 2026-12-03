@@ -729,7 +729,28 @@ export interface paths {
         get: operations["getInterview"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete one of one's own practice sessions, and keep one's progress
+         * @description Removes the session, every retake made from it, and everything
+         *     derived from them: what was said, the recording, the evaluation, the
+         *     competency readings, requirement outcomes and confidence ratings, any
+         *     readiness snapshot resting on one of its readings, and any goal
+         *     milestone it earned (DEC-37). Nothing else changes. Goals stay, other
+         *     sessions and their readings stay, and progress, skills, the delivery
+         *     baseline and cadence are recalculated on their next read from what
+         *     remains, so a milestone the remaining sessions still reach is earned
+         *     again from them.
+         *
+         *     Irreversible, so it needs a recent sign-in: an older session is
+         *     refused with STEP_UP_REQUIRED rather than deleting on a session opened
+         *     days ago. A session something is still working on (running, being
+         *     sealed, evaluated or composed) is SESSION_BUSY. A screening interview
+         *     is a hiring record and is never deleted here; it reads as not found,
+         *     like somebody else's session. The recording files are removed by the
+         *     worker after the rows, and retried until the session's storage lists
+         *     empty.
+         */
+        delete: operations["deletePracticeSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3881,6 +3902,16 @@ export interface components {
                 }[];
             };
         };
+        /** @description What one practice session deletion removed. */
+        PracticeSessionErased: {
+            /** @description The session and every retake deleted with it. */
+            session_ids: string[];
+            /** @description How many records left each area, for the person to see what went. */
+            removed: {
+                area: string;
+                count: number;
+            }[];
+        };
         /** @description One copy of a person's data, as they fetch it. */
         DataExport: {
             /** @description The export's shape, for example prepeet-data-export/1. */
@@ -6549,6 +6580,42 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    deletePracticeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was deleted. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeSessionErased"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SESSION_BUSY. The session or one of its retakes is still being worked on. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listMembers: {

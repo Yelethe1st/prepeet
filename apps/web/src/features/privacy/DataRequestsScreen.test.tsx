@@ -179,6 +179,10 @@ describe("DataRequestsScreen", () => {
       await screen.findByRole("radio", { name: /delete your data/i }),
     );
     expect(screen.getByText(/may have to be kept/i)).toBeInTheDocument();
+    // The narrower control, for the person who wants one session gone.
+    expect(
+      screen.getByRole("link", { name: /delete it from your sessions/i }),
+    ).toHaveAttribute("href", "/practice");
   });
 
   it("needs a choice before it sends anything", async () => {

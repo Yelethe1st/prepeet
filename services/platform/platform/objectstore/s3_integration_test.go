@@ -623,3 +623,49 @@ func TestDeleteRemovesTheObjectAndIsSafeToRepeat(t *testing.T) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
+
+// A practice session's listing sees what it stored and nothing beside it,
+// and is empty once those objects are deleted: the reconciliation a
+// session deletion rests on.
+func TestASessionListingSeesItsOwnObjectsAndIsEmptyOnceDeleted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newStore(t)
+	candidate := tenantFor(t)
+
+	mine, err := objectstore.NewPracticeSessionKey(candidate, "ses-1", objectstore.PurposeMedia, "audio.webm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	neighbour, err := objectstore.NewPracticeSessionKey(candidate, "ses-10", objectstore.PurposeMedia, "audio.webm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []objectstore.Key{mine, neighbour} {
+		if err := store.Put(ctx, key, []byte("audio"), "audio/webm"); err != nil {
+			t.Fatalf("Put %s: %v", key, err)
+		}
+	}
+
+	prefix, err := objectstore.PracticeSessionPrefix(candidate, "ses-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := store.List(ctx, prefix)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(listed) != 1 || listed[0] != mine.String() {
+		t.Fatalf("listed %v, want only %s", listed, mine)
+	}
+
+	if err := store.Delete(ctx, mine); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if listed, err := store.List(ctx, prefix); err != nil || len(listed) != 0 {
+		t.Fatalf("after delete: %v %v", listed, err)
+	}
+	if _, err := store.List(ctx, ""); err == nil {
+		t.Fatal("an unscoped listing was allowed")
+	}
+}

@@ -922,6 +922,27 @@ func (a interviewAdapter) screeningOwned(ctx context.Context, userID, sessionID 
 	return session, err
 }
 
+// DeletePractice deletes one of the caller's own practice sessions, its
+// retakes and everything derived from them (DEC-37). The practice check
+// comes first, so a screening session reads as missing here exactly as it
+// does on every other practice route; the function underneath refuses one
+// again on its own.
+func (a interviewAdapter) DeletePractice(ctx context.Context, userID, sessionID string) (api.PracticeErasedView, error) {
+	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.PracticeErasedView{}, err
+	}
+	erased, err := a.sessions.ErasePractice(ctx, userID, sessionID, interview.Actor{ID: userID, Type: "user"})
+	switch {
+	case errors.Is(err, interview.ErrNotFound):
+		return api.PracticeErasedView{}, api.ErrSessionMissing
+	case errors.Is(err, interview.ErrEraseBusy):
+		return api.PracticeErasedView{}, api.ErrPracticeSessionBusy
+	case err != nil:
+		return api.PracticeErasedView{}, err
+	}
+	return api.PracticeErasedView{SessionIDs: erased.SessionIDs, Removed: erased.Removed}, nil
+}
+
 // startRefusal translates each distinct start refusal onto the wire's
 // stable codes, the same for practice and screening.
 func startRefusal(err error) error {

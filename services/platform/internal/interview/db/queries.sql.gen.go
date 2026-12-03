@@ -223,6 +223,41 @@ func (q *Queries) CurrentTimingPolicy(ctx context.Context) (CurrentTimingPolicyR
 	return i, err
 }
 
+const erasePracticeSession = `-- name: ErasePracticeSession :many
+SELECT area::text AS area, removed::bigint AS removed, session_ids::uuid[] AS session_ids
+FROM interview.erase_practice_session($1::uuid)
+`
+
+type ErasePracticeSessionRow struct {
+	Area       string
+	Removed    int64
+	SessionIds []string
+}
+
+// One practice session of the calling candidate, its retakes and all that
+// was derived from them, through the one function that may remove them
+// (migration 0087). The caller's transaction carries the candidate's scope,
+// which is the function's authority.
+func (q *Queries) ErasePracticeSession(ctx context.Context, sessionID string) ([]ErasePracticeSessionRow, error) {
+	rows, err := q.db.Query(ctx, erasePracticeSession, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ErasePracticeSessionRow{}
+	for rows.Next() {
+		var i ErasePracticeSessionRow
+		if err := rows.Scan(&i.Area, &i.Removed, &i.SessionIds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const finishDirective = `-- name: FinishDirective :execrows
 UPDATE interview.directive
 SET status = $1::text, spoken_text = $2::text,

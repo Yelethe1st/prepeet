@@ -1080,3 +1080,52 @@ need object storage and a signed link. That is a different delivery, and it can 
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md) ·
 [ADR-0020](../../architecture/decisions/0020-screening-disclosure-access-and-appeal.md)
+
+---
+
+### DEC-37 · Decide how one practice session is deleted without losing progress
+
+**Depends on** SEC-06, PRG-01, IAM-06 · **Blocks** nothing · **Provisional** 2026-12-03
+
+Deleting everything takes progression with it, because progression is derived from practice
+sessions. Most people who want something gone want one session gone and their progress tracker
+kept. So the narrower deletion comes first, and these are its choices.
+
+**What goes is the session and everything derived from it.** That means its retakes, transcript,
+recording, evaluation, the competency readings and requirement outcomes it produced, any readiness
+snapshot resting on one of those readings, and any goal milestone it earned. A trend kept from a
+deleted session would still be data built from it.
+
+**Recalculation is the reads that already exist.** Nothing writes a new figure. Goal progress,
+skills, the delivery baseline and cadence are derived on read from what remains. A milestone the
+remaining sessions still reach is earned again from them, dated by them, which is the true history
+once the session is gone. Goals stay, because the candidate set them. Readiness snapshots resting
+on a deleted reading are removed whole; nothing in production writes snapshots yet, so there is
+nothing to rewrite in their place.
+
+**The append-only guards are lifted in one place.** Twelve of these tables refuse DELETE and force
+row-level security on their owner. A `SECURITY DEFINER` function, owned by the role that owns them,
+turns the named triggers and the forcing off, deletes exactly the rows named, and restores both
+before it returns, inside the caller's transaction. The candidate's own scope is its authority. The
+locks it takes keep every other writer out meanwhile, so nothing ever sees an unguarded table. The
+cost is that those tables are locked for the length of one deletion (bounded by a three-second lock
+timeout). The alternative, per-table erasure policies and trigger exceptions, is the change to make
+if that is ever felt. The test database's migrator is a superuser, so the tests prove the trigger
+handling but cannot prove the row-level-security lift; that half rests on the function's own
+reasoning until a non-superuser test database exists.
+
+**It needs a recent sign-in, and it refuses busy sessions.** The catalogue's
+`candidate.practice.delete_own` asks for step-up. The web app has no password prompt for it yet, so
+a stale sign-in is told to sign in again. A session that is running, or being composed, sealed or
+evaluated, is refused, because whatever is working on it would write into it afterwards.
+
+**Files follow through the outbox.** The rows and the event share one transaction. The worker
+deletes the session's storage prefix and lists it empty before acknowledging, and retries until it
+does.
+
+**Done when**
+- [ ] The row-level-security lift is proven against a database whose migrator is not a superuser.
+- [ ] A step-up prompt in the web app replaces "sign in again".
+
+**Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md) ·
+[authorization-model.md](../../architecture/authorization-model.md)

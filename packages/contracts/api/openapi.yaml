@@ -1048,6 +1048,54 @@ paths:
                 $ref: "#/components/schemas/InterviewSession"
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [interview]
+      operationId: deletePracticeSession
+      x-prepeet-capability: candidate.practice.delete_own
+      summary: Delete one of one's own practice sessions, and keep one's progress
+      description: |
+        Removes the session, every retake made from it, and everything
+        derived from them: what was said, the recording, the evaluation, the
+        competency readings, requirement outcomes and confidence ratings, any
+        readiness snapshot resting on one of its readings, and any goal
+        milestone it earned (DEC-37). Nothing else changes. Goals stay, other
+        sessions and their readings stay, and progress, skills, the delivery
+        baseline and cadence are recalculated on their next read from what
+        remains, so a milestone the remaining sessions still reach is earned
+        again from them.
+
+        Irreversible, so it needs a recent sign-in: an older session is
+        refused with STEP_UP_REQUIRED rather than deleting on a session opened
+        days ago. A session something is still working on (running, being
+        sealed, evaluated or composed) is SESSION_BUSY. A screening interview
+        is a hiring record and is never deleted here; it reads as not found,
+        like somebody else's session. The recording files are removed by the
+        worker after the rows, and retried until the session's storage lists
+        empty.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: What was deleted.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeSessionErased"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: SESSION_BUSY. The session or one of its retakes is still being worked on.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /tenant/members:
     get:
@@ -6153,6 +6201,25 @@ components:
                 properties:
                   from: { type: integer }
                   to: { type: integer }
+
+    PracticeSessionErased:
+      type: object
+      description: What one practice session deletion removed.
+      required: [session_ids, removed]
+      properties:
+        session_ids:
+          type: array
+          description: The session and every retake deleted with it.
+          items: { type: string, format: uuid }
+        removed:
+          type: array
+          description: How many records left each area, for the person to see what went.
+          items:
+            type: object
+            required: [area, count]
+            properties:
+              area: { type: string }
+              count: { type: integer }
 
     DataExport:
       type: object

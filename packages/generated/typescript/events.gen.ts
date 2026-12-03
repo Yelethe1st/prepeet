@@ -14,6 +14,7 @@ export type EventType =
   | "evaluation.requested.v1"
   | "identity.user_registered.v1"
   | "integration.delivery_requested.v1"
+  | "interview.practice_session_erased.v1"
   | "interview.session_completed.v1"
   | "interview.session_created.v1"
   | "interview.session_interrupted.v1"
@@ -98,6 +99,12 @@ export const EVENT_CATALOGUE: Readonly<Record<EventType, EventDefinition>> = {
     schemaVersion: "1.0",
     required: ["delivery_id", "endpoint_id", "source_event_id", "source_event_type"],
     known: ["delivery_id", "endpoint_id", "source_event_id", "source_event_type"],
+  },
+  "interview.practice_session_erased.v1": {
+    owner: "interview",
+    schemaVersion: "1.0",
+    required: ["candidate_id", "session_ids"],
+    known: ["candidate_id", "session_ids"],
   },
   "interview.session_completed.v1": {
     owner: "interview",

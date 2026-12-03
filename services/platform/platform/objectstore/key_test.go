@@ -178,3 +178,34 @@ func TestMaxPresignTTLIsShortEnoughToBeDefensible(t *testing.T) {
 			objectstore.MaxPresignTTL)
 	}
 }
+
+// A practice session's prefix holds everything that session stored and
+// nothing of another session's or another candidate's: the trailing slash
+// is what stops "ses-1" matching "ses-10".
+func TestAPracticeSessionPrefixIsExactlyThatSession(t *testing.T) {
+	prefix, err := objectstore.PracticeSessionPrefix("cand-1", "ses-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prefix != "candidate/cand-1/session/ses-1/" {
+		t.Fatalf("prefix = %q", prefix)
+	}
+	for _, purpose := range []objectstore.Purpose{objectstore.PurposeMedia, objectstore.PurposeTranscript} {
+		key, err := objectstore.NewPracticeSessionKey("cand-1", "ses-1", purpose, "x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(key.String(), prefix) {
+			t.Fatalf("%s is outside %s", key, prefix)
+		}
+	}
+	other, _ := objectstore.NewPracticeSessionKey("cand-1", "ses-10", objectstore.PurposeMedia, "x")
+	if strings.HasPrefix(other.String(), prefix) {
+		t.Fatalf("another session's key %s falls under %s", other, prefix)
+	}
+	for _, missing := range [][2]string{{"", "ses-1"}, {"cand-1", ""}} {
+		if _, err := objectstore.PracticeSessionPrefix(missing[0], missing[1]); err == nil {
+			t.Fatalf("a prefix was built from %q", missing)
+		}
+	}
+}

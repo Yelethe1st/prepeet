@@ -450,6 +450,32 @@ func (s *S3Store) ListIncompleteUploads(ctx context.Context, prefix string) ([]I
 	}
 }
 
+// List answers every object key under prefix. Scoped like
+// ListIncompleteUploads: an empty prefix is refused, because an unscoped
+// listing crosses every tenant and candidate in the bucket.
+func (s *S3Store) List(ctx context.Context, prefix string) ([]string, error) {
+	if prefix == "" {
+		return nil, errors.New("objectstore: prefix is required: an unscoped listing crosses tenants")
+	}
+	keys := []string{}
+	var token *string
+	for {
+		out, err := s.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+			Bucket: aws.String(s.bucket), Prefix: aws.String(prefix), ContinuationToken: token,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("objectstore: listing objects: %w", err)
+		}
+		for _, object := range out.Contents {
+			keys = append(keys, aws.ToString(object.Key))
+		}
+		if !aws.ToBool(out.IsTruncated) {
+			return keys, nil
+		}
+		token = out.NextContinuationToken
+	}
+}
+
 // StatDigest reads an object back and answers its size and sha256 digest:
 // reconciliation from the stored bytes themselves, never from a claim.
 func (s *S3Store) StatDigest(ctx context.Context, key Key) (int64, string, error) {

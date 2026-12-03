@@ -48,6 +48,7 @@ edited alone. Delivered by CTR-03.
 | `interview.session_started.v1` | Interview | Usage, operations |
 | `interview.session_interrupted.v1` | Interview | Operations/incident policy |
 | `interview.session_completed.v1` | Interview | Finalization/evaluation |
+| `interview.practice_session_erased.v1` | Interview | Object cleanup |
 | `media.manifest_finalized.v1` | Media | Evaluation/articulation |
 | `evaluation.requested.v1` | Evaluation | Evaluation workflow |
 | `evaluation.completed.v1` | Evaluation | Review, progression, notification |

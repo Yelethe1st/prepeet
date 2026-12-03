@@ -596,3 +596,11 @@ ON CONFLICT (session_id) DO NOTHING;
 -- name: GetGroundingPin :one
 SELECT facts FROM interview.grounding_pin
 WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: ErasePracticeSession :many
+-- One practice session of the calling candidate, its retakes and all that
+-- was derived from them, through the one function that may remove them
+-- (migration 0087). The caller's transaction carries the candidate's scope,
+-- which is the function's authority.
+SELECT area::text AS area, removed::bigint AS removed, session_ids::uuid[] AS session_ids
+FROM interview.erase_practice_session(sqlc.arg('session_id')::uuid);

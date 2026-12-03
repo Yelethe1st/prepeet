@@ -90,6 +90,10 @@ func main() {
 	var evidence outbox.HandlerFunc
 	var evaluationFailure outbox.HandlerFunc
 	var evaluationCompleted outbox.HandlerFunc
+	// erasure removes a deleted practice session's files (DEC-37), set only
+	// where object storage is built; without it the events dead letter,
+	// which is the visible form of "files are not being removed here".
+	var erasure outbox.HandlerFunc
 	var mediaStart outbox.HandlerFunc
 	var grace outbox.HandlerFunc
 	var deadline outbox.HandlerFunc
@@ -279,6 +283,10 @@ func main() {
 					os.Exit(1)
 				}
 
+				// DEC-37: a deleted practice session's files, removed from the
+				// same store that holds them.
+				erasure = eraseSessionObjects(documents)
+
 				evaluationWorker := sdkworker.New(workflows, evaluation.TaskQueue, sdkworker.Options{})
 				evaluationWorker.RegisterWorkflow(evaluation.EvidenceWorkflow)
 				// The bundle's own pins, read by digest: what the model
@@ -359,6 +367,9 @@ func main() {
 	completed := both(creditCompleted(billing.NewLedger(pool)), evidence)
 	router := routes(extraction, composition, completed, evaluationFailure, evaluationCompleted,
 		both(mediaStart, deadline), grace)
+	if erasure != nil {
+		router.Handle("interview.practice_session_erased.v1", erasure)
+	}
 	for eventType, disposition := range router.Routes() {
 		log.Info("outbox route registered",
 			slog.String("event_type", eventType),

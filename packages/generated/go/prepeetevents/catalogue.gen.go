@@ -83,6 +83,16 @@ const (
 	// Owner: integration. Consumers: dispatcher.
 	IntegrationDeliveryRequestedV1 Type = "integration.delivery_requested.v1"
 
+	// A candidate deleted one of their own practice sessions, and its rows are
+	// gone. Published in the same transaction as the deletion, so the
+	// session's recording files are removed from the object store by a
+	// consumer that retries until they are, rather than by a call that could
+	// fail after the rows had already gone. Identifiers only: the session's
+	// content no longer exists to carry.
+	//
+	// Owner: interview. Consumers: object cleanup.
+	InterviewPracticeSessionErasedV1 Type = "interview.practice_session_erased.v1"
+
 	// The session ended and will not resume. Evaluation begins from this. It
 	// carries how it ended, because an abandoned session and a finished one
 	// produce different evaluations and conflating them would attribute
@@ -225,6 +235,12 @@ var Catalogue = map[Type]Definition{
 		SchemaVersion: "1.0",
 		Required:      []string{"delivery_id", "endpoint_id", "source_event_id", "source_event_type"},
 		Known:         []string{"delivery_id", "endpoint_id", "source_event_id", "source_event_type"},
+	},
+	InterviewPracticeSessionErasedV1: {
+		Owner:         "interview",
+		SchemaVersion: "1.0",
+		Required:      []string{"candidate_id", "session_ids"},
+		Known:         []string{"candidate_id", "session_ids"},
 	},
 	InterviewSessionCompletedV1: {
 		Owner:         "interview",

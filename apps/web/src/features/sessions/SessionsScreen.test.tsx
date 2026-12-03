@@ -196,3 +196,120 @@ describe("the states around the list", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("deleting one session and keeping your progress", () => {
+  afterEach(() => {
+    vi.mocked(api.deleteSession).mockReset();
+  });
+
+  it("explains exactly what goes and what stays before anything is deleted", async () => {
+    renderSessions([sessionIn("review_ready", "ses-1")]);
+    const row = await screen.findByTestId("session-review_ready");
+    await userEvent.click(
+      within(row).getByRole("button", { name: /delete this session/i }),
+    );
+
+    const confirm = within(row).getByRole("group", {
+      name: /delete this session/i,
+    });
+    expect(confirm).toHaveTextContent(/transcript, recording and evaluation/i);
+    expect(confirm).toHaveTextContent(/your goals stay/i);
+    expect(confirm).toHaveTextContent(/recalculated from your other sessions/i);
+    expect(confirm).toHaveTextContent(/cannot be undone/i);
+    expect(
+      within(confirm).getByRole("link", { name: /download your data first/i }),
+    ).toHaveAttribute("href", "/privacy/requests");
+    expect(api.deleteSession).not.toHaveBeenCalled();
+  });
+
+  it("deletes on confirmation and says the progress was recalculated", async () => {
+    vi.mocked(api.deleteSession).mockResolvedValue({
+      session_ids: ["ses-1"],
+      removed: [{ area: "sessions", count: 1 }],
+    });
+    renderSessions([sessionIn("review_ready", "ses-1")]);
+    const row = await screen.findByTestId("session-review_ready");
+    await userEvent.click(
+      within(row).getByRole("button", { name: /delete this session/i }),
+    );
+    vi.mocked(api.listSessions).mockResolvedValue([]);
+    await userEvent.click(
+      within(row).getByRole("button", { name: /yes, delete it/i }),
+    );
+
+    expect(api.deleteSession).toHaveBeenCalledWith("ses-1");
+    expect(await screen.findByText(/session deleted/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/recalculated from your other sessions/i),
+    ).toBeInTheDocument();
+  });
+
+  it("lets the person step back", async () => {
+    renderSessions([sessionIn("review_ready", "ses-1")]);
+    const row = await screen.findByTestId("session-review_ready");
+    await userEvent.click(
+      within(row).getByRole("button", { name: /delete this session/i }),
+    );
+    await userEvent.click(
+      within(row).getByRole("button", { name: /keep it/i }),
+    );
+    expect(
+      within(row).queryByRole("group", { name: /delete this session/i }),
+    ).not.toBeInTheDocument();
+    expect(api.deleteSession).not.toHaveBeenCalled();
+  });
+
+  it("offers no delete on a session something is still working on", async () => {
+    renderSessions([
+      sessionIn("in_progress", "ses-2"),
+      sessionIn("evaluating", "ses-3"),
+    ]);
+    for (const state of ["in_progress", "evaluating"]) {
+      const row = await screen.findByTestId(`session-${state}`);
+      expect(
+        within(row).queryByRole("button", { name: /delete this session/i }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
+  it("asks for a fresh sign-in when the server wants one", async () => {
+    vi.mocked(api.deleteSession).mockRejectedValue(
+      new ApiError({ status: 403, code: "STEP_UP_REQUIRED", message: "x" }),
+    );
+    renderSessions([sessionIn("review_ready", "ses-1")]);
+    const row = await screen.findByTestId("session-review_ready");
+    await userEvent.click(
+      within(row).getByRole("button", { name: /delete this session/i }),
+    );
+    await userEvent.click(
+      within(row).getByRole("button", { name: /yes, delete it/i }),
+    );
+    const alert = await within(row).findByRole("alert");
+    expect(alert).toHaveTextContent(/recent sign-in/i);
+    expect(
+      within(alert).getByRole("link", { name: /sign in again/i }),
+    ).toHaveAttribute("href", "/login");
+  });
+
+  it("says, in the server's words, why a deletion could not happen", async () => {
+    vi.mocked(api.deleteSession).mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: "SESSION_BUSY",
+        message:
+          "This session is still being worked on. Try again once it has finished.",
+      }),
+    );
+    renderSessions([sessionIn("review_ready", "ses-1")]);
+    const row = await screen.findByTestId("session-review_ready");
+    await userEvent.click(
+      within(row).getByRole("button", { name: /delete this session/i }),
+    );
+    await userEvent.click(
+      within(row).getByRole("button", { name: /yes, delete it/i }),
+    );
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      /still being worked on/i,
+    );
+  });
+});

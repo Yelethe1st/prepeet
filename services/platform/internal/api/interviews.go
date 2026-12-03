@@ -73,6 +73,11 @@ type Interviews interface {
 	IngestScreeningEvents(ctx context.Context, userID, sessionID string, epoch int, events []ControlEventIn) (ControlAck, error)
 	ReplayScreeningEvents(ctx context.Context, userID, sessionID string, afterEpoch, afterSequence int) ([]ControlEventOut, error)
 	CompleteScreening(ctx context.Context, userID, sessionID string, epoch, finalSequence int) (CompletionReceiptView, error)
+	// DeletePractice deletes one of the caller's own practice sessions, its
+	// retakes and everything derived from them (DEC-37). ErrSessionMissing
+	// for anyone else's or a screening session, ErrPracticeSessionBusy for
+	// one something is still working on.
+	DeletePractice(ctx context.Context, userID, sessionID string) (PracticeErasedView, error)
 	// Results answers the stored evaluation. ErrResultNotReady while
 	// evaluation has not landed; ErrSessionMissing when the session is
 	// not the caller's to see.

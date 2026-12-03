@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogIn } from "lucide-react";
+import Link from "next/link";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 import { ApiError } from "@/lib/api/client";
@@ -60,7 +61,7 @@ const kinds: { kind: DataRequestKind; label: string; hint: string }[] = [
   {
     kind: "deletion",
     label: "Delete your data",
-    hint: "Your account and what it holds are deleted.",
+    hint: "Everything you have practised goes, including your progress history and goals.",
   },
 ];
 
@@ -263,11 +264,20 @@ function RequestForm() {
           ) : null}
 
           {kind === "deletion" ? (
-            <p className="mt-4 text-sm leading-[1.55] text-fg-2">
-              Some records may have to be kept for a time, such as an interview
-              an employer must hold as a hiring record. If so, you will be told
-              what was kept, why, and until when.
-            </p>
+            <div className="mt-4 space-y-2 text-sm leading-[1.55] text-fg-2">
+              <p>
+                Some records may have to be kept for a time, such as an
+                interview an employer must hold as a hiring record. If so, you
+                will be told what was kept, why, and until when.
+              </p>
+              <p>
+                Only want to remove one session and keep your progress?{" "}
+                <Link className="text-primary underline" href="/practice">
+                  Delete it from your sessions
+                </Link>{" "}
+                instead.
+              </p>
+            </div>
           ) : null}
 
           {problem ? (

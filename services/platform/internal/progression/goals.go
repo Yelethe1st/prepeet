@@ -389,6 +389,12 @@ type Cadence struct {
 	ActiveThisWeek  bool
 	LastPractisedAt time.Time
 
+	// LastSevenDays is each day in the seven ending today on which the
+	// candidate practised, as midnight UTC, oldest first. Only the days
+	// something happened: a screen that draws seven cells draws the others
+	// as nothing, and the domain never records a day as missed.
+	LastSevenDays []time.Time
+
 	// Resting says the run has lapsed, and is the only word this type has
 	// for that. It is false for somebody who has never practised, because
 	// resting implies something to rest from and a first-run candidate is
@@ -443,6 +449,8 @@ func Practice(observations []Observation, now time.Time) Cadence {
 		previous = week
 	}
 
+	cadence.LastSevenDays = daysWithin(observations, now)
+
 	thisWeek := weekOf(now)
 	cadence.ActiveThisWeek = weeks[thisWeek]
 	lastPractisedWeek := ordered[len(ordered)-1]
@@ -453,6 +461,35 @@ func Practice(observations []Observation, now time.Time) Cadence {
 		cadence.Resting = true
 	}
 	return cadence
+}
+
+// daysWithin answers the distinct days, in the seven ending on now's day,
+// that hold an observation: midnight UTC, oldest first.
+func daysWithin(observations []Observation, now time.Time) []time.Time {
+	today := dayOf(now)
+	oldest := today.AddDate(0, 0, -6)
+	seen := make(map[time.Time]bool, 7)
+	days := make([]time.Time, 0, 7)
+	for _, observation := range observations {
+		if observation.ObservedAt.IsZero() {
+			continue
+		}
+		practised := dayOf(observation.ObservedAt)
+		if practised.Before(oldest) || practised.After(today) || seen[practised] {
+			continue
+		}
+		seen[practised] = true
+		days = append(days, practised)
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].Before(days[j]) })
+	return days
+}
+
+// dayOf is the midnight UTC that starts the day a moment falls in, the same
+// convention weekOf uses.
+func dayOf(moment time.Time) time.Time {
+	utc := moment.UTC()
+	return time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 // weekOf is the Monday that starts the week a moment falls in, in UTC.

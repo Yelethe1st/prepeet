@@ -2508,6 +2508,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/practice/cadence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How regularly the candidate has been practising
+         * @description Weeks practised in a row, the longest such run, and the days in the
+         *     last seven on which the candidate practised, derived from their own
+         *     evaluated practice sessions (PRG-03).
+         *
+         *     Every field counts something the candidate did. There is no target,
+         *     no missed count and no broken flag: a run that has lapsed reads as
+         *     resting, the longest run is kept for good, and the week in progress
+         *     never ends a run. Weeks and days are UTC.
+         */
+        get: operations["getMyPracticeCadence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/goals/{goalId}": {
         parameters: {
             query?: never;
@@ -5203,6 +5230,29 @@ export interface components {
             supersedes?: string;
             /** Format: date-time */
             observed_at: string;
+        };
+        /** @description How regularly somebody has practised. Counts only what they did. */
+        PracticeCadence: {
+            /** @description Consecutive weeks practised, counting back from the latest. The week in progress never ends it. */
+            run: number;
+            /** @description The best stretch ever managed, kept after a break. */
+            longest_run: number;
+            weeks_practised: number;
+            active_this_week: boolean;
+            /** @description The run has lapsed. False for somebody who has never practised. */
+            resting: boolean;
+            /**
+             * Format: date-time
+             * @description Absent when the candidate has never practised.
+             */
+            last_practised_at?: string;
+            /** @description Each day in the seven ending on as_of with a practice session, oldest first. Only days practised are listed. */
+            last_seven_days: string[];
+            /**
+             * Format: date
+             * @description The UTC day the seven days end on, so a screen can lay out the week the server counted.
+             */
+            as_of: string;
         };
         GoalList: {
             goals: components["schemas"]["GoalProgress"][];
@@ -9061,6 +9111,28 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    getMyPracticeCadence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cadence. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeCadence"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
         };
     };

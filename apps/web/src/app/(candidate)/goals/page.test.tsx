@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import GoalsPage from "./page";
 
+vi.mock("@/features/goals/CadenceCard", () => ({
+  CadenceCard: () => <p>the cadence</p>,
+}));
 vi.mock("@/features/goals/GoalsScreen", () => ({
   GoalsScreen: () => <p>the goals</p>,
 }));
@@ -21,6 +24,12 @@ describe("the goals page", () => {
       screen.getByRole("heading", { name: /your goals/i }),
     ).toBeInTheDocument();
     expect(screen.getByText("the goals")).toBeInTheDocument();
+    // The weekly cadence leads the goals, as the prototype orders them.
+    const cadence = screen.getByText("the cadence");
+    expect(
+      cadence.compareDocumentPosition(screen.getByText("the goals")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // Personal requirements sit beside goals, under their own heading.
     expect(
       screen.getByRole("heading", { name: /what your sessions look for/i }),

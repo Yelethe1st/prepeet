@@ -135,7 +135,7 @@ punitive.
 
 **Done when**
 - [x] A goal can be created from a gap, a drill or a competency, and tracks real progress.
-- [ ] Streaks encourage without shaming, and losing one is not framed as a failure.
+- [x] Streaks encourage without shaming, and losing one is not framed as a failure.
 - [x] Goal state survives a rubric version change.
 
 **Done in the domain and the schema. There is no goals screen, and the last paragraph says why.**
@@ -178,6 +178,18 @@ are read rather than when an evaluation publishes.
 **Library-only sweep, 2026-12-01.** The second box is unticked. `PracticeCadence` has no production caller, no
 endpoint serves a cadence, and the goals screen deliberately shows no streak, so the weekly cadence
 described above exists only in the domain.
+
+**Served and shown, 2026-12-03.** `GET /me/practice/cadence` serves the cadence, and the goals page
+leads with it (`features/goals/CadenceCard.tsx`): weeks in a row, the longest run, weeks practised,
+and the days practised in the last seven, as the prototype draws them. The domain gained
+`LastSevenDays`, which names only the days something happened, so the empty cells are the screen
+drawing nothing rather than the domain recording a miss. Every sentence describes something done:
+a run in progress says this week "carries it on", a lapsed run reads "Resting" with its best run
+kept, and a candidate who has never practised is told their first session starts the record. The
+handler test refuses the words a reproach would need, and so does the card's. The prototype's
+weekly target is not ported; WEB-06 records why. Evidence: `goals_test.go` (the last-seven-days
+cases), `internal/api/goals_test.go` (the cadence cases), `cmd/api/cadence_integration_test.go`,
+`CadenceCard.test.tsx`. The second box is ticked.
 
 **Spec** [product-requirements.md](../../product/product-requirements.md)
 

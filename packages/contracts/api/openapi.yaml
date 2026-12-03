@@ -4087,6 +4087,32 @@ paths:
         "400": { $ref: "#/components/responses/ValidationFailed" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
 
+  /me/practice/cadence:
+    get:
+      tags: [candidate]
+      operationId: getMyPracticeCadence
+      x-prepeet-capability: candidate.practice.read_own
+      summary: How regularly the candidate has been practising
+      description: |
+        Weeks practised in a row, the longest such run, and the days in the
+        last seven on which the candidate practised, derived from their own
+        evaluated practice sessions (PRG-03).
+
+        Every field counts something the candidate did. There is no target,
+        no missed count and no broken flag: a run that has lapsed reads as
+        resting, the longest run is kept for good, and the week in progress
+        never ends a run. Weeks and days are UTC.
+      responses:
+        "200":
+          description: The cadence.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeCadence"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
   /me/goals/{goalId}:
     patch:
       tags: [candidate]
@@ -8013,6 +8039,41 @@ components:
           type: string
           description: The reading this one corrects, when it corrects one.
         observed_at: { type: string, format: date-time }
+
+    PracticeCadence:
+      type: object
+      description: |
+        How regularly somebody has practised. Counts only what they did.
+      required: [run, longest_run, weeks_practised, active_this_week, resting, last_seven_days, as_of]
+      properties:
+        run:
+          type: integer
+          minimum: 0
+          description: Consecutive weeks practised, counting back from the latest. The week in progress never ends it.
+        longest_run:
+          type: integer
+          minimum: 0
+          description: The best stretch ever managed, kept after a break.
+        weeks_practised:
+          type: integer
+          minimum: 0
+        active_this_week:
+          type: boolean
+        resting:
+          type: boolean
+          description: The run has lapsed. False for somebody who has never practised.
+        last_practised_at:
+          type: string
+          format: date-time
+          description: Absent when the candidate has never practised.
+        last_seven_days:
+          type: array
+          description: Each day in the seven ending on as_of with a practice session, oldest first. Only days practised are listed.
+          items: { type: string, format: date }
+        as_of:
+          type: string
+          format: date
+          description: The UTC day the seven days end on, so a screen can lay out the week the server counted.
 
     GoalList:
       type: object

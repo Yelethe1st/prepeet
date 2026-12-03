@@ -1,3 +1,4 @@
+import { CadenceCard } from "@/features/goals/CadenceCard";
 import { GoalsScreen } from "@/features/goals/GoalsScreen";
 import { PracticeHistoryPanel } from "@/features/requirements/PracticeHistoryPanel";
 import { RequirementsPanel } from "@/features/requirements/RequirementsPanel";
@@ -20,7 +21,9 @@ export default function GoalsPage() {
           <ButtonLink href="/practice/new">Start an interview</ButtonLink>
         }
       />
-      <section aria-label="Goals" className="mt-6">
+      <section aria-label="Goals" className="mt-6 space-y-6">
+        {/* The weekly cadence first, as the prototype's goal list has it. */}
+        <CadenceCard />
         <GoalsScreen />
       </section>
       {/*

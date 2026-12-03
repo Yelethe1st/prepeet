@@ -321,3 +321,45 @@ func TestSeveralSessionsInOneWeekAreOneWeek(t *testing.T) {
 		t.Fatalf("weeks practised = %d, want 1", cadence.WeeksPractised)
 	}
 }
+
+func TestTheLastSevenDaysListOnlyTheDaysPractised(t *testing.T) {
+	t.Parallel()
+	// The goals card draws the week as seven cells. The domain names the
+	// days something happened and nothing else; an empty cell is the
+	// screen's absence of a day, never a "missed" the domain recorded.
+	now := time.Date(2026, 1, 21, 9, 0, 0, 0, time.UTC) // day(21), a Wednesday
+	cadence := progression.Practice([]progression.Observation{
+		bandAt("old", "systems-design", "solid", "1.0.0", day(14)), // eight days ago
+		bandAt("a", "systems-design", "solid", "1.0.0", day(16)),
+		bandAt("b", "communication", "solid", "1.0.0", day(16).Add(3*time.Hour)),
+		bandAt("c", "systems-design", "solid", "1.0.0", day(20)),
+	}, now)
+
+	want := []time.Time{midnight(16), midnight(20)}
+	if len(cadence.LastSevenDays) != len(want) {
+		t.Fatalf("last seven days = %v, want %v", cadence.LastSevenDays, want)
+	}
+	for index, practised := range want {
+		if !cadence.LastSevenDays[index].Equal(practised) {
+			t.Errorf("day %d = %v, want %v (midnight UTC, oldest first)", index, cadence.LastSevenDays[index], practised)
+		}
+	}
+}
+
+func TestSixDaysBackIsTheOldestDayShown(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 21, 23, 0, 0, 0, time.UTC)
+	cadence := progression.Practice([]progression.Observation{
+		bandAt("edge", "systems-design", "solid", "1.0.0", day(15)),
+		bandAt("today", "systems-design", "solid", "1.0.0", now),
+	}, now)
+	if len(cadence.LastSevenDays) != 2 || !cadence.LastSevenDays[1].Equal(midnight(21)) {
+		t.Fatalf("last seven days = %v; want the edge day and today", cadence.LastSevenDays)
+	}
+}
+
+// midnight is the start of a January 2026 day in UTC, which is how the
+// cadence names a day.
+func midnight(n int) time.Time {
+	return time.Date(2026, 1, n, 0, 0, 0, 0, time.UTC)
+}

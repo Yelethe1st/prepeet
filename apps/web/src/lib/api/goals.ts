@@ -6,6 +6,7 @@ import { apiFetch } from "./client";
 export type GoalProgress = components["schemas"]["GoalProgress"];
 export type NewGoal = components["schemas"]["NewGoal"];
 export type Drill = components["schemas"]["Drill"];
+export type PracticeCadence = components["schemas"]["PracticeCadence"];
 
 /** Every goal, with the band its own evidence currently reaches. */
 export async function listGoals(): Promise<GoalProgress[]> {
@@ -37,4 +38,12 @@ export async function listDrills(): Promise<Drill[]> {
   const body =
     await apiFetch<components["schemas"]["DrillList"]>("/catalog/drills");
   return body.drills;
+}
+
+/**
+ * How regularly the caller has practised: weeks in a row, the longest run,
+ * and the days practised in the last seven. Counts only what they did.
+ */
+export async function getCadence(): Promise<PracticeCadence> {
+  return apiFetch<PracticeCadence>("/me/practice/cadence");
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	prepeetapi "github.com/Yelethe1st/prepeet/packages/generated/go/prepeetapi"
 )
@@ -36,6 +37,26 @@ type Goals interface {
 	// SetGoalStatus pauses, resumes or retires. ErrGoalMissing when the
 	// goal is not the caller's to change.
 	SetGoalStatus(ctx context.Context, userID, goalID, status string) error
+	// Cadence answers how regularly the caller has practised (PRG-03).
+	Cadence(ctx context.Context, userID string) (CadenceView, error)
+}
+
+// CadenceView is how regularly somebody has practised, as the domain
+// derives it. Every field counts something they did; there is no target
+// and no missed count, so nothing above this can render a reproach.
+type CadenceView struct {
+	Run            int
+	LongestRun     int
+	WeeksPractised int
+	ActiveThisWeek bool
+	Resting        bool
+	// LastPractisedAt is zero for somebody who has never practised.
+	LastPractisedAt time.Time
+	// LastSevenDays is each day practised in the seven ending on AsOf,
+	// midnight UTC, oldest first.
+	LastSevenDays []time.Time
+	// AsOf is the UTC day the seven days end on.
+	AsOf time.Time
 }
 
 // NewGoalInput is one goal on its way in. The scale is deliberately not
@@ -257,11 +278,54 @@ func goalProgressBody(progress GoalProgressView) (prepeetapi.GoalProgress, error
 
 // The failure type must speak these operations' responses.
 var (
-	_ prepeetapi.ListMyGoalsResponseObject   = failure{}
-	_ prepeetapi.CreateGoalResponseObject    = failure{}
-	_ prepeetapi.SetGoalStatusResponseObject = failure{}
+	_ prepeetapi.ListMyGoalsResponseObject          = failure{}
+	_ prepeetapi.CreateGoalResponseObject           = failure{}
+	_ prepeetapi.SetGoalStatusResponseObject        = failure{}
+	_ prepeetapi.GetMyPracticeCadenceResponseObject = failure{}
 )
 
 func (f failure) VisitListMyGoalsResponse(w http.ResponseWriter) error   { return f.write(w) }
 func (f failure) VisitCreateGoalResponse(w http.ResponseWriter) error    { return f.write(w) }
 func (f failure) VisitSetGoalStatusResponse(w http.ResponseWriter) error { return f.write(w) }
+func (f failure) VisitGetMyPracticeCadenceResponse(w http.ResponseWriter) error {
+	return f.write(w)
+}
+
+// GetMyPracticeCadence answers how regularly the caller has practised.
+//
+// A candidate who has never practised gets an empty cadence rather than a
+// not-found: having no history is a state, not an error, and the screen
+// says something kind about it rather than something broken.
+func (g *goals) GetMyPracticeCadence(ctx context.Context, _ prepeetapi.GetMyPracticeCadenceRequestObject) (prepeetapi.GetMyPracticeCadenceResponseObject, error) {
+	presented := sessionTokenFromContext(ctx)
+	if presented == "" {
+		return g.authentication.rejectedSession(ctx), nil
+	}
+	principal, err := g.authentication.identity.Lookup(ctx, presented)
+	if err != nil {
+		return g.authentication.failed(ctx, err), nil
+	}
+
+	cadence, err := g.goals.Cadence(ctx, principal.UserID)
+	if err != nil {
+		return g.authentication.failed(ctx, err), nil
+	}
+	body := prepeetapi.PracticeCadence{
+		Run: cadence.Run, LongestRun: cadence.LongestRun,
+		WeeksPractised: cadence.WeeksPractised,
+		ActiveThisWeek: cadence.ActiveThisWeek, Resting: cadence.Resting,
+		LastSevenDays: make([]openapi_types.Date, 0, len(cadence.LastSevenDays)),
+		AsOf:          openapi_types.Date{Time: cadence.AsOf},
+	}
+	if !cadence.LastPractisedAt.IsZero() {
+		last := cadence.LastPractisedAt
+		body.LastPractisedAt = &last
+	}
+	for _, day := range cadence.LastSevenDays {
+		body.LastSevenDays = append(body.LastSevenDays, openapi_types.Date{Time: day})
+	}
+	return prepeetapi.GetMyPracticeCadence200JSONResponse{
+		Body:    body,
+		Headers: prepeetapi.GetMyPracticeCadence200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}

@@ -17,9 +17,10 @@ import {
  * The candidate's own goals (PRG-03's missing surface, PRC-04's second box).
  *
  * Everything here is derived from evidence the candidate produced, and
- * nothing on this screen counts what they did not do. There is no streak,
- * no due date and no chart of gaps, because the domain has no field for
- * one and this screen must not invent what the data refuses to store.
+ * nothing on this screen counts what they did not do. There is no due
+ * date and no chart of gaps, because the domain has no field for one and
+ * this screen must not invent what the data refuses to store. The weekly
+ * cadence is CadenceCard's, beside this list on the goals page.
  *
  * The two states worth reading carefully are the quiet ones. A goal nobody
  * has measured says so with its reason, rather than showing the lowest

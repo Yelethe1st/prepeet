@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "./client";
-import { createGoal, listDrills, listGoals, setGoalStatus } from "./goals";
+import {
+  createGoal,
+  getCadence,
+  listDrills,
+  listGoals,
+  setGoalStatus,
+} from "./goals";
 
 vi.mock("./client", () => ({ apiFetch: vi.fn() }));
 
@@ -63,5 +69,15 @@ describe("the goals calls", () => {
 
     await expect(listDrills()).resolves.toBe(drills);
     expect(vi.mocked(apiFetch)).toHaveBeenCalledWith("/catalog/drills");
+  });
+});
+
+describe("the cadence call", () => {
+  it("reads the caller's own practice cadence", async () => {
+    const cadence = { run: 2, last_seven_days: [], as_of: "2026-01-21" };
+    vi.mocked(apiFetch).mockResolvedValue(cadence as never);
+
+    await expect(getCadence()).resolves.toBe(cadence);
+    expect(vi.mocked(apiFetch)).toHaveBeenCalledWith("/me/practice/cadence");
   });
 });

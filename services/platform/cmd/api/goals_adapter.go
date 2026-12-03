@@ -49,6 +49,26 @@ const practiceRubric = "rubric/practice-default"
 
 var practiceRubricBands = []string{"developing", "solid", "strong"}
 
+// Cadence answers how regularly the candidate has practised (PRG-03),
+// derived from their practice history and never stored.
+func (g goalsAdapter) Cadence(ctx context.Context, userID string) (api.CadenceView, error) {
+	now := time.Now().UTC()
+	cadence, err := g.history.PracticeCadence(ctx, progression.Owner{Mode: "practice", CandidateID: userID}, now)
+	if err != nil {
+		return api.CadenceView{}, err
+	}
+	return api.CadenceView{
+		Run: cadence.Run, LongestRun: cadence.LongestRun,
+		WeeksPractised: cadence.WeeksPractised,
+		ActiveThisWeek: cadence.ActiveThisWeek, Resting: cadence.Resting,
+		LastPractisedAt: cadence.LastPractisedAt,
+		LastSevenDays:   cadence.LastSevenDays,
+		// The same day the domain counted back from, so the screen lays
+		// out the week the server measured rather than the browser's.
+		AsOf: time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC),
+	}, nil
+}
+
 // MyGoals answers every goal with what its evidence currently says.
 func (g goalsAdapter) MyGoals(ctx context.Context, userID string) ([]api.GoalProgressView, error) {
 	owner := progression.Owner{Mode: "practice", CandidateID: userID}

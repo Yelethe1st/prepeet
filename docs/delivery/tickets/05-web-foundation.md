@@ -368,4 +368,15 @@ that decided it. "Configure your own" keeps its place. The prototype's privacy s
 exist, the personalisation switch and the export, are a "Your practice history" section on the
 goals page, beside the requirements most of it is about. Erasure stays on each requirement's card.
 
+**A fourth gap, 2026-12-03: the goals page's cadence card.** `candidate-goals.html` leads its goal
+list with a cadence card reading "Three practice sessions a week" over a 2/3 bar, "One more before
+Sunday keeps the streak", and seven day cells. The cells, the badges, the text summary and the
+card's place at the head of the list are ported (`features/goals/CadenceCard.tsx`). The target, the
+bar and the sentence are not. PRG-03's cadence has no target by design, because a target is a
+number a quiet week falls short of, so the card says what was done instead: weeks in a row, the
+longest run, the weeks practised, and which of the last seven days had a session. A lapsed run
+reads "Resting", with the longest run kept. The day cells are laid out from the server's `as_of`
+day in UTC, so a cell means the day the server counted. The dashboard's "This week" card has the
+same target and is not ported for the same reason.
+
 **Spec** [information-architecture.md](../../product/information-architecture.md)

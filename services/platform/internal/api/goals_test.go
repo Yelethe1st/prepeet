@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 // API instead.
 
 type stubGoals struct {
+	cadence api.CadenceView
 	goals   []api.GoalProgressView
 	created api.NewGoalInput
 	status  string
@@ -28,6 +30,10 @@ type stubGoals struct {
 
 func (s *stubGoals) MyGoals(context.Context, string) ([]api.GoalProgressView, error) {
 	return s.goals, s.err
+}
+
+func (s *stubGoals) Cadence(context.Context, string) (api.CadenceView, error) {
+	return s.cadence, s.err
 }
 
 func (s *stubGoals) CreateGoal(_ context.Context, _ string, goal api.NewGoalInput) (api.GoalProgressView, error) {
@@ -264,6 +270,94 @@ func TestGoalsNeedASession(t *testing.T) {
 	handler := serveGoals(t, &stubGoals{goals: []api.GoalProgressView{goalFixture()}})
 
 	if response := get(t, handler, "/api/v1/me/goals"); response.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d", response.Code)
+	}
+}
+
+// ---------------------------------------------------------------- cadence
+
+func TestTheCadenceCountsWeeksAndNamesTheDaysPractised(t *testing.T) {
+	last := time.Date(2026, 1, 20, 18, 30, 0, 0, time.UTC)
+	handler := serveGoals(t, &stubGoals{cadence: api.CadenceView{
+		Run: 3, LongestRun: 5, WeeksPractised: 9, ActiveThisWeek: true,
+		LastPractisedAt: last,
+		LastSevenDays: []time.Time{
+			time.Date(2026, 1, 16, 0, 0, 0, 0, time.UTC),
+			time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+		},
+		AsOf: time.Date(2026, 1, 21, 0, 0, 0, 0, time.UTC),
+	}})
+
+	response := get(t, handler, "/api/v1/me/practice/cadence", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	var body struct {
+		Run             int        `json:"run"`
+		LongestRun      int        `json:"longest_run"`
+		WeeksPractised  int        `json:"weeks_practised"`
+		ActiveThisWeek  bool       `json:"active_this_week"`
+		Resting         bool       `json:"resting"`
+		LastPractisedAt *time.Time `json:"last_practised_at"`
+		LastSevenDays   []string   `json:"last_seven_days"`
+		AsOf            string     `json:"as_of"`
+	}
+	decodeInto(t, response, &body)
+	if body.Run != 3 || body.LongestRun != 5 || body.WeeksPractised != 9 || !body.ActiveThisWeek || body.Resting {
+		t.Fatalf("cadence = %+v", body)
+	}
+	if body.LastPractisedAt == nil || !body.LastPractisedAt.Equal(last) {
+		t.Fatalf("last practised = %v", body.LastPractisedAt)
+	}
+	if strings.Join(body.LastSevenDays, ",") != "2026-01-16,2026-01-20" || body.AsOf != "2026-01-21" {
+		t.Fatalf("days = %v as of %s; want plain dates the screen can lay out", body.LastSevenDays, body.AsOf)
+	}
+	if got := response.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q", got)
+	}
+}
+
+func TestACandidateWhoHasNeverPractisedGetsAnEmptyCadenceNotAnError(t *testing.T) {
+	handler := serveGoals(t, &stubGoals{cadence: api.CadenceView{
+		AsOf: time.Date(2026, 1, 21, 0, 0, 0, 0, time.UTC),
+	}})
+
+	response := get(t, handler, "/api/v1/me/practice/cadence", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	raw := response.Body.String()
+	if strings.Contains(raw, "last_practised_at") {
+		t.Fatalf("a first-run cadence invents a last session: %s", raw)
+	}
+	if !strings.Contains(raw, `"last_seven_days":[]`) {
+		t.Fatalf("the days are not an empty list: %s", raw)
+	}
+}
+
+func TestTheCadenceHasNoFieldAReproachCouldLiveIn(t *testing.T) {
+	handler := serveGoals(t, &stubGoals{cadence: api.CadenceView{
+		Resting: true, LongestRun: 4, WeeksPractised: 6,
+		AsOf: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC),
+	}})
+	body := strings.ToLower(get(t, handler, "/api/v1/me/practice/cadence", sessionCookie()).Body.String())
+	for _, forbidden := range []string{"missed", "broken", "lost", "overdue", "behind", "target", "failed"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("the cadence carries %q", forbidden)
+		}
+	}
+}
+
+func TestTheCadenceNeedsASession(t *testing.T) {
+	handler := serveGoals(t, &stubGoals{})
+	if response := get(t, handler, "/api/v1/me/practice/cadence"); response.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d", response.Code)
+	}
+}
+
+func TestACadenceThatCannotBeReadIsAServerFailure(t *testing.T) {
+	handler := serveGoals(t, &stubGoals{err: errors.New("database unavailable")})
+	if response := get(t, handler, "/api/v1/me/practice/cadence", sessionCookie()); response.Code != http.StatusInternalServerError {
 		t.Fatalf("status %d", response.Code)
 	}
 }

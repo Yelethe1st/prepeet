@@ -32,7 +32,7 @@ func privacyCommand(ctx context.Context, pool *pgxpool.Pool, args []string) erro
 	}
 	store := privacy.NewStore(pool)
 	if len(args) == 0 {
-		return fmt.Errorf("privacy needs queue, record or purge\n%s", usage)
+		return fmt.Errorf("privacy needs queue, record, purge, plan or erase\n%s", usage)
 	}
 	switch args[0] {
 	case "queue":
@@ -47,6 +47,10 @@ func privacyCommand(ctx context.Context, pool *pgxpool.Pool, args []string) erro
 		}
 		fmt.Print(queueLines(queue, time.Now()))
 		return nil
+	case "plan":
+		return planDeletion(ctx, store, operator, args[1:])
+	case "erase":
+		return eraseDeletion(ctx, store, operator, args[1:])
 	case "purge":
 		// Copies past their expiry are emptied. Run on a schedule; running it
 		// twice changes nothing, because a purged copy is not purged again.
@@ -67,7 +71,7 @@ func privacyCommand(ctx context.Context, pool *pgxpool.Pool, args []string) erro
 		fmt.Printf("%s: recorded %s; the person sees it now\n", requestID, progress.State)
 		return nil
 	}
-	return fmt.Errorf("privacy needs queue, record or purge, not %q\n%s", args[0], usage)
+	return fmt.Errorf("privacy needs queue, record, purge, plan or erase, not %q\n%s", args[0], usage)
 }
 
 // parseRecord reads `<request-id> <state> [--evidence TEXT] <note...>`.

@@ -267,6 +267,43 @@ afterwards, and the event names the session for its files. The worker's reconcil
 with a store whose delete leaves an object behind, and the prefix listing against LocalStack. The
 boxes stay open: they are about deleting a whole person, which waits on DEC-15 and TEN-07.
 
+**Practice erasure of a whole person, 2026-12-03 (DEC-38).** A deletion request is now answered by
+erasing everything the person practised, through a workflow an operator runs and the database
+enforces.
+
+- `opsctl privacy plan` measures what would go and what stays (`privacy.erasure_scope`, migration
+  0088), stores the plan with the request, and tells the person the work has started.
+- `opsctl privacy erase` freezes the person and erases their practice.
+- While a person is frozen, insert triggers on every practice table refuse a new row for them,
+  whatever code path writes it. That is the second box for this scope.
+- The erasure (`privacy.erase_person_practice`) runs every practice session through 0087's
+  function, then removes what is not tied to a session: goals, milestones, requirements and their
+  outcomes, personalisation, readiness, profile and extracted facts. It marks documents deleted
+  (0017 never destroys a document row) and empties every data export copy.
+- The person's whole storage prefix is then emptied and listed empty
+  (`objectstore.EmptyPrefix`), and the scope is measured again with every erasable count required
+  to be zero.
+- The request is answered "partly completed" with what went and what stayed and why, plus a
+  digest of the stored report. The freeze is lifted, so the person may practise again from an
+  empty history.
+- Each step is recorded as it finishes, so a failed run resumes at its step and repeats nothing.
+  That is the first box for this scope.
+
+Kept, and said to be kept: screening interviews (an employer's hiring record), consent and
+disclosure records (evidence, SEC-04), the audit trail (identifiers only), the account (the records
+above point at it), and backups, which expire on their own schedule rather than being edited.
+
+Proven against PostgreSQL with a person who both practised and screened. Every practice row goes,
+the screening interview, its consent and the account stay, and a session cannot be created while
+the person is frozen. A file-store failure leaves the rows erased and the freeze in place, and the
+rerun resumes without re-erasing, its report still counting the first run's work. A running session
+makes the erasure wait without touching anything. Only a deletion request can be planned, nothing
+can be erased unplanned, and the function itself refuses without a plan and a freeze.
+
+The boxes stay open because they speak of deletion as a whole. For practice the first two hold and
+the third holds for files. A person's screening data, the account and the wider asset list wait on
+DEC-15's schedules and TEN-07's holds.
+
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 
 ---

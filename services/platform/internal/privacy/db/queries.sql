@@ -91,3 +91,43 @@ UPDATE privacy.exports
 SET body = NULL, purged_at = now()
 WHERE purged_at IS NULL AND expires_at < now()
 RETURNING request_id::text AS request_id;
+
+-- name: ErasureScope :many
+-- What erasing this person's practice would remove and keep (migration 0088).
+SELECT area::text AS area, kind::text AS kind, amount::bigint AS amount
+FROM privacy.erasure_scope(sqlc.arg('person')::uuid);
+
+-- name: RequestForDeletion :one
+-- The request a deletion answers, read under the operator's scope.
+SELECT id::text AS id, user_id::text AS user_id, kind
+FROM privacy.data_requests WHERE id = $1;
+
+-- name: InsertDeletion :exec
+INSERT INTO privacy.deletions (request_id, user_id, plan, planned_by)
+VALUES ($1, $2, $3, $4);
+
+-- name: DeletionFor :one
+SELECT request_id::text AS request_id, user_id::text AS user_id, plan, planned_by::text AS planned_by,
+       planned_at, report, completed_at
+FROM privacy.deletions WHERE request_id = $1;
+
+-- name: DeletionSteps :many
+SELECT step, detail FROM privacy.deletion_steps WHERE request_id = $1;
+
+-- name: InsertDeletionStep :exec
+INSERT INTO privacy.deletion_steps (request_id, step, detail, recorded_by)
+VALUES ($1, $2, $3, $4);
+
+-- name: Freeze :exec
+INSERT INTO privacy.freezes (user_id, request_id) VALUES ($1, $2)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- name: Thaw :exec
+DELETE FROM privacy.freezes WHERE user_id = $1;
+
+-- name: ErasePersonPractice :many
+SELECT area::text AS area, removed::bigint AS removed
+FROM privacy.erase_person_practice(sqlc.arg('person')::uuid);
+
+-- name: CompleteDeletion :exec
+UPDATE privacy.deletions SET report = $2, completed_at = now() WHERE request_id = $1;

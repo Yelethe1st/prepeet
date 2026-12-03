@@ -12,6 +12,142 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const completeDeletion = `-- name: CompleteDeletion :exec
+UPDATE privacy.deletions SET report = $2, completed_at = now() WHERE request_id = $1
+`
+
+type CompleteDeletionParams struct {
+	RequestID string
+	Report    []byte
+}
+
+func (q *Queries) CompleteDeletion(ctx context.Context, arg CompleteDeletionParams) error {
+	_, err := q.db.Exec(ctx, completeDeletion, arg.RequestID, arg.Report)
+	return err
+}
+
+const deletionFor = `-- name: DeletionFor :one
+SELECT request_id::text AS request_id, user_id::text AS user_id, plan, planned_by::text AS planned_by,
+       planned_at, report, completed_at
+FROM privacy.deletions WHERE request_id = $1
+`
+
+type DeletionForRow struct {
+	RequestID   string
+	UserID      string
+	Plan        []byte
+	PlannedBy   string
+	PlannedAt   time.Time
+	Report      []byte
+	CompletedAt *time.Time
+}
+
+func (q *Queries) DeletionFor(ctx context.Context, requestID string) (DeletionForRow, error) {
+	row := q.db.QueryRow(ctx, deletionFor, requestID)
+	var i DeletionForRow
+	err := row.Scan(
+		&i.RequestID,
+		&i.UserID,
+		&i.Plan,
+		&i.PlannedBy,
+		&i.PlannedAt,
+		&i.Report,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
+const deletionSteps = `-- name: DeletionSteps :many
+SELECT step, detail FROM privacy.deletion_steps WHERE request_id = $1
+`
+
+type DeletionStepsRow struct {
+	Step   string
+	Detail []byte
+}
+
+func (q *Queries) DeletionSteps(ctx context.Context, requestID string) ([]DeletionStepsRow, error) {
+	rows, err := q.db.Query(ctx, deletionSteps, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeletionStepsRow{}
+	for rows.Next() {
+		var i DeletionStepsRow
+		if err := rows.Scan(&i.Step, &i.Detail); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const erasePersonPractice = `-- name: ErasePersonPractice :many
+SELECT area::text AS area, removed::bigint AS removed
+FROM privacy.erase_person_practice($1::uuid)
+`
+
+type ErasePersonPracticeRow struct {
+	Area    string
+	Removed int64
+}
+
+func (q *Queries) ErasePersonPractice(ctx context.Context, person string) ([]ErasePersonPracticeRow, error) {
+	rows, err := q.db.Query(ctx, erasePersonPractice, person)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ErasePersonPracticeRow{}
+	for rows.Next() {
+		var i ErasePersonPracticeRow
+		if err := rows.Scan(&i.Area, &i.Removed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const erasureScope = `-- name: ErasureScope :many
+SELECT area::text AS area, kind::text AS kind, amount::bigint AS amount
+FROM privacy.erasure_scope($1::uuid)
+`
+
+type ErasureScopeRow struct {
+	Area   string
+	Kind   string
+	Amount int64
+}
+
+// What erasing this person's practice would remove and keep (migration 0088).
+func (q *Queries) ErasureScope(ctx context.Context, person string) ([]ErasureScopeRow, error) {
+	rows, err := q.db.Query(ctx, erasureScope, person)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ErasureScopeRow{}
+	for rows.Next() {
+		var i ErasureScopeRow
+		if err := rows.Scan(&i.Area, &i.Kind, &i.Amount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const eventsForRequests = `-- name: EventsForRequests :many
 SELECT id::text AS id, request_id::text AS request_id, state, note,
        coalesce(evidence, '')::text AS evidence, recorded_at
@@ -134,6 +270,65 @@ func (q *Queries) ExportsFor(ctx context.Context, requestIds []string) ([]Export
 		return nil, err
 	}
 	return items, nil
+}
+
+const freeze = `-- name: Freeze :exec
+INSERT INTO privacy.freezes (user_id, request_id) VALUES ($1, $2)
+ON CONFLICT (user_id) DO NOTHING
+`
+
+type FreezeParams struct {
+	UserID    string
+	RequestID string
+}
+
+func (q *Queries) Freeze(ctx context.Context, arg FreezeParams) error {
+	_, err := q.db.Exec(ctx, freeze, arg.UserID, arg.RequestID)
+	return err
+}
+
+const insertDeletion = `-- name: InsertDeletion :exec
+INSERT INTO privacy.deletions (request_id, user_id, plan, planned_by)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertDeletionParams struct {
+	RequestID string
+	UserID    string
+	Plan      []byte
+	PlannedBy string
+}
+
+func (q *Queries) InsertDeletion(ctx context.Context, arg InsertDeletionParams) error {
+	_, err := q.db.Exec(ctx, insertDeletion,
+		arg.RequestID,
+		arg.UserID,
+		arg.Plan,
+		arg.PlannedBy,
+	)
+	return err
+}
+
+const insertDeletionStep = `-- name: InsertDeletionStep :exec
+INSERT INTO privacy.deletion_steps (request_id, step, detail, recorded_by)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertDeletionStepParams struct {
+	RequestID  string
+	Step       string
+	Detail     []byte
+	RecordedBy string
+}
+
+func (q *Queries) InsertDeletionStep(ctx context.Context, arg InsertDeletionStepParams) error {
+	_, err := q.db.Exec(ctx, insertDeletionStep,
+		arg.RequestID,
+		arg.Step,
+		arg.Detail,
+		arg.RecordedBy,
+	)
+	return err
 }
 
 const insertEvent = `-- name: InsertEvent :exec
@@ -350,6 +545,25 @@ func (q *Queries) RequestExists(ctx context.Context, id string) (bool, error) {
 	return found, err
 }
 
+const requestForDeletion = `-- name: RequestForDeletion :one
+SELECT id::text AS id, user_id::text AS user_id, kind
+FROM privacy.data_requests WHERE id = $1
+`
+
+type RequestForDeletionRow struct {
+	ID     string
+	UserID string
+	Kind   string
+}
+
+// The request a deletion answers, read under the operator's scope.
+func (q *Queries) RequestForDeletion(ctx context.Context, id string) (RequestForDeletionRow, error) {
+	row := q.db.QueryRow(ctx, requestForDeletion, id)
+	var i RequestForDeletionRow
+	err := row.Scan(&i.ID, &i.UserID, &i.Kind)
+	return i, err
+}
+
 const requestsOf = `-- name: RequestsOf :many
 SELECT id::text AS id, kind, coalesce(detail, '')::text AS detail, received_at, due_at
 FROM privacy.data_requests
@@ -392,4 +606,13 @@ func (q *Queries) RequestsOf(ctx context.Context, userID string) ([]RequestsOfRo
 		return nil, err
 	}
 	return items, nil
+}
+
+const thaw = `-- name: Thaw :exec
+DELETE FROM privacy.freezes WHERE user_id = $1
+`
+
+func (q *Queries) Thaw(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, thaw, userID)
+	return err
 }

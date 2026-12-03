@@ -1129,3 +1129,43 @@ does.
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md) ·
 [authorization-model.md](../../architecture/authorization-model.md)
+
+---
+
+### DEC-38 · Decide what a whole-person deletion erases before DEC-15 is settled
+
+**Depends on** SEC-06, DEC-15, DEC-35, DEC-37 · **Blocks** nothing · **Provisional** 2026-12-03
+
+A deletion request touches 74 tables, and 25 migrations refuse deletion by design. Which of those a
+person may have erased is DEC-15's legal decision and is not made. The owner chose to build the
+workflow now for the part nobody disputes.
+
+**What is erased is the person's own practice.** That means every practice session and what was
+derived from it, goals, requirements, personalisation, readiness, the profile, extracted facts, the
+person's stored files, and data export copies. No employer holds any of it, no decision rests on it,
+and nothing obliges us to keep it. Documents are marked deleted rather than destroyed, because
+migration 0017 keeps a document row so a digest something pinned stays answerable. Their files and
+extracted facts, which are the content, go.
+
+**What is kept is said to be kept.** Screening interviews stay, as an employer's hiring record; the
+person is told to ask that employer. Consent and disclosure records stay, as evidence (SEC-04's
+third box). The audit trail stays, with identifiers only. The account stays, because those records
+point at it and erasing it is a closure DEC-15 has to define. Backups expire on their schedule
+rather than being edited. The request is answered "partly completed" for that reason, every time.
+
+**An operator plans, then erases, and the database enforces the order.** A plan is stored and
+reviewed before anything irreversible happens. The erasure function refuses without a planned
+deletion and a freeze. While frozen, triggers refuse new practice rows for the person. Each step is
+recorded so a rerun resumes rather than repeats. Fulfilment stays an operator's act (DEC-35)
+because the erasure is irreversible and the plan deserves a reader.
+
+**The freeze is read under the person's own scope.** That is the scope every practice write already
+runs in, since the practice tables admit a row only under the candidate's own `app.user_id`. A
+writer that bypassed that scope could not have written a practice row at all.
+
+**Done when**
+- [ ] DEC-15 decides what of a person's screening data and account a deletion may erase, and the
+  workflow is widened to it.
+- [ ] An erasure request alerts the privacy team rather than waiting in the queue.
+
+**Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)

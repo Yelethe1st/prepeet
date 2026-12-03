@@ -206,6 +206,17 @@ func NewPracticeSessionKey(candidateID, sessionID string, purpose Purpose, name 
 // SealedInputKey is the one derivation of where a session's sealed
 // evaluation input lives, shared by the writer at completion and the
 // reader at evaluation so the two cannot drift.
+// CandidatePrefix is the prefix everything a candidate's own practice
+// stored lives under: their documents and every practice session's files.
+// Screening files live under the tenant's prefix instead, which is what lets
+// a practice erasure empty this one without touching an employer's record.
+func CandidatePrefix(candidateID string) (string, error) {
+	if candidateID == "" {
+		return "", fmt.Errorf("%w: candidate is required", ErrInvalidKey)
+	}
+	return path.Join("candidate", candidateID) + "/", nil
+}
+
 // PracticeSessionPrefix is the prefix every object one practice session
 // stored lives under, ending in a slash so it cannot match a longer session
 // id. Deleting a practice session removes everything under it and then

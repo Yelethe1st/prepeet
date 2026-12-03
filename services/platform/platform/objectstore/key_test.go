@@ -209,3 +209,29 @@ func TestAPracticeSessionPrefixIsExactlyThatSession(t *testing.T) {
 		}
 	}
 }
+
+// A candidate's prefix holds their documents and practice sessions, and
+// nothing of a screening interview, which lives under its tenant.
+func TestACandidatePrefixHoldsTheirPracticeAndNoScreening(t *testing.T) {
+	prefix, err := objectstore.CandidatePrefix("cand-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, _ := objectstore.NewCandidateKey("cand-1", "cv.pdf")
+	session, _ := objectstore.NewPracticeSessionKey("cand-1", "ses-1", objectstore.PurposeMedia, "a.webm")
+	screening, _ := objectstore.SealedInputKey("screening", "tenant-1", "cand-1", "ses-2")
+	other, _ := objectstore.NewCandidateKey("cand-10", "cv.pdf")
+	for _, inside := range []objectstore.Key{document, session} {
+		if !strings.HasPrefix(inside.String(), prefix) {
+			t.Fatalf("%s is outside %s", inside, prefix)
+		}
+	}
+	for _, outside := range []objectstore.Key{screening, other} {
+		if strings.HasPrefix(outside.String(), prefix) {
+			t.Fatalf("%s falls under %s", outside, prefix)
+		}
+	}
+	if _, err := objectstore.CandidatePrefix(""); err == nil {
+		t.Fatal("a prefix was built for nobody")
+	}
+}

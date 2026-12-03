@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,10 @@ import (
 type stubDataRequests struct {
 	requests []api.DataRequestView
 	filed    api.DataRequestView
+	export   api.DataExportView
 	err      error
+
+	sawRequest string
 
 	sawUser, sawKind, sawDetail string
 }
@@ -24,6 +28,11 @@ type stubDataRequests struct {
 func (s *stubDataRequests) FileDataRequest(_ context.Context, userID, kind, detail string) (api.DataRequestView, error) {
 	s.sawUser, s.sawKind, s.sawDetail = userID, kind, detail
 	return s.filed, s.err
+}
+
+func (s *stubDataRequests) DownloadDataExport(_ context.Context, userID, requestID string) (api.DataExportView, error) {
+	s.sawUser, s.sawRequest = userID, requestID
+	return s.export, s.err
 }
 
 func (s *stubDataRequests) MyDataRequests(_ context.Context, userID string) ([]api.DataRequestView, error) {
@@ -131,5 +140,80 @@ func TestDataRequestsNeedASessionAndTheCapability(t *testing.T) {
 	})
 	if response := doJSON(t, handler, http.MethodGet, "/api/v1/me/data-requests", "", sessionCookie()); response.Code != http.StatusForbidden {
 		t.Fatalf("without the capability: %d", response.Code)
+	}
+}
+
+const exportPath = "/api/v1/me/data-requests/00000000-0000-7000-8000-0000000000d2/export"
+
+func TestAnAnsweredExportRequestCarriesItsCopy(t *testing.T) {
+	at := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	stub := &stubDataRequests{requests: []api.DataRequestView{{
+		ID: "00000000-0000-7000-8000-0000000000d2", Kind: "export", State: "completed",
+		ReceivedAt: at, DueAt: at.Add(time.Hour),
+		Export: &api.DataExportCopyView{
+			Digest: "sha256:" + strings.Repeat("c", 64), ByteSize: 2048,
+			CreatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour),
+		},
+	}}}
+	response := doJSON(t, serveDataRequests(t, stub), http.MethodGet, "/api/v1/me/data-requests", "", sessionCookie())
+	var body struct {
+		Requests []struct {
+			Export *struct {
+				Digest   string `json:"digest"`
+				ByteSize int    `json:"byte_size"`
+				Purged   bool   `json:"purged"`
+			} `json:"export"`
+		} `json:"requests"`
+	}
+	decodeInto(t, response, &body)
+	if body.Requests[0].Export == nil || body.Requests[0].Export.ByteSize != 2048 || body.Requests[0].Export.Purged {
+		t.Fatalf("export = %+v", body.Requests[0].Export)
+	}
+}
+
+func TestTheCopyIsDownloadedAsItsExactContent(t *testing.T) {
+	content := `{"format":"prepeet-data-export/1"}`
+	stub := &stubDataRequests{export: api.DataExportView{
+		Format: "prepeet-data-export/1", Digest: "sha256:" + strings.Repeat("d", 64),
+		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Content: []byte(content),
+	}}
+	response := doJSON(t, serveDataRequests(t, stub), http.MethodGet, exportPath, "", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	if stub.sawUser != dataRequestUser || stub.sawRequest != "00000000-0000-7000-8000-0000000000d2" {
+		t.Fatalf("read for %q, request %q", stub.sawUser, stub.sawRequest)
+	}
+	var body map[string]any
+	decodeInto(t, response, &body)
+	if body["content"] != content || body["format"] != "prepeet-data-export/1" {
+		t.Fatalf("body = %v", body)
+	}
+}
+
+func TestAnExportThatCannotBeFetchedSaysWhy(t *testing.T) {
+	cases := []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{api.ErrDataExportMissing, http.StatusNotFound, "NOT_FOUND"},
+		{api.ErrDataExportExpired, http.StatusGone, "EXPORT_EXPIRED"},
+	}
+	for _, c := range cases {
+		response := doJSON(t, serveDataRequests(t, &stubDataRequests{err: c.err}), http.MethodGet, exportPath, "", sessionCookie())
+		if response.Code != c.status {
+			t.Errorf("%v answered %d, want %d", c.err, response.Code, c.status)
+			continue
+		}
+		var body struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		decodeInto(t, response, &body)
+		if body.Error.Code != c.code {
+			t.Errorf("code = %q, want %q", body.Error.Code, c.code)
+		}
 	}
 }

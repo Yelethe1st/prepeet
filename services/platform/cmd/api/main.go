@@ -227,7 +227,24 @@ func main() {
 		Invitations:             invitations,
 		ScreeningInvitations:    screening,
 		CandidateAccommodations: screening,
-		DataRequests:            privacyAdapter{store: privacy.NewStore(pool)},
+		DataRequests: privacyAdapter{
+			store: privacy.NewStore(pool),
+			// Every module that holds something about a person, read as that
+			// person, through the same adapters their own pages use.
+			exporter: exportAssembler{
+				identity:   identityService,
+				profiles:   candidate.NewService(candidateStore),
+				documents:  candidate.NewDocuments(candidateStore, uploads, outbox.New(pool)),
+				history:    progression.NewStore(pool),
+				sessions:   interview.NewStore(pool),
+				events:     interview.NewEvents(interview.NewStore(pool)),
+				practice:   newInterviewAdapter(cfg, pool, uploads, grants, candidateStore),
+				screening:  screening,
+				recruiting: recruiting.NewStore(pool),
+				requests:   privacy.NewStore(pool),
+				now:        time.Now,
+			},
+		},
 		RecruiterAccommodations: invitations,
 		Requirements:            newRequirementsAdapter(recruiting.NewStore(pool), recruiting.NewRuleExtractor()),
 		ReInvitations:           invitations,

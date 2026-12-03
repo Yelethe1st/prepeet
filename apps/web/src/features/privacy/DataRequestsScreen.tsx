@@ -24,6 +24,7 @@ import {
 } from "@/shared/states";
 
 import {
+  downloadDataExport,
   fileDataRequest,
   listDataRequests,
   type DataRequest,
@@ -281,8 +282,9 @@ function RequestForm() {
           {file.isSuccess ? (
             <div className="mt-3">
               <Banner tone="success">
-                Request received. It is due by{" "}
-                {day.format(new Date(file.data.due_at))}.
+                {file.data.export
+                  ? "Your copy is ready. Download it from your requests below."
+                  : `Request received. It is due by ${day.format(new Date(file.data.due_at))}.`}
               </Banner>
             </div>
           ) : null}
@@ -325,6 +327,9 @@ function RequestCard({ request }: { request: DataRequest }) {
               </>
             ) : null}
           </dl>
+          {request.export ? (
+            <ExportCopy requestId={request.id} copy={request.export} />
+          ) : null}
           {request.events.length ? (
             <ol className="mt-3 space-y-2 border-l-2 border-border pl-3">
               {request.events.map((event, index) => (
@@ -351,5 +356,72 @@ function RequestCard({ request }: { request: DataRequest }) {
         </CardBody>
       </Card>
     </article>
+  );
+}
+
+/**
+ * The copy an export request produced: saved as a file through the person's
+ * own session, named with the date it was made, with the digest shown so
+ * they can tell later exactly which copy they hold. Once it expires it says
+ * so, and how to get a fresh one, rather than offering a button that fails.
+ */
+function ExportCopy({
+  requestId,
+  copy,
+}: {
+  requestId: string;
+  copy: NonNullable<DataRequest["export"]>;
+}) {
+  const download = useMutation({
+    mutationFn: () => downloadDataExport(requestId),
+    onSuccess: (exported) => {
+      const file = new Blob([exported.content], { type: "application/json" });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `prepeet-data-${exported.created_at.slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+  });
+  const expired = copy.purged || new Date(copy.expires_at) <= new Date();
+
+  return (
+    <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm">
+      {expired ? (
+        <p className="text-fg-2">
+          This copy expired on {day.format(new Date(copy.expires_at))} and has
+          been removed. Make a new request for a fresh one.
+        </p>
+      ) : (
+        <>
+          <p className="text-fg-2">
+            Your copy is ready. It is available until{" "}
+            {day.format(new Date(copy.expires_at))}, and only to you, signed in.
+          </p>
+          <div className="mt-2">
+            <Button
+              type="button"
+              size="sm"
+              busy={download.isPending}
+              onClick={() => download.mutate()}
+            >
+              Download your copy
+            </Button>
+          </div>
+        </>
+      )}
+      <p className="mt-2 text-fg-3">
+        Keep this to identify the copy:{" "}
+        <span className="font-mono text-xs break-all">{copy.digest}</span>
+      </p>
+      {download.isError ? (
+        <p role="alert" className="mt-2 font-semibold text-danger">
+          {download.error instanceof ApiError
+            ? download.error.message
+            : "The download did not work. Nothing changed; try again."}
+        </p>
+      ) : null}
+    </div>
   );
 }

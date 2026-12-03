@@ -30,3 +30,15 @@ export async function fileDataRequest(
     body: request,
   });
 }
+
+export type DataExport = components["schemas"]["DataExport"];
+
+/**
+ * The copy one export request produced, through the person's own session.
+ * The content is the exact text the digest was taken over.
+ */
+export async function downloadDataExport(
+  requestId: string,
+): Promise<DataExport> {
+  return apiFetch<DataExport>(`/me/data-requests/${requestId}/export`);
+}

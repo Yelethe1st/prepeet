@@ -79,3 +79,16 @@ func TestAnOverdueRequestSaysSo(t *testing.T) {
 		t.Fatalf("an overdue request reads as on time:\n%s", out)
 	}
 }
+
+func TestAPurgeSaysWhatItEmptied(t *testing.T) {
+	if out := purgeLines(nil); !strings.Contains(out, "No expired copies") {
+		t.Fatalf("empty purge: %q", out)
+	}
+	out := purgeLines([]string{"r-1"})
+	if !strings.Contains(out, "Purged 1 expired copy") || !strings.Contains(out, "r-1") {
+		t.Fatalf("one purged: %q", out)
+	}
+	if out := purgeLines([]string{"r-1", "r-2"}); !strings.Contains(out, "2 expired copies") {
+		t.Fatalf("two purged: %q", out)
+	}
+}

@@ -54,6 +54,23 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const exported: api.DataRequest = {
+  id: "00000000-0000-7000-8000-0000000000e1",
+  kind: "export",
+  state: "completed",
+  owner,
+  received_at: "2026-12-03T10:00:00Z",
+  due_at: "2027-01-02T10:00:00Z",
+  events: [],
+  export: {
+    digest: `sha256:${"e".repeat(64)}`,
+    byte_size: 4096,
+    created_at: "2026-12-03T10:00:00Z",
+    expires_at: "2099-12-10T10:00:00Z",
+    purged: false,
+  },
+};
+
 describe("DataRequestsScreen", () => {
   it("shows each request's state, owner, deadline, progress and evidence", async () => {
     vi.mocked(api.listDataRequests).mockResolvedValue([answered]);
@@ -214,5 +231,102 @@ describe("DataRequestsScreen", () => {
     );
     renderScreen();
     expect(await screen.findByText(/req-5/)).toBeInTheDocument();
+  });
+
+  it("offers an answered export as a file to save, named with its digest", async () => {
+    vi.mocked(api.listDataRequests).mockResolvedValue([exported]);
+    vi.mocked(api.downloadDataExport).mockResolvedValue({
+      format: "prepeet-data-export/1",
+      digest: exported.export!.digest,
+      created_at: "2026-12-03T10:00:00Z",
+      expires_at: "2099-12-10T10:00:00Z",
+      content: '{"format":"prepeet-data-export/1"}',
+    });
+    const saved: { name: string; size: number }[] = [];
+    const originalCreate = URL.createObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      saved.push({ name: "", size: blob.size });
+      return "blob:export";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        saved[saved.length - 1]!.name = this.download;
+      });
+    renderScreen();
+
+    const request = await screen.findByRole("article", {
+      name: /copy of your data/i,
+    });
+    expect(within(request).getByText(/available until/i)).toBeInTheDocument();
+    expect(within(request).getByText(/e{64}/)).toBeInTheDocument();
+    await userEvent.click(
+      within(request).getByRole("button", { name: /download your copy/i }),
+    );
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(api.downloadDataExport).toHaveBeenCalledWith(exported.id);
+    expect(saved[0]!.size).toBe('{"format":"prepeet-data-export/1"}'.length);
+    expect(saved[0]!.name).toMatch(/^prepeet-data-.*\.json$/);
+    click.mockRestore();
+    URL.createObjectURL = originalCreate;
+  });
+
+  it("says an expired copy has gone and how to get a fresh one", async () => {
+    vi.mocked(api.listDataRequests).mockResolvedValue([
+      {
+        ...exported,
+        export: {
+          ...exported.export!,
+          purged: true,
+          expires_at: "2026-12-10T10:00:00Z",
+        },
+      },
+    ]);
+    renderScreen();
+    const request = await screen.findByRole("article", {
+      name: /copy of your data/i,
+    });
+    expect(
+      within(request).getByText(/expired on 10 december 2026/i),
+    ).toBeInTheDocument();
+    expect(
+      within(request).queryByRole("button", { name: /download/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says why a download failed in the server's words", async () => {
+    vi.mocked(api.listDataRequests).mockResolvedValue([exported]);
+    vi.mocked(api.downloadDataExport).mockRejectedValue(
+      new ApiError({
+        status: 410,
+        code: "EXPORT_EXPIRED",
+        message:
+          "This copy has expired and been removed. Make a new request for a fresh one.",
+      }),
+    );
+    renderScreen();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /download your copy/i }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /make a new request/i,
+    );
+  });
+
+  it("says a copy made at once is ready rather than when it is due", async () => {
+    vi.mocked(api.listDataRequests).mockResolvedValue([]);
+    vi.mocked(api.fileDataRequest).mockResolvedValue(exported);
+    renderScreen();
+    await userEvent.click(
+      await screen.findByRole("radio", { name: /a copy of your data/i }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /send request/i }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /your copy is ready/i,
+    );
   });
 });

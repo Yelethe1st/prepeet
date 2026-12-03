@@ -193,6 +193,38 @@ A candidate can get a copy of what is held about them, in a usable format, and c
 - [ ] Export is delivered securely and expires.
 - [ ] Corrections propagate to the surfaces that used the incorrect fact.
 
+**Export, 2026-12-03.** Filing an export request at `/privacy/requests` now assembles the person's
+copy at once (`cmd/api/export_assembler.go`) and stores it as the request's answer (migration 0086).
+The person downloads it through their own signed-in session (`GET /me/data-requests/{id}/export`),
+saved as a dated JSON file whose sha256 digest is shown beside it, until it expires seven days
+later (DEC-36). `opsctl privacy purge` then empties it, keeping the row as the record that a copy
+was made.
+
+The copy carries the account, the profile, every document's record and the facts extracted from
+it, the practice history, and every session the person sat, practice and screening, each with
+what was said in it. Practice sessions carry their evaluation as the results page shows it. A
+screening interview carries the disclosures accepted, the consents given and the result, at
+exactly the level the campaign's determination permits, through the same `DiscloseScreening` the
+result page uses. The data requests themselves are included too. Each section is read through its
+own module as the person, so the copy holds what the person could reach and nothing a tenant
+scope would add. Any failed section fails the whole copy: the request then stays received for the
+privacy team, rather than being answered by a copy that is missing something without saying so.
+The copy states what it leaves out.
+
+Proven against PostgreSQL: the copy carries a screening interview's consents and filtered result
+and a practice transcript, and nobody else's interview. The bytes downloaded are the bytes the
+digest was taken over, which is why the body is `bytea` and not `jsonb`. Another person's copy
+reads as missing. Only an export request takes a copy, and no operator can write one. A tenant
+scope sees none, an expired copy is refused, and a delivered copy can be emptied but never edited
+or deleted.
+
+The first box stays open for three reasons. Original files and audio recordings are listed or
+pointed to rather than included. A screening evaluation goes no further than the candidate's own
+result page shows, which DEC-36 holds open for legal. And deeper records keep each module's field
+names rather than a designed schema. The second box stands, with one caveat: row-level security
+cannot hide a column, so an operator's purge policy would also admit reading a body. Closing that
+needs a second database role. The third box, corrections, is untouched.
+
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 
 ---
@@ -244,8 +276,9 @@ filed in another person's name and a person recording progress on their own requ
 
 The boxes stay open, because what they promise is not approved yet. The due date is DEC-35's
 provisional thirty days, not an approved SLA. Exceptions are explained only as well as the operator
-writes the note. And the evidence is whatever the operator records, because fulfilment is manual
-until SEC-05 and SEC-06 automate the export and the deletion.
+writes the note. And the evidence is whatever the operator records for a correction or a
+deletion. An export request is now answered with its own copy and digest (SEC-05), but deletion
+stays manual until SEC-06.
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 

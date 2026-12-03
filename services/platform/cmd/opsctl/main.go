@@ -8,7 +8,7 @@
 // The web surface, when it comes, consumes the same operations context and
 // inherits the same guarantees; nothing here is a decision, only a way in.
 //
-// Eleven subcommands, and no more:
+// Twelve subcommands, and no more:
 //
 //	opsctl backlog                        how much work is waiting and how old
 //	opsctl failed [limit]                 what has failed and why
@@ -23,6 +23,7 @@
 //	opsctl privacy queue                  people's open data requests, earliest deadline first
 //	opsctl privacy record <request> <state> [--evidence TEXT] <note>
 //	                                      record progress the person reads, in their words
+//	opsctl privacy purge                  empty every copy of a person's data past its expiry
 //
 // The acting operator arrives by environment, as PREPEET_OPERATOR, because
 // every action here writes an audit row bound to a real account. There is no
@@ -69,6 +70,7 @@ const usage = `usage:
   opsctl quota set <tenant-id> <limit|unlimited> [--warn F] <reason>
   opsctl privacy queue
   opsctl privacy record <request-id> <state> [--evidence TEXT] <note>
+  opsctl privacy purge
 
 PREPEET_DATABASE_URL and PREPEET_OPERATOR must be set. PREPEET_OPERATOR is the
 user id every action here is audited against.`

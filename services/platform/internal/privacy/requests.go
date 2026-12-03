@@ -77,6 +77,8 @@ type Request struct {
 	DueAt      time.Time
 	State      State
 	Events     []Event
+	// Export is the copy that answered an export request, when one was made.
+	Export *ExportCopy
 }
 
 // Event is one step of progress.
@@ -239,6 +241,17 @@ func (s *Store) Mine(ctx context.Context, userID string) ([]Request, error) {
 		})
 		// Oldest first, so the last one read is the state.
 		requests[at].State = State(event.State)
+	}
+	copies, err := exportsOf(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	for requestID, copyOf := range copies {
+		at := byID[requestID]
+		answer := copyOf
+		requests[at].Export = &answer
+		// The copy is the answer, whatever was recorded by hand.
+		requests[at].State = StateCompleted
 	}
 	return requests, nil
 }

@@ -37,6 +37,8 @@ FROM privacy.data_requests r
 WHERE NOT EXISTS (
     SELECT 1 FROM privacy.data_request_events e
     WHERE e.request_id = r.id AND e.state IN ('completed', 'partly_completed', 'refused'))
+  -- An export the platform produced answers its request (migration 0086).
+  AND NOT EXISTS (SELECT 1 FROM privacy.exports x WHERE x.request_id = r.id)
 ORDER BY r.due_at, r.id;
 
 -- name: RequestExists :one
@@ -51,10 +53,41 @@ SELECT EXISTS (SELECT 1 FROM privacy.data_requests WHERE id = $1) AS found;
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0));
 
 -- name: LatestState :one
-SELECT coalesce((SELECT state FROM privacy.data_request_events
-                 WHERE request_id = $1
-                 ORDER BY recorded_at DESC, id DESC LIMIT 1), 'received')::text AS state;
+-- An export the platform produced answers the request whatever the events
+-- say, so progress cannot be recorded on top of a copy already delivered.
+SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM privacy.exports x WHERE x.request_id = sqlc.arg('request_id')::uuid) THEN 'completed'
+    ELSE coalesce((SELECT e.state FROM privacy.data_request_events e
+                   WHERE e.request_id = sqlc.arg('request_id')::uuid
+                   ORDER BY e.recorded_at DESC, e.id DESC LIMIT 1), 'received')
+END::text AS state;
 
 -- name: InsertEvent :exec
 INSERT INTO privacy.data_request_events (id, request_id, state, note, evidence, recorded_by, recorded_at)
 VALUES ($1, $2, $3, $4, sqlc.narg('evidence'), $5, $6);
+
+-- name: InsertExport :exec
+INSERT INTO privacy.exports (request_id, user_id, body, digest, byte_size, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: ExportsFor :many
+-- The metadata of the person's copies, never the bodies: a list of requests
+-- has no reason to load everybody's whole data to say a copy exists.
+SELECT request_id::text AS request_id, digest, byte_size, created_at, expires_at,
+       (purged_at IS NOT NULL)::boolean AS purged
+FROM privacy.exports
+WHERE request_id = ANY(sqlc.arg('request_ids')::uuid[]);
+
+-- name: ExportBody :one
+-- One copy, for its person to fetch. RLS limits it to their own.
+SELECT body, digest, created_at, expires_at, (purged_at IS NOT NULL)::boolean AS purged
+FROM privacy.exports
+WHERE request_id = $1 AND user_id = $2;
+
+-- name: PurgeExpiredExports :many
+-- Empties every copy past its expiry, returning which, for the operator's
+-- record. Never selects a body.
+UPDATE privacy.exports
+SET body = NULL, purged_at = now()
+WHERE purged_at IS NULL AND expires_at < now()
+RETURNING request_id::text AS request_id;

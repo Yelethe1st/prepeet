@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -21,7 +22,36 @@ type DataRequestView struct {
 	ReceivedAt time.Time
 	DueAt      time.Time
 	Events     []DataRequestEventView
+	// Export is the copy an export request produced, once it exists.
+	Export *DataExportCopyView
 }
+
+// DataExportCopyView describes a copy without carrying it.
+type DataExportCopyView struct {
+	Digest    string
+	ByteSize  int
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Purged    bool
+}
+
+// DataExportView is the copy itself, as its person fetches it. Content is
+// the exact bytes the digest was taken over.
+type DataExportView struct {
+	Format    string
+	Digest    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Content   []byte
+}
+
+var (
+	// ErrDataExportMissing is a copy the caller has no claim to: none was
+	// made, or the request is somebody else's.
+	ErrDataExportMissing = errors.New("api: no such data export")
+	// ErrDataExportExpired is a copy that was made and has gone.
+	ErrDataExportExpired = errors.New("api: the data export has expired")
+)
 
 // DataRequestEventView is one step of the privacy team's progress.
 type DataRequestEventView struct {
@@ -38,6 +68,10 @@ type DataRequests interface {
 	FileDataRequest(ctx context.Context, userID, kind, detail string) (DataRequestView, error)
 	// MyDataRequests answers the person's own requests, newest first.
 	MyDataRequests(ctx context.Context, userID string) ([]DataRequestView, error)
+	// DownloadDataExport hands the person the copy one of their export
+	// requests produced: ErrDataExportMissing when there is none of theirs,
+	// ErrDataExportExpired once it has gone.
+	DownloadDataExport(ctx context.Context, userID, requestID string) (DataExportView, error)
 }
 
 type dataRequestHandlers struct {
@@ -100,6 +134,41 @@ func (h *dataRequestHandlers) FileDataRequest(ctx context.Context, request prepe
 	}, nil
 }
 
+// DownloadDataExport hands the caller their copy.
+func (h *dataRequestHandlers) DownloadDataExport(ctx context.Context, request prepeetapi.DownloadDataExportRequestObject) (prepeetapi.DownloadDataExportResponseObject, error) {
+	userID, refused := h.person(ctx)
+	if refused != nil {
+		return *refused, nil
+	}
+	export, err := h.requests.DownloadDataExport(ctx, userID, request.RequestID.String())
+	if err != nil {
+		return h.exportFailure(ctx, err), nil
+	}
+	return prepeetapi.DownloadDataExport200JSONResponse{
+		Body: prepeetapi.DataExport{
+			Format: export.Format, Digest: export.Digest,
+			CreatedAt: export.CreatedAt, ExpiresAt: export.ExpiresAt,
+			Content: string(export.Content),
+		},
+		Headers: prepeetapi.DownloadDataExport200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
+func (h *dataRequestHandlers) exportFailure(ctx context.Context, err error) failure {
+	base := h.authentication.failed(ctx, err)
+	switch {
+	case errors.Is(err, ErrDataExportMissing):
+		base.status = http.StatusNotFound
+		base.code = string(prepeetapi.NOTFOUND)
+		base.message = "There is no copy of your data for that request."
+	case errors.Is(err, ErrDataExportExpired):
+		base.status = http.StatusGone
+		base.code = "EXPORT_EXPIRED"
+		base.message = "This copy has expired and been removed. Make a new request for a fresh one."
+	}
+	return base
+}
+
 // dataRequestBody maps one request onto the wire. Events is never null: a
 // request nobody has worked yet has an empty history, not an absent one.
 func dataRequestBody(request DataRequestView) prepeetapi.DataRequest {
@@ -114,6 +183,18 @@ func dataRequestBody(request DataRequestView) prepeetapi.DataRequest {
 	if request.Detail != "" {
 		detail := request.Detail
 		body.Detail = &detail
+	}
+	if request.Export != nil {
+		body.Export = &struct {
+			ByteSize  int       `json:"byte_size"`
+			CreatedAt time.Time `json:"created_at"`
+			Digest    string    `json:"digest"`
+			ExpiresAt time.Time `json:"expires_at"`
+			Purged    bool      `json:"purged"`
+		}{
+			ByteSize: request.Export.ByteSize, CreatedAt: request.Export.CreatedAt,
+			Digest: request.Export.Digest, ExpiresAt: request.Export.ExpiresAt, Purged: request.Export.Purged,
+		}
 	}
 	body.Events = make([]struct {
 		Evidence   *string                           `json:"evidence,omitempty"`
@@ -139,3 +220,4 @@ func dataRequestBody(request DataRequestView) prepeetapi.DataRequest {
 
 func (f failure) VisitListMyDataRequestsResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitFileDataRequestResponse(w http.ResponseWriter) error    { return f.write(w) }
+func (f failure) VisitDownloadDataExportResponse(w http.ResponseWriter) error { return f.write(w) }

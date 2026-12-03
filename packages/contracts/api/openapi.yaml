@@ -4332,6 +4332,51 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /me/data-requests/{requestId}/export:
+    get:
+      tags: [privacy]
+      operationId: downloadDataExport
+      x-prepeet-capability: privacy.request_own
+      summary: Fetch the copy of one's own data an export request produced
+      description: |
+        The copy, until it expires (SEC-05). Delivered only through the
+        person's own signed-in session: there is no link that works for
+        whoever holds it. The content is the exact bytes the digest was taken
+        over, carried as a string so nothing between here and the file the
+        person saves can reformat it; the digest lets them show later which
+        copy they were given.
+
+        Another person's request, or one with no copy, is not found. A copy
+        past its expiry is EXPORT_EXPIRED: it was made, it has gone, and a new
+        request makes a fresh one.
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The copy.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExport"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410":
+          description: The copy has expired. EXPORT_EXPIRED.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /me/practice/history:
     get:
       tags: [progression]
@@ -6109,6 +6154,24 @@ components:
                   from: { type: integer }
                   to: { type: integer }
 
+    DataExport:
+      type: object
+      description: One copy of a person's data, as they fetch it.
+      required: [format, digest, created_at, expires_at, content]
+      properties:
+        format:
+          type: string
+          description: The export's shape, for example prepeet-data-export/1.
+        digest:
+          type: string
+          pattern: "^sha256:[0-9a-f]{64}$"
+          description: sha256 of content's UTF-8 bytes.
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        content:
+          type: string
+          description: The export itself, a JSON document, exactly as the digest was taken over it.
+
     DataRequestList:
       type: object
       required: [requests]
@@ -6145,6 +6208,19 @@ components:
           type: string
           format: date-time
           description: When the response is due, fixed at receipt.
+        export:
+          type: object
+          description: |
+            The copy an export request produced, once it exists. Fetch it with
+            downloadDataExport until expires_at; after that it is purged and
+            purged is true.
+          required: [digest, byte_size, created_at, expires_at, purged]
+          properties:
+            digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
+            byte_size: { type: integer }
+            created_at: { type: string, format: date-time }
+            expires_at: { type: string, format: date-time }
+            purged: { type: boolean }
         events:
           type: array
           description: The privacy team's progress, oldest first.

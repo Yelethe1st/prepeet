@@ -1047,3 +1047,36 @@ ownership test declares the schema.
 - [ ] An overdue request alerts somebody rather than waiting to be noticed in the queue.
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
+
+---
+
+### DEC-36 · Decide how a data export is made, delivered and bounded
+
+**Depends on** SEC-05, DEC-35, ADR-0020 · **Blocks** nothing · **Provisional** 2026-12-03
+
+**It is assembled when it is asked for.** The API composes every module's own read, as the person,
+and stores the result as the request's answer. That answer counts as completed with no operator
+step, and its digest is the evidence. If any section fails, nothing is stored and the request
+waits on the privacy queue (DEC-35). A copy produced at once beats a queue nobody may be watching,
+and a partial copy presented as complete would be worse than none.
+
+**It is delivered through the person's own session and kept for seven days.** No link works for
+whoever holds it, and nothing is emailed. Seven days is long enough to come back for it, and short
+enough that a full copy of somebody's data does not wait around. After that `opsctl privacy purge`
+empties it. The window is provisional, like DEC-35's.
+
+**A screening evaluation goes no further than the candidate's own result page.** ADR-0020 sets what
+a candidate sees of a hiring evaluation per jurisdiction, and the export applies it through the same
+function the result page does. A data-subject request may entitle the person to more. That is a
+legal question this decision leaves open rather than answering it either way.
+
+**Original files and audio are pointed to, not included.** The copy lists each document with its
+digest and says where to download it; audio is on request. Both would make the copy large enough to
+need object storage and a signed link. That is a different delivery, and it can follow.
+
+**Done when**
+- [ ] Legal confirms the retention window and what a data request must include of a screening evaluation.
+- [ ] Original files and audio are either included or their absence is approved.
+
+**Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md) ·
+[ADR-0020](../../architecture/decisions/0020-screening-disclosure-access-and-appeal.md)

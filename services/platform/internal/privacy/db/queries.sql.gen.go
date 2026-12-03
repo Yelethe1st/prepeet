@@ -58,6 +58,84 @@ func (q *Queries) EventsForRequests(ctx context.Context, requestIds []string) ([
 	return items, nil
 }
 
+const exportBody = `-- name: ExportBody :one
+SELECT body, digest, created_at, expires_at, (purged_at IS NOT NULL)::boolean AS purged
+FROM privacy.exports
+WHERE request_id = $1 AND user_id = $2
+`
+
+type ExportBodyParams struct {
+	RequestID string
+	UserID    string
+}
+
+type ExportBodyRow struct {
+	Body      []byte
+	Digest    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Purged    bool
+}
+
+// One copy, for its person to fetch. RLS limits it to their own.
+func (q *Queries) ExportBody(ctx context.Context, arg ExportBodyParams) (ExportBodyRow, error) {
+	row := q.db.QueryRow(ctx, exportBody, arg.RequestID, arg.UserID)
+	var i ExportBodyRow
+	err := row.Scan(
+		&i.Body,
+		&i.Digest,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.Purged,
+	)
+	return i, err
+}
+
+const exportsFor = `-- name: ExportsFor :many
+SELECT request_id::text AS request_id, digest, byte_size, created_at, expires_at,
+       (purged_at IS NOT NULL)::boolean AS purged
+FROM privacy.exports
+WHERE request_id = ANY($1::uuid[])
+`
+
+type ExportsForRow struct {
+	RequestID string
+	Digest    string
+	ByteSize  int32
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Purged    bool
+}
+
+// The metadata of the person's copies, never the bodies: a list of requests
+// has no reason to load everybody's whole data to say a copy exists.
+func (q *Queries) ExportsFor(ctx context.Context, requestIds []string) ([]ExportsForRow, error) {
+	rows, err := q.db.Query(ctx, exportsFor, requestIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExportsForRow{}
+	for rows.Next() {
+		var i ExportsForRow
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.Digest,
+			&i.ByteSize,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.Purged,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertEvent = `-- name: InsertEvent :exec
 INSERT INTO privacy.data_request_events (id, request_id, state, note, evidence, recorded_by, recorded_at)
 VALUES ($1, $2, $3, $4, $7, $5, $6)
@@ -82,6 +160,34 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 		arg.RecordedBy,
 		arg.RecordedAt,
 		arg.Evidence,
+	)
+	return err
+}
+
+const insertExport = `-- name: InsertExport :exec
+INSERT INTO privacy.exports (request_id, user_id, body, digest, byte_size, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertExportParams struct {
+	RequestID string
+	UserID    string
+	Body      []byte
+	Digest    string
+	ByteSize  int32
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+func (q *Queries) InsertExport(ctx context.Context, arg InsertExportParams) error {
+	_, err := q.db.Exec(ctx, insertExport,
+		arg.RequestID,
+		arg.UserID,
+		arg.Body,
+		arg.Digest,
+		arg.ByteSize,
+		arg.CreatedAt,
+		arg.ExpiresAt,
 	)
 	return err
 }
@@ -118,11 +224,16 @@ func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) er
 }
 
 const latestState = `-- name: LatestState :one
-SELECT coalesce((SELECT state FROM privacy.data_request_events
-                 WHERE request_id = $1
-                 ORDER BY recorded_at DESC, id DESC LIMIT 1), 'received')::text AS state
+SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM privacy.exports x WHERE x.request_id = $1::uuid) THEN 'completed'
+    ELSE coalesce((SELECT e.state FROM privacy.data_request_events e
+                   WHERE e.request_id = $1::uuid
+                   ORDER BY e.recorded_at DESC, e.id DESC LIMIT 1), 'received')
+END::text AS state
 `
 
+// An export the platform produced answers the request whatever the events
+// say, so progress cannot be recorded on top of a copy already delivered.
 func (q *Queries) LatestState(ctx context.Context, requestID string) (string, error) {
 	row := q.db.QueryRow(ctx, latestState, requestID)
 	var state string
@@ -153,6 +264,8 @@ FROM privacy.data_requests r
 WHERE NOT EXISTS (
     SELECT 1 FROM privacy.data_request_events e
     WHERE e.request_id = r.id AND e.state IN ('completed', 'partly_completed', 'refused'))
+  -- An export the platform produced answers its request (migration 0086).
+  AND NOT EXISTS (SELECT 1 FROM privacy.exports x WHERE x.request_id = r.id)
 ORDER BY r.due_at, r.id
 `
 
@@ -189,6 +302,35 @@ func (q *Queries) OpenRequests(ctx context.Context) ([]OpenRequestsRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const purgeExpiredExports = `-- name: PurgeExpiredExports :many
+UPDATE privacy.exports
+SET body = NULL, purged_at = now()
+WHERE purged_at IS NULL AND expires_at < now()
+RETURNING request_id::text AS request_id
+`
+
+// Empties every copy past its expiry, returning which, for the operator's
+// record. Never selects a body.
+func (q *Queries) PurgeExpiredExports(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, purgeExpiredExports)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var request_id string
+		if err := rows.Scan(&request_id); err != nil {
+			return nil, err
+		}
+		items = append(items, request_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

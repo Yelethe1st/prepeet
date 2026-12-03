@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api/client";
 
-import { fileDataRequest, listDataRequests } from "./api";
+import { downloadDataExport, fileDataRequest, listDataRequests } from "./api";
 
 vi.mock("@/lib/api/client", () => ({ apiFetch: vi.fn() }));
 
@@ -26,5 +26,11 @@ describe("the data-request calls", () => {
       method: "POST",
       body: { kind: "correction", detail: "Surname is Okafor." },
     });
+  });
+
+  it("downloads one request's copy", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({} as never);
+    await downloadDataExport("req-1");
+    expect(apiFetch).toHaveBeenCalledWith("/me/data-requests/req-1/export");
   });
 });

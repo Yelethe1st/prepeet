@@ -32,7 +32,7 @@ func privacyCommand(ctx context.Context, pool *pgxpool.Pool, args []string) erro
 	}
 	store := privacy.NewStore(pool)
 	if len(args) == 0 {
-		return fmt.Errorf("privacy needs queue or record\n%s", usage)
+		return fmt.Errorf("privacy needs queue, record or purge\n%s", usage)
 	}
 	switch args[0] {
 	case "queue":
@@ -47,6 +47,15 @@ func privacyCommand(ctx context.Context, pool *pgxpool.Pool, args []string) erro
 		}
 		fmt.Print(queueLines(queue, time.Now()))
 		return nil
+	case "purge":
+		// Copies past their expiry are emptied. Run on a schedule; running it
+		// twice changes nothing, because a purged copy is not purged again.
+		purged, err := store.PurgeExpired(ctx, operator)
+		if err != nil {
+			return err
+		}
+		fmt.Print(purgeLines(purged))
+		return nil
 	case "record":
 		requestID, progress, err := parseRecord(args[1:])
 		if err != nil {
@@ -58,7 +67,7 @@ func privacyCommand(ctx context.Context, pool *pgxpool.Pool, args []string) erro
 		fmt.Printf("%s: recorded %s; the person sees it now\n", requestID, progress.State)
 		return nil
 	}
-	return fmt.Errorf("privacy needs queue or record, not %q\n%s", args[0], usage)
+	return fmt.Errorf("privacy needs queue, record or purge, not %q\n%s", args[0], usage)
 }
 
 // parseRecord reads `<request-id> <state> [--evidence TEXT] <note...>`.
@@ -111,6 +120,19 @@ func queueLines(queue []privacy.Queued, now time.Time) string {
 		if request.Detail != "" {
 			fmt.Fprintf(&out, "    asked: %s\n", request.Detail)
 		}
+	}
+	return out.String()
+}
+
+// purgeLines reports what a purge emptied.
+func purgeLines(purged []string) string {
+	if len(purged) == 0 {
+		return "No expired copies to purge.\n"
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "Purged %d expired %s:\n", len(purged), map[bool]string{true: "copy", false: "copies"}[len(purged) == 1])
+	for _, requestID := range purged {
+		fmt.Fprintf(&out, "  %s\n", requestID)
 	}
 	return out.String()
 }

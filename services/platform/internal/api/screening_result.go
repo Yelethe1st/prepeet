@@ -9,7 +9,7 @@ import (
 
 // SCR-07: what a screening candidate may see of their own result, enforced
 // here rather than by a hidden link. The campaign's jurisdiction determination
-// names a level, and discloseScreening builds the response from the level up,
+// names a level, and DiscloseScreening builds the response from the level up,
 // starting from the least it may say and adding only what the level grants.
 // Coaching, recruiter notes, comparison and hiring decisions have no fields in
 // any of these types, so no level and no bug in level selection can leak them:
@@ -60,7 +60,10 @@ type ScreeningEvidence struct {
 	Disposition  string
 }
 
-// discloseScreening builds the wire response from the level up.
+// DiscloseScreening builds the wire response from the level up. Exported so
+// the data export (SEC-05) shows a screening evaluation at exactly the level
+// the candidate's own result page does, through the same code, rather than a
+// second filter that could come to disagree with this one.
 //
 // It is written additively on purpose: the empty response is what
 // submission_only serves, and each wider level adds fields to it. A filter
@@ -68,7 +71,7 @@ type ScreeningEvidence struct {
 // forbids, fails open the day a new field is added and nobody remembers to
 // subtract it; this shape fails closed the same day, because the new field
 // simply never appears until a level explicitly grants it.
-func discloseScreening(outcome ScreeningOutcome) prepeetapi.ScreeningResult {
+func DiscloseScreening(outcome ScreeningOutcome) prepeetapi.ScreeningResult {
 	level := prepeetapi.ScreeningResultDisclosure(outcome.Disclosure)
 	if !level.Valid() {
 		// Unknown is the narrowest level, not an error: the candidate holding
@@ -175,7 +178,7 @@ func (h *screeningHandlers) GetScreeningResult(ctx context.Context, request prep
 		return h.authentication.failed(ctx, err), nil
 	}
 	return prepeetapi.GetScreeningResult200JSONResponse{
-		Body:    discloseScreening(outcome),
+		Body:    DiscloseScreening(outcome),
 		Headers: prepeetapi.GetScreeningResult200ResponseHeaders{CacheControl: NoStore},
 	}, nil
 }

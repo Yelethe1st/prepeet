@@ -2646,6 +2646,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/data-requests/{requestId}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fetch the copy of one's own data an export request produced
+         * @description The copy, until it expires (SEC-05). Delivered only through the
+         *     person's own signed-in session: there is no link that works for
+         *     whoever holds it. The content is the exact bytes the digest was taken
+         *     over, carried as a string so nothing between here and the file the
+         *     person saves can reformat it; the digest lets them show later which
+         *     copy they were given.
+         *
+         *     Another person's request, or one with no copy, is not found. A copy
+         *     past its expiry is EXPORT_EXPIRED: it was made, it has gone, and a new
+         *     request makes a fresh one.
+         */
+        get: operations["downloadDataExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/practice/history": {
         parameters: {
             query?: never;
@@ -3852,6 +3881,19 @@ export interface components {
                 }[];
             };
         };
+        /** @description One copy of a person's data, as they fetch it. */
+        DataExport: {
+            /** @description The export's shape, for example prepeet-data-export/1. */
+            format: string;
+            /** @description sha256 of content's UTF-8 bytes. */
+            digest: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The export itself, a JSON document, exactly as the digest was taken over it. */
+            content: string;
+        };
         DataRequestList: {
             requests: components["schemas"]["DataRequest"][];
         };
@@ -3879,6 +3921,20 @@ export interface components {
              * @description When the response is due, fixed at receipt.
              */
             due_at: string;
+            /**
+             * @description The copy an export request produced, once it exists. Fetch it with
+             *     downloadDataExport until expires_at; after that it is purged and
+             *     purged is true.
+             */
+            export?: {
+                digest: string;
+                byte_size: number;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                expires_at: string;
+                purged: boolean;
+            };
             /** @description The privacy team's progress, oldest first. */
             events: {
                 /** @enum {string} */
@@ -9160,6 +9216,42 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    downloadDataExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataExport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The copy has expired. EXPORT_EXPIRED. */
+            410: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     exportPracticeHistory: {

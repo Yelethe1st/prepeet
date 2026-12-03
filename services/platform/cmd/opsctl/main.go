@@ -8,7 +8,7 @@
 // The web surface, when it comes, consumes the same operations context and
 // inherits the same guarantees; nothing here is a decision, only a way in.
 //
-// Nine subcommands, and no more:
+// Eleven subcommands, and no more:
 //
 //	opsctl backlog                        how much work is waiting and how old
 //	opsctl failed [limit]                 what has failed and why
@@ -20,13 +20,17 @@
 //	opsctl quota <tenant>                 where a workspace stands against its limit
 //	opsctl quota set <tenant> <limit|unlimited> [--warn F] <reason>
 //	                                      change a workspace's limit, audited with the reason
+//	opsctl privacy queue                  people's open data requests, earliest deadline first
+//	opsctl privacy record <request> <state> [--evidence TEXT] <note>
+//	                                      record progress the person reads, in their words
 //
 // The acting operator arrives by environment, as PREPEET_OPERATOR, because
 // every action here writes an audit row bound to a real account. There is no
 // flag to skip it: an action nobody can be named for is one that must not
 // happen, and the console refuses it.
 //
-// Implements part of OPS-03, and OPS-05's quota control.
+// Implements part of OPS-03, OPS-05's quota control, and SEC-07's operator
+// half.
 package main
 
 import (
@@ -63,6 +67,8 @@ const usage = `usage:
   opsctl coaching feedback [--days N]
   opsctl quota <tenant-id>
   opsctl quota set <tenant-id> <limit|unlimited> [--warn F] <reason>
+  opsctl privacy queue
+  opsctl privacy record <request-id> <state> [--evidence TEXT] <note>
 
 PREPEET_DATABASE_URL and PREPEET_OPERATOR must be set. PREPEET_OPERATOR is the
 user id every action here is audited against.`
@@ -94,6 +100,8 @@ func run(ctx context.Context, args []string) error {
 		return act(ctx, console, args)
 	case "quota":
 		return quota(ctx, pool, args[1:])
+	case "privacy":
+		return privacyCommand(ctx, pool, args[1:])
 	case "coaching":
 		// A read, never a decision. It aggregates verdicts per artifact
 		// version so a drop in helpfulness is attributable to a version

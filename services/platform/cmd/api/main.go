@@ -30,6 +30,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/identity"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/notification"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/privacy"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/tenantadmin"
@@ -226,6 +227,7 @@ func main() {
 		Invitations:             invitations,
 		ScreeningInvitations:    screening,
 		CandidateAccommodations: screening,
+		DataRequests:            privacyAdapter{store: privacy.NewStore(pool)},
 		RecruiterAccommodations: invitations,
 		Requirements:            newRequirementsAdapter(recruiting.NewStore(pool), recruiting.NewRuleExtractor()),
 		ReInvitations:           invitations,

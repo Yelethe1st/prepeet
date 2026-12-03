@@ -56,7 +56,7 @@ func serveWithAuditor(t *testing.T, auditor api.SensitiveReadAuditor) http.Handl
 		Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
 		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		Settings:    &stubSettings{},
+		Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: auditor, Environment: config.EnvironmentLocal,
 	})
@@ -114,7 +114,7 @@ func TestAnActorRefusedByTheHandlerIsAuditedAsDenied(t *testing.T) {
 		Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{err: api.ErrSessionMissing},
 		Members: &fakeMembers{}, Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		Settings:    &stubSettings{},
+		Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: auditor, Environment: config.EnvironmentLocal,
 	})
@@ -191,7 +191,7 @@ func TestTheServerRefusesToStartWithoutAnAuditor(t *testing.T) {
 		Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
 		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		Settings:    &stubSettings{},
+		Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		Environment: config.EnvironmentLocal,
 	})

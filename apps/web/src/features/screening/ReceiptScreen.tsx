@@ -194,6 +194,21 @@ function Submitted({ view }: { view: ScreeningSessionView }) {
         <Disclosed result={result.data} employer={view.employer} />
       )}
 
+      <Card tone="subtle">
+        <CardBody>
+          <h2 className="text-sm font-semibold">Your data</h2>
+          <p className="mt-2 text-sm leading-[1.6] text-fg-2">
+            You can ask for a copy of everything held about you, including this
+            interview, or for something to be corrected.
+          </p>
+          <div className="mt-3">
+            <ButtonLink href="/privacy/requests" variant="secondary" size="sm">
+              Request your data
+            </ButtonLink>
+          </div>
+        </CardBody>
+      </Card>
+
       <div className="flex flex-wrap gap-2">
         <ButtonLink href="/dashboard" variant="secondary">
           Go to your dashboard

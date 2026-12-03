@@ -225,6 +225,28 @@ request's status, its SLA, or why something was withheld.*
 - [ ] Exceptions — legal hold, retained hiring record — are explained in plain language.
 - [ ] Completion produces evidence the candidate can keep.
 
+**Request record and status surface, 2026-12-03.** A person files a request for a copy, a
+correction or deletion at `/privacy/requests` (`POST /me/data-requests`), and the same page lists
+each one with its state, its owner, the date it is due, the privacy team's progress in their own
+words, and once answered, the evidence they can keep (`GET /me/data-requests`). The page is outside
+the practice shell, since a screening candidate holds the same right (`privacy.request_own`, held
+by the candidate role), and the screening receipt and the Account navigation both link to it.
+
+The record is migration 0085's `privacy` schema, owned by a new `internal/privacy` module. A request
+is written once by its person and never edited, and its progress is an append-only history of
+events written only by a named operator (`opsctl privacy queue`, `opsctl privacy record`), each
+naming its recorder. Row-level security admits the person to their own requests and an operator to
+the queue, and refuses a tenant scope outright. The rules hold at both layers: a correction must
+say what is wrong and nothing else carries words, a step needs a note, and an answered step needs
+evidence. An answered request takes no further progress, and nothing is updated or deleted. All of
+it is proven against PostgreSQL (`internal/privacy`), including the database refusing a request
+filed in another person's name and a person recording progress on their own request.
+
+The boxes stay open, because what they promise is not approved yet. The due date is DEC-35's
+provisional thirty days, not an approved SLA. Exceptions are explained only as well as the operator
+writes the note. And the evidence is whatever the operator records, because fulfilment is manual
+until SEC-05 and SEC-06 automate the export and the deletion.
+
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 
 ---

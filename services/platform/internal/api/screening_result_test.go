@@ -53,7 +53,7 @@ func serveScreeningResult(t *testing.T, stub *stubScreening) http.Handler {
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
 		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{},
+		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		Recruiting: &stubRecruiting{}, Invitations: defaultStubInvitations(),
 		ScreeningInvitations: stub, CandidateAccommodations: stub, ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Environment: config.EnvironmentLocal,
 	})
@@ -243,7 +243,7 @@ func TestTheResultReadRequiresTheCapability(t *testing.T) {
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
 		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{},
+		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		Recruiting: &stubRecruiting{}, Invitations: defaultStubInvitations(),
 		ScreeningInvitations: stub, CandidateAccommodations: stub, ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Environment: config.EnvironmentLocal,
 	})

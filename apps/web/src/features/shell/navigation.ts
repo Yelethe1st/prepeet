@@ -6,6 +6,7 @@ import {
   Layers,
   MailPlus,
   Settings,
+  ShieldCheck,
   Target,
   TrendingUp,
   History,
@@ -130,6 +131,15 @@ export const NAVIGATION: readonly NavigationGroup[] = [
         href: "/profile",
         icon: UserRound,
         capability: "candidate.profile.read_own",
+      },
+      {
+        // A copy, a correction or deletion, and where each request stands.
+        // Its own capability rather than a practice one, because someone who
+        // only ever screened for an employer holds the same right.
+        label: "Your data",
+        href: "/privacy/requests",
+        icon: ShieldCheck,
+        capability: "privacy.request_own",
       },
     ],
   },

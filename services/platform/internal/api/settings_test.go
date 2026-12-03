@@ -78,7 +78,7 @@ func serveSettings(t *testing.T, settings *stubSettings, held ...authz.Capabilit
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
 		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		SensitiveReads: &recordingAuditor{}, Settings: settings,
+		SensitiveReads: &recordingAuditor{}, Settings: settings, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		Environment: config.EnvironmentLocal,
 	})

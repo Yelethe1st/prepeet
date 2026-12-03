@@ -117,7 +117,7 @@ func serveInvitations(t *testing.T, recruiting *stubRecruiting, invitations *stu
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
 		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{},
+		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: invitations, Requirements: defaultStubRequirements(), RecruiterAccommodations: invitations, Recruiting: recruiting, Invitations: invitations, Environment: config.EnvironmentLocal,
 	})
 	if err != nil {

@@ -87,14 +87,14 @@ func (f *authorizingIdentity) AuthorizeIn(
 func serveMembers(t *testing.T, identity *authorizingIdentity, members *fakeMembers) http.Handler {
 	t.Helper()
 	handler, err := api.NewServer(api.ServerConfig{
-		Identity:    identity,
-		Candidates:  &fakeCandidates{},
-		Documents:   &fakeDocuments{},
-		Catalog:     &fakeCatalog{},
-		Interviews:  &fakeInterviews{},
-		Members:     members,
-		Billing:     &fakeBilling{},
-		Settings:    &stubSettings{},
+		Identity:   identity,
+		Candidates: &fakeCandidates{},
+		Documents:  &fakeDocuments{},
+		Catalog:    &fakeCatalog{},
+		Interviews: &fakeInterviews{},
+		Members:    members,
+		Billing:    &fakeBilling{},
+		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
 		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
@@ -305,8 +305,8 @@ func serveBilling(t *testing.T, identity *authorizingIdentity, billing *fakeBill
 		Billing:     billing,
 		Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
 		SensitiveReads: &recordingAuditor{},
-		Settings:       &stubSettings{},
-		Invitations:    defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
+		Settings:       &stubSettings{}, DataRequests: &stubDataRequests{},
+		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		Environment: config.EnvironmentLocal,
 	})
 	if err != nil {

@@ -105,6 +105,16 @@ sql:
 
   - engine: postgresql
     schema: *schema
+    queries: internal/privacy/db/queries.sql
+    gen:
+      go:
+        <<: *go
+        package: privacydb
+        out: internal/privacy/db
+        overrides: *overrides
+
+  - engine: postgresql
+    schema: *schema
     queries: internal/content/db/queries.sql
     gen:
       go:

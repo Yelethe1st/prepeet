@@ -43,7 +43,10 @@ var owns = map[string][]string{
 	"interview":    {"interview"},
 	"notification": {"notification"},
 	"progression":  {"progression"},
-	"recruiting":   {"recruiting"},
+	// A person's requests about their own data. Fulfilment will read across
+	// the other modules through their ports, never by naming their tables.
+	"privacy":    {"privacy"},
+	"recruiting": {"recruiting"},
 	// Operations owns no schema, and the empty list is the declaration rather
 	// than an omission. It appends to the shared audit schema, which is
 	// everybody's, and reaches the queue through platform/outbox's port rather
@@ -102,7 +105,7 @@ var schemaReference = regexp.MustCompile(`\b([a-z][a-z_]*)\.[a-z_]+`)
 var knownSchemas = map[string]bool{
 	"audit": true, "billing": true, "candidate": true, "content": true,
 	"evaluation": true, "identity": true, "integration": true, "interview": true,
-	"media": true, "notification": true, "progression": true, "recruiting": true,
+	"media": true, "notification": true, "privacy": true, "progression": true, "recruiting": true,
 	"tenancy": true,
 }
 

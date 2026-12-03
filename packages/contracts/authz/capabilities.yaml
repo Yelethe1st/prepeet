@@ -81,6 +81,14 @@ capabilities:
       Only the candidate edits their own profile. Nobody edits it on their
       behalf.
 
+  - name: privacy.request_own
+    owner: true
+    reason: >-
+      A person asks for a copy, a correction or deletion of their own data,
+      and reads where each request stands. Owner, not practice: someone who
+      only ever screened for an employer has the same right, and no tenant
+      authority reaches a person's requests about themselves.
+
   # ── Taking part in an interview
   # Held by the person in the interview.
 
@@ -406,6 +414,7 @@ roles:
       - session.participate
       - session.read_own_practice
       - session.read_screen_confirmation
+      - privacy.request_own
 
   # The tenant role vocabulary is TEN-02's, taken from the prototype's own
   # permission matrix: recruiter, hiring manager, tenant admin and read-only,

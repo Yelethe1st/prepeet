@@ -64,6 +64,10 @@ describe("ReceiptScreen", () => {
     expect(screen.getByText(sessionId)).toBeInTheDocument();
     // A named person decides; the platform recommends nothing.
     expect(screen.getByText(/prepeet does not/i)).toBeInTheDocument();
+    // The prototype's route to a copy of everything held, now real.
+    expect(
+      screen.getByRole("link", { name: /request your data/i }),
+    ).toHaveAttribute("href", "/privacy/requests");
   });
 
   it("at submission only, shows no result and says why", async () => {

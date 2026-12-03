@@ -138,6 +138,13 @@ const (
 	// Changing a tenant's quota.
 	PlatformQuotaManage Capability = "platform.quota_manage"
 
+	// A person asks for a copy, a correction or deletion of their own
+	// data, and reads where each request stands. Owner, not practice:
+	// someone who only ever screened for an employer has the same right,
+	// and no tenant authority reaches a person's requests about
+	// themselves.
+	PrivacyRequestOwn Capability = "privacy.request_own"
+
 	// Drafting a rubric. Unpublished drafts change nothing.
 	RubricDraft Capability = "rubric.draft"
 
@@ -230,6 +237,7 @@ var catalogue = map[Capability]Requirement{
 	PlatformOperationsRead:        {Platform: true},
 	PlatformPrivilegedElevate:     {Platform: true, StepUp: true},
 	PlatformQuotaManage:           {Platform: true, Privileged: true, StepUp: true},
+	PrivacyRequestOwn:             {Owner: true},
 	RubricDraft:                   {Tenant: true, Verified: true},
 	RubricPublish:                 {Tenant: true, Verified: true, StepUp: true},
 	RubricRead:                    {Tenant: true},
@@ -321,6 +329,7 @@ var bundles = map[Role][]Capability{
 		CandidatePracticeWriteOwn,
 		CandidateProfileReadOwn,
 		CandidateProfileWriteOwn,
+		PrivacyRequestOwn,
 		SessionAcceptInvitation,
 		SessionCreatePractice,
 		SessionParticipate,

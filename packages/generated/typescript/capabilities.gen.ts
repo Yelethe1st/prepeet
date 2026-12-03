@@ -140,6 +140,13 @@ export const CAPABILITIES = [
   // Changing a tenant's quota.
   "platform.quota_manage",
 
+  // A person asks for a copy, a correction or deletion of their own
+  // data, and reads where each request stands. Owner, not practice:
+  // someone who only ever screened for an employer has the same right,
+  // and no tenant authority reaches a person's requests about
+  // themselves.
+  "privacy.request_own",
+
   // Drafting a rubric. Unpublished drafts change nothing.
   "rubric.draft",
 
@@ -267,6 +274,7 @@ export const BUNDLES = {
     "session.participate",
     "session.read_own_practice",
     "session.read_screen_confirmation",
+    "privacy.request_own",
   ],
   hiring_manager: [
     "tenant.settings_read",
@@ -377,6 +385,7 @@ export const CAPABILITY_REASONS = {
   "platform.operations_read": "Reading operational state across the platform.",
   "platform.privileged_elevate": "Requesting elevation. Privileged and step-up, because it is the gate every other privileged action passes through.",
   "platform.quota_manage": "Changing a tenant's quota.",
+  "privacy.request_own": "A person asks for a copy, a correction or deletion of their own data, and reads where each request stands. Owner, not practice: someone who only ever screened for an employer has the same right, and no tenant authority reaches a person's requests about themselves.",
   "rubric.draft": "Drafting a rubric. Unpublished drafts change nothing.",
   "rubric.publish": "Publishing a rubric changes how every future candidate is evaluated, so it needs recent authentication.",
   "rubric.read": "Reading the tenant's rubric library.",

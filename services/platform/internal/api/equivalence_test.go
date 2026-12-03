@@ -48,7 +48,7 @@ func serveEquivalence(
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
 		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},
-		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{},
+		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(),
 		ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(),
 		RecruiterAccommodations: defaultStubInvitations(), Recruiting: recruiting,

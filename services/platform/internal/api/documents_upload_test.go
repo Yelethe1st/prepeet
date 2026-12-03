@@ -21,14 +21,14 @@ import (
 func serveDocuments(t *testing.T, documents *fakeDocuments) http.Handler {
 	t.Helper()
 	handler, err := api.NewServer(api.ServerConfig{
-		Identity:    &fakeIdentity{principal: api.Principal{UserID: "00000000-0000-7000-8000-0000000000f9"}},
-		Candidates:  &fakeCandidates{},
-		Documents:   documents,
-		Catalog:     &fakeCatalog{},
-		Interviews:  &fakeInterviews{},
-		Members:     &fakeMembers{},
-		Billing:     &fakeBilling{},
-		Settings:    &stubSettings{},
+		Identity:   &fakeIdentity{principal: api.Principal{UserID: "00000000-0000-7000-8000-0000000000f9"}},
+		Candidates: &fakeCandidates{},
+		Documents:  documents,
+		Catalog:    &fakeCatalog{},
+		Interviews: &fakeInterviews{},
+		Members:    &fakeMembers{},
+		Billing:    &fakeBilling{},
+		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
 		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},

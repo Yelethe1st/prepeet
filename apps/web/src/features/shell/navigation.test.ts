@@ -31,6 +31,13 @@ describe("visibleNavigation", () => {
     expect(labels).toContain("Sessions");
   });
 
+  it("offers a person their data requests on the privacy capability alone", () => {
+    const labels = visibleNavigation(["privacy.request_own"]).flatMap((group) =>
+      group.items.map((item) => item.label),
+    );
+    expect(labels).toEqual(["Your data"]);
+  });
+
   it("does not show an item whose capability is not held", () => {
     const groups = visibleNavigation(["candidate.practice.read_own"]);
 

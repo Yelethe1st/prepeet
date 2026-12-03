@@ -37,7 +37,7 @@ Roles are capability bundles, not hardcoded checks.
 
 ## Capability groups
 
-Candidate profile/practice, session create/participate/read, campaign/invitation management, screening evidence review, human decision, comparison, appeal, rubric draft/publish, tenant members/settings/retention/billing/integrations, platform analytics/operations/quota/audit/elevation.
+Candidate profile/practice, a person's own data requests, session create/participate/read, campaign/invitation management, screening evidence review, human decision, comparison, appeal, rubric draft/publish, tenant members/settings/retention/billing/integrations, platform analytics/operations/quota/audit/elevation.
 
 The machine-readable catalog is a versioned contract and avoids page-specific permission names.
 
@@ -53,6 +53,7 @@ session.accept_invitation
 session.participate
 session.read_own_practice
 session.read_screen_confirmation
+privacy.request_own
 campaign.read
 campaign.manage
 invitation.read

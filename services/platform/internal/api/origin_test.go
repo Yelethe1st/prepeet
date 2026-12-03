@@ -35,7 +35,7 @@ func serveWithOrigin(t *testing.T, origin string) http.Handler {
 		Identity: &fakeIdentity{}, Candidates: &fakeCandidates{},
 		Documents: &fakeDocuments{}, Catalog: &fakeCatalog{},
 		Interviews: &fakeInterviews{}, Members: &fakeMembers{},
-		Billing: &fakeBilling{}, Settings: &stubSettings{},
+		Billing: &fakeBilling{}, Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(),
 		CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(),
 		Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(),

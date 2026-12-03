@@ -53,6 +53,8 @@ type ServerConfig struct {
 	Invitations Invitations
 	// ScreeningInvitations serves SCR-05's candidate-facing acceptance surface.
 	ScreeningInvitations ScreeningInvitations
+	// DataRequests serves SEC-07: a person's requests about their own data.
+	DataRequests DataRequests
 	// CandidateAccommodations serves SCR-06's candidate request and list.
 	CandidateAccommodations CandidateAccommodations
 	// RecruiterAccommodations serves SCR-06's recruiter decision.
@@ -153,6 +155,9 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 	}
 	if cfg.ScreeningInvitations == nil {
 		return nil, errors.New("api: a ScreeningInvitations is required")
+	}
+	if cfg.DataRequests == nil {
+		return nil, errors.New("api: a DataRequests is required")
 	}
 	if cfg.CandidateAccommodations == nil {
 		return nil, errors.New("api: a CandidateAccommodations is required")
@@ -259,6 +264,10 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 		authentication: &handlers.authentication,
 		campaigns:      cfg.Recruiting,
 		appeals:        cfg.Appeals,
+	}
+	handlers.dataRequestHandlers = dataRequestHandlers{
+		authentication: &handlers.authentication,
+		requests:       cfg.DataRequests,
 	}
 	handlers.screeningHandlers = screeningHandlers{
 		authentication: &handlers.authentication,
@@ -385,6 +394,7 @@ type server struct {
 	decisionHandlers
 	appealHandlers
 	screeningHandlers
+	dataRequestHandlers
 	health *health.Registry
 }
 

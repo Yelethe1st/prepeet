@@ -1,0 +1,32 @@
+import type { components, operations } from "@contracts";
+
+import { apiFetch } from "@/lib/api/client";
+
+/**
+ * A person's requests about their own data, typed from the contract. The
+ * requester is always the session: nothing here can name anyone else.
+ */
+
+export type DataRequest = components["schemas"]["DataRequest"];
+export type DataRequestKind = DataRequest["kind"];
+export type FileDataRequest =
+  operations["fileDataRequest"]["requestBody"]["content"]["application/json"];
+
+/** The caller's requests, newest first, each with its progress. */
+export async function listDataRequests(): Promise<DataRequest[]> {
+  const list =
+    await apiFetch<components["schemas"]["DataRequestList"]>(
+      "/me/data-requests",
+    );
+  return list.requests;
+}
+
+/** Files one request. A correction carries what is wrong; nothing else does. */
+export async function fileDataRequest(
+  request: FileDataRequest,
+): Promise<DataRequest> {
+  return apiFetch<DataRequest>("/me/data-requests", {
+    method: "POST",
+    body: request,
+  });
+}

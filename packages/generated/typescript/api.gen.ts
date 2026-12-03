@@ -2611,6 +2611,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/data-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's requests about their own data, and where each stands
+         * @description Every request the caller has made for a copy of their data, a
+         *     correction or deletion, newest first. Each carries its state, who owns
+         *     it, when it is due, and the privacy team's progress in plain words,
+         *     including any part that could not be done and why. An answered
+         *     request carries evidence the person can keep.
+         *
+         *     Owner-scoped and tenant-free: a person who only ever screened for an
+         *     employer has the same requests, and no workspace reaches them.
+         */
+        get: operations["listMyDataRequests"];
+        put?: never;
+        /**
+         * Ask for a copy, a correction or deletion of one's own data
+         * @description Records the request and fixes its deadline at receipt. A correction
+         *     must say what is wrong (DETAIL_REQUIRED); an export or a deletion
+         *     carries no words (DETAIL_NOT_ASKED), because a free-text box there is a
+         *     place for data nobody asked to hold. The requester is the session,
+         *     never the body.
+         */
+        post: operations["fileDataRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/practice/history": {
         parameters: {
             query?: never;
@@ -3816,6 +3851,45 @@ export interface components {
                     to: number;
                 }[];
             };
+        };
+        DataRequestList: {
+            requests: components["schemas"]["DataRequest"][];
+        };
+        /** @description One request about the caller's own data, as they see it. */
+        DataRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "export" | "correction" | "deletion";
+            /** @description What the person said is wrong, for a correction. */
+            detail?: string;
+            /**
+             * @description received until the privacy team records progress. partly_completed
+             *     means some of it could not be done, and the latest event says what
+             *     and why: a legal hold, or a hiring record an employer must keep.
+             * @enum {string}
+             */
+            state: "received" | "in_progress" | "completed" | "partly_completed" | "refused";
+            /** @description Who answers the request. */
+            owner: string;
+            /** Format: date-time */
+            received_at: string;
+            /**
+             * Format: date-time
+             * @description When the response is due, fixed at receipt.
+             */
+            due_at: string;
+            /** @description The privacy team's progress, oldest first. */
+            events: {
+                /** @enum {string} */
+                state: "in_progress" | "completed" | "partly_completed" | "refused";
+                /** @description What the person is told, in plain language. */
+                note: string;
+                /** @description What the person can keep, on an answered request. */
+                evidence?: string;
+                /** Format: date-time */
+                recorded_at: string;
+            }[];
         };
         /**
          * @description A campaign's pinned disclosure as the candidate reads it. Every word a
@@ -9030,6 +9104,62 @@ export interface operations {
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthenticated"];
+        };
+    };
+    listMyDataRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's requests. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataRequestList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    fileDataRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "export" | "correction" | "deletion";
+                    /** @description What is wrong, for a correction only. */
+                    detail?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request, received. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataRequest"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     exportPracticeHistory: {

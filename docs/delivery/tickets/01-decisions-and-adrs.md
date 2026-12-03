@@ -1015,3 +1015,35 @@ tenant.
 
 **Spec** [screen-mode.md](../../product/screen-mode.md) ·
 [ADR-0014](../../architecture/decisions/0014-billing-unit-and-quota-behaviour.md)
+
+---
+
+### DEC-35 · Decide how data requests are recorded and answered before fulfilment is automated
+
+**Depends on** SEC-07, DEC-15 · **Blocks** nothing · **Provisional** 2026-12-03
+
+SEC-07's status surface depends on SEC-05 (export) and SEC-06 (deletion), neither built, and
+retention-and-deletion.md approves no schedule. Building the surface had to settle three things.
+
+**The request is recorded now, and fulfilment is manual.** A person files a request and sees it
+move. A named operator does the work (assembling the export, running the deletion) and records each
+step through `opsctl privacy`, with a note the person reads and, at the end, evidence they keep.
+When SEC-05 and SEC-06 automate the work, they write the same events, and nothing the person sees
+changes. The cost is that a request can sit at received until somebody works the queue. The queue
+shows deadlines and flags overdue ones, but it pages nobody yet.
+
+**The response window is thirty days, fixed at receipt.** That reads the one-month response period
+data-protection law commonly sets as thirty days. It is provisional until legal approves a
+schedule, and it is stored on each request so an approved change never moves a deadline somebody
+was already given.
+
+**It is a module and schema of its own.** ADR-0002 gives each module its own schema; the list it
+names describes the modules of the time, as `notification` already showed. `privacy` owns the
+request and its progress, and fulfilment will read other modules through their ports. The
+ownership test declares the schema.
+
+**Done when**
+- [ ] Legal approves the response window, and the stored deadline follows it.
+- [ ] An overdue request alerts somebody rather than waiting to be noticed in the queue.
+
+**Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)

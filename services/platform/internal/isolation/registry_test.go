@@ -207,15 +207,18 @@ var (
 // row whose stored hash the caller has proven they hold.
 //
 // app.operator_id is the fourth, and the widest: it identifies the caller as
-// a named operator running an operator's tool. Two policies are keyed to it,
-// both select-only and both over measurements rather than content: loop_metrics
+// a named operator running an operator's tool. Two of the policies keyed to it
+// are select-only over measurements rather than content: loop_metrics
 // (migration 0075), the controller's per-session counts and durations, and
 // insight_feedback (migration 0079), whether a generated piece of coaching
 // described the person it was about. Neither carries transcript text, a name or
-// an evaluation. It is set only by opsctl, under the same PREPEET_OPERATOR every
-// operator action is audited against, and the read writes its own audit row
-// before the policy is consulted, so a cross-scope read is a read a real
-// account made and left a record of.
+// an evaluation. The other two are the privacy team's queue (migration 0085):
+// reading people's data requests, and appending progress to them, where the
+// operator must also be the one the progress row names as its recorder. It is
+// set only by opsctl, under the same PREPEET_OPERATOR every operator action is
+// audited against, and the read writes its own audit row before the policy is
+// consulted, so a cross-scope read is a read a real account made and left a
+// record of.
 var settingsThatIdentifyTheCaller = []string{
 	"app.tenant_id", "app.user_id", "app.invitation_token_hash", "app.operator_id",
 }

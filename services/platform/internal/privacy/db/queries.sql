@@ -1,0 +1,60 @@
+-- The privacy module's statements. Every one runs inside a transaction the
+-- store has scoped: to the person for their own requests, or to a named
+-- operator for the queue. The policies in migration 0085 decide what each
+-- scope reaches; these statements add no authority of their own.
+
+-- name: InsertRequest :exec
+INSERT INTO privacy.data_requests (id, user_id, kind, detail, received_at, due_at)
+VALUES ($1, $2, $3, sqlc.narg('detail'), $4, $5);
+
+-- name: RequestsOf :many
+-- The person's requests, newest first. RLS limits the rows to their own;
+-- the predicate says so as well, so the query means the same thing under
+-- an operator's scope.
+SELECT id::text AS id, kind, coalesce(detail, '')::text AS detail, received_at, due_at
+FROM privacy.data_requests
+WHERE user_id = $1
+ORDER BY id DESC;
+
+-- name: EventsForRequests :many
+-- Progress on a set of requests, oldest first, so the last row per request
+-- is its state.
+SELECT id::text AS id, request_id::text AS request_id, state, note,
+       coalesce(evidence, '')::text AS evidence, recorded_at
+FROM privacy.data_request_events
+WHERE request_id = ANY(sqlc.arg('request_ids')::uuid[])
+ORDER BY recorded_at, id;
+
+-- name: OpenRequests :many
+-- The privacy team's queue: every request not yet at an end state, earliest
+-- deadline first. Read under an operator's scope.
+SELECT r.id::text AS id, r.user_id::text AS user_id, r.kind,
+       coalesce(r.detail, '')::text AS detail, r.received_at, r.due_at,
+       coalesce((SELECT e.state FROM privacy.data_request_events e
+                 WHERE e.request_id = r.id
+                 ORDER BY e.recorded_at DESC, e.id DESC LIMIT 1), 'received')::text AS state
+FROM privacy.data_requests r
+WHERE NOT EXISTS (
+    SELECT 1 FROM privacy.data_request_events e
+    WHERE e.request_id = r.id AND e.state IN ('completed', 'partly_completed', 'refused'))
+ORDER BY r.due_at, r.id;
+
+-- name: RequestExists :one
+-- Whether the request is visible to this scope at all.
+SELECT EXISTS (SELECT 1 FROM privacy.data_requests WHERE id = $1) AS found;
+
+-- name: LockRequest :exec
+-- Serialises two operators recording progress on one request at once, so
+-- the end-state rule is checked against the latest state rather than a
+-- stale one. An advisory lock rather than SELECT FOR UPDATE, which needs
+-- UPDATE privilege the runtime role deliberately does not hold here.
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0));
+
+-- name: LatestState :one
+SELECT coalesce((SELECT state FROM privacy.data_request_events
+                 WHERE request_id = $1
+                 ORDER BY recorded_at DESC, id DESC LIMIT 1), 'received')::text AS state;
+
+-- name: InsertEvent :exec
+INSERT INTO privacy.data_request_events (id, request_id, state, note, evidence, recorded_by, recorded_at)
+VALUES ($1, $2, $3, $4, sqlc.narg('evidence'), $5, $6);

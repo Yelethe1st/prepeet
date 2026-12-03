@@ -64,6 +64,8 @@ tags:
     description: Campaigns and who works on them. Listing is tenant-wide by design, per the capability catalogue - a recruiter may see which campaigns exist before being assigned to one - while everything about a particular campaign is scoped to the recruiters on it, enforced by the database join rather than by a handler remembering.
   - name: progression
     description: A candidate's own competency history over time - readiness against a pinned role standard, and how current the evidence behind each reading is. Owner-scoped, like the practice data it is derived from.
+  - name: privacy
+    description: A person's requests about their own data - a copy, a correction or deletion - and where each stands. Owner-scoped and tenant-free.
   - name: internal
     description: The platform's own automation speaking to itself - the voice agent writing the transcript it is the source of. A deployment service token, never a person's session (ADR-0019).
 
@@ -4263,6 +4265,73 @@ paths:
         "400": { $ref: "#/components/responses/ValidationFailed" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
 
+  /me/data-requests:
+    get:
+      tags: [privacy]
+      operationId: listMyDataRequests
+      x-prepeet-capability: privacy.request_own
+      summary: The caller's requests about their own data, and where each stands
+      description: |
+        Every request the caller has made for a copy of their data, a
+        correction or deletion, newest first. Each carries its state, who owns
+        it, when it is due, and the privacy team's progress in plain words,
+        including any part that could not be done and why. An answered
+        request carries evidence the person can keep.
+
+        Owner-scoped and tenant-free: a person who only ever screened for an
+        employer has the same requests, and no workspace reaches them.
+      responses:
+        "200":
+          description: The caller's requests.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataRequestList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [privacy]
+      operationId: fileDataRequest
+      x-prepeet-capability: privacy.request_own
+      summary: Ask for a copy, a correction or deletion of one's own data
+      description: |
+        Records the request and fixes its deadline at receipt. A correction
+        must say what is wrong (DETAIL_REQUIRED); an export or a deletion
+        carries no words (DETAIL_NOT_ASKED), because a free-text box there is a
+        place for data nobody asked to hold. The requester is the session,
+        never the body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind:
+                  type: string
+                  enum: [export, correction, deletion]
+                detail:
+                  type: string
+                  maxLength: 2000
+                  description: What is wrong, for a correction only.
+      responses:
+        "201":
+          description: The request, received.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataRequest"
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /me/practice/history:
     get:
       tags: [progression]
@@ -6039,6 +6108,60 @@ components:
                 properties:
                   from: { type: integer }
                   to: { type: integer }
+
+    DataRequestList:
+      type: object
+      required: [requests]
+      properties:
+        requests:
+          type: array
+          items:
+            $ref: "#/components/schemas/DataRequest"
+
+    DataRequest:
+      type: object
+      description: One request about the caller's own data, as they see it.
+      required: [id, kind, state, owner, received_at, due_at, events]
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          type: string
+          enum: [export, correction, deletion]
+        detail:
+          type: string
+          description: What the person said is wrong, for a correction.
+        state:
+          type: string
+          enum: [received, in_progress, completed, partly_completed, refused]
+          description: |
+            received until the privacy team records progress. partly_completed
+            means some of it could not be done, and the latest event says what
+            and why: a legal hold, or a hiring record an employer must keep.
+        owner:
+          type: string
+          description: Who answers the request.
+        received_at: { type: string, format: date-time }
+        due_at:
+          type: string
+          format: date-time
+          description: When the response is due, fixed at receipt.
+        events:
+          type: array
+          description: The privacy team's progress, oldest first.
+          items:
+            type: object
+            required: [state, note, recorded_at]
+            properties:
+              state:
+                type: string
+                enum: [in_progress, completed, partly_completed, refused]
+              note:
+                type: string
+                description: What the person is told, in plain language.
+              evidence:
+                type: string
+                description: What the person can keep, on an answered request.
+              recorded_at: { type: string, format: date-time }
 
     ScreeningDisclosure:
       type: object

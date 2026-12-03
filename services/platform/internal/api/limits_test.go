@@ -57,14 +57,14 @@ func (l *countingLimiter) keys() []string {
 func serveLimited(t *testing.T, perAddress, perNetwork api.Limiter) http.Handler {
 	t.Helper()
 	handler, err := api.NewServer(api.ServerConfig{
-		Identity:    &fakeIdentity{},
-		Candidates:  &fakeCandidates{},
-		Documents:   &fakeDocuments{},
-		Catalog:     &fakeCatalog{},
-		Interviews:  &fakeInterviews{},
-		Members:     &fakeMembers{},
-		Billing:     &fakeBilling{},
-		Settings:    &stubSettings{},
+		Identity:   &fakeIdentity{},
+		Candidates: &fakeCandidates{},
+		Documents:  &fakeDocuments{},
+		Catalog:    &fakeCatalog{},
+		Interviews: &fakeInterviews{},
+		Members:    &fakeMembers{},
+		Billing:    &fakeBilling{},
+		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
 		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{},

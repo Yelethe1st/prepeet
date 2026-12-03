@@ -235,6 +235,7 @@ func newServer() (http.Handler, error) {
 		Invitations:             undriven{},
 		ScreeningInvitations:    undriven{},
 		CandidateAccommodations: undriven{},
+		DataRequests:            undriven{},
 		RecruiterAccommodations: undriven{},
 		Requirements:            undriven{},
 		ReInvitations:           undriven{},
@@ -274,6 +275,10 @@ type undriven struct {
 	api.Invitations
 	api.ScreeningInvitations
 	api.CandidateAccommodations
+	// Data requests have no tenant column and refuse a tenant scope outright
+	// (migration 0085); internal/privacy proves the owner and operator
+	// policies against the database.
+	api.DataRequests
 	api.RecruiterAccommodations
 	api.Requirements
 	api.ReInvitations

@@ -92,6 +92,11 @@ type Config struct {
 	SMTPPassword string
 	// EmailFrom is the sender address on every message.
 	EmailFrom string
+	// PrivacyTeamEmail is where the daily digest of overdue and waiting
+	// data requests goes (DEC-35, DEC-38). Empty means the worker logs the
+	// warning and records the metrics but emails nobody, which it says at
+	// start so the gap is visible rather than silent.
+	PrivacyTeamEmail string
 	// SMTPAllowPlaintext permits sending to a relay that offers no STARTTLS.
 	// A message body carries magic links and verification tokens, so this
 	// follows the same rule as the intelligence hop: true by default in local
@@ -266,12 +271,13 @@ func Load(lookup Lookup) (Config, error) {
 
 		OTLPEndpoint: value(lookup, "PREPEET_OTLP_ENDPOINT", ""),
 
-		TemporalAddress: value(lookup, "PREPEET_TEMPORAL_ADDRESS", ""),
-		SMTPAddress:     value(lookup, "PREPEET_SMTP_ADDRESS", ""),
-		SMTPUsername:    value(lookup, "PREPEET_SMTP_USERNAME", ""),
-		SMTPPassword:    value(lookup, "PREPEET_SMTP_PASSWORD", ""),
-		EmailFrom:       value(lookup, "PREPEET_EMAIL_FROM", ""),
-		WebBaseURL:      value(lookup, "PREPEET_WEB_BASE_URL", ""),
+		TemporalAddress:  value(lookup, "PREPEET_TEMPORAL_ADDRESS", ""),
+		SMTPAddress:      value(lookup, "PREPEET_SMTP_ADDRESS", ""),
+		SMTPUsername:     value(lookup, "PREPEET_SMTP_USERNAME", ""),
+		SMTPPassword:     value(lookup, "PREPEET_SMTP_PASSWORD", ""),
+		EmailFrom:        value(lookup, "PREPEET_EMAIL_FROM", ""),
+		PrivacyTeamEmail: value(lookup, "PREPEET_PRIVACY_TEAM_EMAIL", ""),
+		WebBaseURL:       value(lookup, "PREPEET_WEB_BASE_URL", ""),
 		OAuthGoogle: OAuthProvider{
 			ClientID:     value(lookup, "PREPEET_OAUTH_GOOGLE_CLIENT_ID", ""),
 			ClientSecret: value(lookup, "PREPEET_OAUTH_GOOGLE_CLIENT_SECRET", ""),

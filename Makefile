@@ -732,6 +732,7 @@ dev: ## Start the whole stack: infrastructure, migrations, content, deployables,
 		PREPEET_TEMPORAL_ADDRESS="localhost:$${PREPEET_TEMPORAL_PORT:-7233}" \
 		PREPEET_SMTP_ADDRESS="localhost:$${PREPEET_SMTP_PORT:-1025}" \
 		PREPEET_EMAIL_FROM="noreply@prepeet.local" \
+		PREPEET_PRIVACY_TEAM_EMAIL="privacy@prepeet.local" \
 		PREPEET_INTELLIGENCE_ADDRESS="localhost:50051" \
 		PREPEET_S3_ENDPOINT="http://localhost:$${PREPEET_LOCALSTACK_PORT:-4566}" \
 		PREPEET_S3_BUCKET="prepeet-documents" \
@@ -801,6 +802,7 @@ dev-worker: ## Run the worker alone
 		PREPEET_TEMPORAL_ADDRESS="localhost:$${PREPEET_TEMPORAL_PORT:-7233}" \
 		PREPEET_SMTP_ADDRESS="localhost:$${PREPEET_SMTP_PORT:-1025}" \
 		PREPEET_EMAIL_FROM="noreply@prepeet.local" \
+		PREPEET_PRIVACY_TEAM_EMAIL="privacy@prepeet.local" \
 		PREPEET_INTELLIGENCE_ADDRESS="localhost:50051" \
 		PREPEET_S3_ENDPOINT="http://localhost:$${PREPEET_LOCALSTACK_PORT:-4566}" \
 		PREPEET_S3_BUCKET="prepeet-documents" \

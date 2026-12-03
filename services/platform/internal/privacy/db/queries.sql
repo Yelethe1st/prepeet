@@ -131,3 +131,9 @@ FROM privacy.erase_person_practice(sqlc.arg('person')::uuid);
 
 -- name: CompleteDeletion :exec
 UPDATE privacy.deletions SET report = $2, completed_at = now() WHERE request_id = $1;
+
+-- name: RequestHealth :one
+-- How the queue stands, in counts only (migration 0089).
+SELECT overdue::bigint AS overdue, due_soon::bigint AS due_soon, waiting::bigint AS waiting,
+       oldest_overdue_seconds::bigint AS oldest_overdue_seconds
+FROM privacy.request_health(sqlc.arg('at')::timestamptz);

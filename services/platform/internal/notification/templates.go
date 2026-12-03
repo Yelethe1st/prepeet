@@ -110,6 +110,25 @@ type OTP struct {
 
 func (OTP) template() string { return "otp" }
 
+// PrivacyRequestsDigest tells the privacy team their queue needs them
+// (DEC-35, DEC-38): requests past their due date, due within a week, or
+// never started.
+//
+// Counts and the command to run, and nothing else. The team reads who asked
+// for what through opsctl, as named operators, audited; an email that named
+// a person or a request would put that in an inbox anybody might share, so
+// there is no field here a name or an identifier could be put in.
+type PrivacyRequestsDigest struct {
+	// Overdue counts open requests past their due date.
+	Overdue int
+	// DueSoon counts open requests due within the next seven days.
+	DueSoon int
+	// Waiting counts open requests nobody has started.
+	Waiting int
+}
+
+func (PrivacyRequestsDigest) template() string { return "privacy-requests-digest" }
+
 // Rendered is a template applied to its variables, ready to enqueue.
 type Rendered struct {
 	Template string
@@ -131,6 +150,28 @@ type definition struct {
 // arrive unrequested (anyone can type any address into a form), and the person
 // who did not ask deserves to be told that ignoring it is safe.
 var registry = map[string]definition{
+	"privacy-requests-digest": {
+		version: "1",
+		subject: "Privacy requests need attention",
+		body: `The privacy queue needs attention today.
+
+Overdue:              {{.Overdue}}
+Due within 7 days:    {{.DueSoon}}
+Not yet started:      {{.Waiting}}
+
+Each is somebody's request for a copy of their data, a correction or
+deletion, with a deadline they were given when they asked. Read the queue,
+earliest deadline first, with:
+
+  opsctl privacy queue
+
+This email names nobody, on purpose: who asked for what is read through
+opsctl, as a named operator, and every read is audited.
+
+You receive this because this address is set as the privacy team's. If it
+should not be, ask whoever runs the deployment to change
+PREPEET_PRIVACY_TEAM_EMAIL.`,
+	},
 	"verify-email": {
 		version: "1",
 		subject: "Verify your email address",

@@ -343,6 +343,21 @@ writes the note. And the evidence is whatever the operator records for a correct
 deletion. An export request is now answered with its own copy and digest (SEC-05), but deletion
 stays manual until SEC-06.
 
+**Deadlines watched, 2026-12-03.** A request no longer waits to be noticed. The worker reads the
+queue every fifteen minutes (`privacy.request_health`, migration 0089), in counts only: open
+requests overdue, due within seven days, and never started. It records these as
+`prepeet.privacy.requests.overdue`, `.due_soon` and `.waiting`. While anything is overdue it logs
+"data requests are overdue", the line a pager rule matches, with counts and the oldest overdue age
+and nothing that identifies a person. And it emails the privacy team
+(`PREPEET_PRIVACY_TEAM_EMAIL`) one digest a day when anything needs them, keyed by the date so a
+restart or the next tick sends nothing twice. The digest's template has no field a name or an
+identifier could go in; who asked for what is still read through `opsctl privacy queue`, as a named
+operator, audited. With no address configured the worker says so at start and still warns and
+measures. Proven: the counts against chosen moments (filed today, within a week of due, a day
+past due), the read leaving a caller's operator scope as it found it, and one digest per day through
+the real queue, plus the watcher's decisions (warn, email once, stay quiet, recover once, fail
+loudly on an unreadable queue).
+
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 
 ---

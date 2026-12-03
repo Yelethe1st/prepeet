@@ -564,6 +564,32 @@ func (q *Queries) RequestForDeletion(ctx context.Context, id string) (RequestFor
 	return i, err
 }
 
+const requestHealth = `-- name: RequestHealth :one
+SELECT overdue::bigint AS overdue, due_soon::bigint AS due_soon, waiting::bigint AS waiting,
+       oldest_overdue_seconds::bigint AS oldest_overdue_seconds
+FROM privacy.request_health($1::timestamptz)
+`
+
+type RequestHealthRow struct {
+	Overdue              int64
+	DueSoon              int64
+	Waiting              int64
+	OldestOverdueSeconds int64
+}
+
+// How the queue stands, in counts only (migration 0089).
+func (q *Queries) RequestHealth(ctx context.Context, at time.Time) (RequestHealthRow, error) {
+	row := q.db.QueryRow(ctx, requestHealth, at)
+	var i RequestHealthRow
+	err := row.Scan(
+		&i.Overdue,
+		&i.DueSoon,
+		&i.Waiting,
+		&i.OldestOverdueSeconds,
+	)
+	return i, err
+}
+
 const requestsOf = `-- name: RequestsOf :many
 SELECT id::text AS id, kind, coalesce(detail, '')::text AS detail, received_at, due_at
 FROM privacy.data_requests

@@ -33,6 +33,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/notification"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/operations"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/privacy"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/broadcast"
@@ -396,6 +397,20 @@ func main() {
 	go func() {
 		defer group.Done()
 		backlog.Run(ctx)
+	}()
+
+	// DEC-35 and DEC-38: the privacy queue's deadlines watched, so an
+	// overdue or untouched request tells the team instead of waiting to be
+	// noticed. Every worker has the database, so every worker watches.
+	if cfg.PrivacyTeamEmail == "" {
+		log.Warn("no privacy team address is configured; overdue data requests are logged and measured but nobody is emailed")
+	}
+	watch := newPrivacyWatch(privacy.NewStore(pool),
+		queueDigest{pool: pool, queue: notification.NewQueue(pool)}, cfg.PrivacyTeamEmail, log, time.Now)
+	group.Add(1)
+	go func() {
+		defer group.Done()
+		watch.Run(ctx)
 	}()
 
 	// The email sender drains notification.emails beside the dispatcher. Not

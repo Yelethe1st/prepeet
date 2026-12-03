@@ -1044,7 +1044,7 @@ ownership test declares the schema.
 
 **Done when**
 - [ ] Legal approves the response window, and the stored deadline follows it.
-- [ ] An overdue request alerts somebody rather than waiting to be noticed in the queue.
+- [x] An overdue request alerts somebody rather than waiting to be noticed in the queue.
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 
@@ -1166,6 +1166,6 @@ writer that bypassed that scope could not have written a practice row at all.
 **Done when**
 - [ ] DEC-15 decides what of a person's screening data and account a deletion may erase, and the
   workflow is widened to it.
-- [ ] An erasure request alerts the privacy team rather than waiting in the queue.
+- [x] An erasure request alerts the privacy team rather than waiting in the queue.
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)

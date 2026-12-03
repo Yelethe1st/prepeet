@@ -1,0 +1,20 @@
+Subject: Privacy requests need attention
+
+The privacy queue needs attention today.
+
+Overdue:              2
+Due within 7 days:    3
+Not yet started:      1
+
+Each is somebody's request for a copy of their data, a correction or
+deletion, with a deadline they were given when they asked. Read the queue,
+earliest deadline first, with:
+
+  opsctl privacy queue
+
+This email names nobody, on purpose: who asked for what is read through
+opsctl, as a named operator, and every read is audited.
+
+You receive this because this address is set as the privacy team's. If it
+should not be, ask whoever runs the deployment to change
+PREPEET_PRIVACY_TEAM_EMAIL.

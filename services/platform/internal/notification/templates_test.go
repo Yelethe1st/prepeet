@@ -22,10 +22,11 @@ var update = flag.Bool("update", false, "rewrite the template golden files")
 // does not, because a template nobody rendered in a test is a template first
 // rendered in production.
 var inputs = map[string]Input{
-	"verify-email":   VerifyEmail{Link: "https://app.example.test/verify?token=TOKEN", ExpiresMinutes: 30},
-	"password-reset": PasswordReset{Link: "https://app.example.test/reset?token=TOKEN", ExpiresMinutes: 30},
-	"magic-link":     MagicLink{Link: "https://app.example.test/magic?token=TOKEN", ExpiresMinutes: 15},
-	"otp":            OTP{Code: "000000", ExpiresMinutes: 10},
+	"privacy-requests-digest": PrivacyRequestsDigest{Overdue: 2, DueSoon: 3, Waiting: 1},
+	"verify-email":            VerifyEmail{Link: "https://app.example.test/verify?token=TOKEN", ExpiresMinutes: 30},
+	"password-reset":          PasswordReset{Link: "https://app.example.test/reset?token=TOKEN", ExpiresMinutes: 30},
+	"magic-link":              MagicLink{Link: "https://app.example.test/magic?token=TOKEN", ExpiresMinutes: 15},
+	"otp":                     OTP{Code: "000000", ExpiresMinutes: 10},
 	"practice-results-ready": PracticeResultsReady{
 		Role: "Senior Backend Engineer",
 		Link: "https://app.example.test/session/SESSION/results",

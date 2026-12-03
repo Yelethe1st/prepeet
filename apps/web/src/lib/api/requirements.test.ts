@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "./client";
 import {
+  listRequirementMetrics,
   createRequirement,
   eraseRequirement,
   listRequirements,
@@ -77,5 +78,17 @@ describe("the personal requirement calls", () => {
     expect(vi.mocked(apiFetch)).toHaveBeenCalledWith("/me/requirements/r-1", {
       method: "DELETE",
     });
+  });
+});
+
+describe("the requirement metrics call", () => {
+  it("reads the caller's metrics and unwraps them", async () => {
+    const metrics = [{ requirement_id: "r-1" }];
+    vi.mocked(apiFetch).mockResolvedValue({ metrics } as never);
+
+    await expect(listRequirementMetrics()).resolves.toBe(metrics);
+    expect(vi.mocked(apiFetch)).toHaveBeenCalledWith(
+      "/me/practice/requirement-metrics",
+    );
   });
 });

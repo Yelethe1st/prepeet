@@ -48,6 +48,9 @@ type PersonalRequirements interface {
 	SetPersonalisation(ctx context.Context, userID string, enabled bool) error
 	// PracticeHistory answers everything held, as one moment.
 	PracticeHistory(ctx context.Context, userID string) (PracticeHistoryView, error)
+	// RequirementMetrics answers progress on each requirement, one series
+	// per requirement, criterion version, role and shape.
+	RequirementMetrics(ctx context.Context, userID string) ([]RequirementMetricView, error)
 }
 
 // PersonalRequirementView is one requirement at its current version.
@@ -273,3 +276,82 @@ func (f failure) VisitCreateRequirementResponse(w http.ResponseWriter) error    
 func (f failure) VisitReviseRequirementResponse(w http.ResponseWriter) error    { return f.write(w) }
 func (f failure) VisitSetRequirementStatusResponse(w http.ResponseWriter) error { return f.write(w) }
 func (f failure) VisitEraseRequirementResponse(w http.ResponseWriter) error     { return f.write(w) }
+
+// RequirementMetricView is one requirement's progress over comparable
+// sessions, carrying everything needed to read it (PRG-06).
+type RequirementMetricView struct {
+	RequirementID    string
+	CriterionVersion int
+	RoleID           string
+	RoleTitle        string
+	ShapeID          string
+	ShapeTitle       string
+	Definition       string
+	ComparisonBasis  string
+
+	Assessed          int
+	NotAssessable     int
+	Achieved          int
+	PartiallyAchieved int
+	NotDemonstrated   int
+
+	Sufficiency string
+	// Rate is nil when no session produced a reading, so silence is never
+	// sent as a zero.
+	Rate *float64
+
+	FirstObservedAt  time.Time
+	LastObservedAt   time.Time
+	EvidenceStanding string
+}
+
+// ListMyRequirementMetrics answers the caller's requirement metrics, one
+// series per comparable set of sessions.
+func (p *personalRequirements) ListMyRequirementMetrics(ctx context.Context, _ prepeetapi.ListMyRequirementMetricsRequestObject) (prepeetapi.ListMyRequirementMetricsResponseObject, error) {
+	userID, rejected, ok := p.caller(ctx)
+	if !ok {
+		return rejected, nil
+	}
+	metrics, err := p.requirements.RequirementMetrics(ctx, userID)
+	if err != nil {
+		return p.authentication.failed(ctx, err), nil
+	}
+	body := prepeetapi.RequirementMetricList{Metrics: make([]prepeetapi.RequirementMetric, 0, len(metrics))}
+	for _, metric := range metrics {
+		id, err := uuid.Parse(metric.RequirementID)
+		if err != nil {
+			return nil, err
+		}
+		encoded := prepeetapi.RequirementMetric{
+			RequirementID: id, CriterionVersion: metric.CriterionVersion,
+			RoleID: metric.RoleID, RoleTitle: metric.RoleTitle,
+			ShapeID: metric.ShapeID, ShapeTitle: metric.ShapeTitle,
+			Definition: metric.Definition, ComparisonBasis: metric.ComparisonBasis,
+			Assessed: metric.Assessed, NotAssessable: metric.NotAssessable,
+			Achieved: metric.Achieved, PartiallyAchieved: metric.PartiallyAchieved,
+			NotDemonstrated:  metric.NotDemonstrated,
+			Sufficiency:      prepeetapi.RequirementMetricSufficiency(metric.Sufficiency),
+			Rate:             metric.Rate,
+			EvidenceStanding: prepeetapi.EvidenceStanding(metric.EvidenceStanding),
+		}
+		if !metric.FirstObservedAt.IsZero() {
+			first := metric.FirstObservedAt
+			encoded.FirstObservedAt = &first
+		}
+		if !metric.LastObservedAt.IsZero() {
+			last := metric.LastObservedAt
+			encoded.LastObservedAt = &last
+		}
+		body.Metrics = append(body.Metrics, encoded)
+	}
+	return prepeetapi.ListMyRequirementMetrics200JSONResponse{
+		Body:    body,
+		Headers: prepeetapi.ListMyRequirementMetrics200ResponseHeaders{CacheControl: NoStore},
+	}, nil
+}
+
+func (f failure) VisitListMyRequirementMetricsResponse(w http.ResponseWriter) error {
+	return f.write(w)
+}
+
+var _ prepeetapi.ListMyRequirementMetricsResponseObject = failure{}

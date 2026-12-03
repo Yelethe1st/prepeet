@@ -165,3 +165,64 @@ func personalRequirementView(requirement progression.PersonalRequirement) api.Pe
 	}
 	return view
 }
+
+// RequirementMetrics measures the candidate's recorded outcomes into one
+// series per requirement, criterion version, role and shape (PRG-06).
+//
+// Measured at read time rather than stored, so a series is always what its
+// outcomes say now, and its evidence is aged from today.
+func (p personalRequirementsAdapter) RequirementMetrics(ctx context.Context, userID string) ([]api.RequirementMetricView, error) {
+	outcomes, err := p.history.Outcomes(ctx, practiceOwner(userID))
+	if err != nil {
+		return nil, err
+	}
+	metrics := progression.Measure(outcomes, p.clock())
+	views := make([]api.RequirementMetricView, 0, len(metrics))
+	if len(metrics) == 0 {
+		return views, nil
+	}
+	// The basis named in the catalogue's words. A role or shape the
+	// catalogue no longer offers keeps its identifier: the sessions still
+	// happened, and dropping the series would hide them.
+	roles, shapes := map[string]string{}, map[string]string{}
+	if p.catalogue != nil {
+		catalogue, err := p.catalogue.Catalogue(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, role := range catalogue.Roles {
+			roles[role.ID] = role.Title
+		}
+		for _, shape := range catalogue.Shapes {
+			shapes[shape.ID] = shape.Name
+		}
+	}
+	named := func(names map[string]string, id string) string {
+		if name, known := names[id]; known && name != "" {
+			return name
+		}
+		return id
+	}
+	for _, metric := range metrics {
+		view := api.RequirementMetricView{
+			RequirementID: metric.RequirementID, CriterionVersion: metric.CriterionVersion,
+			RoleID: metric.RoleID, RoleTitle: named(roles, metric.RoleID),
+			ShapeID: metric.ShapeID, ShapeTitle: named(shapes, metric.ShapeID),
+			Definition: metric.Definition, ComparisonBasis: metric.ComparisonBasis,
+			Assessed: metric.Assessed, NotAssessable: metric.NotAssessable,
+			Achieved: metric.Achieved, PartiallyAchieved: metric.PartiallyReached,
+			NotDemonstrated: metric.NotDemonstrated,
+			Sufficiency:     metric.Sufficiency,
+			FirstObservedAt: metric.FirstObserved, LastObservedAt: metric.LastObserved,
+			EvidenceStanding: metric.Evidence.Standing,
+		}
+		// A rate only where something was assessed: the domain leaves it
+		// zero otherwise, and a zero would read as never managing it.
+		if metric.Assessed > 0 {
+			rate := metric.Rate
+			view.Rate = &rate
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}

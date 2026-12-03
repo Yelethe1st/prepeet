@@ -2592,6 +2592,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/practice/requirement-metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Progress on the candidate's personal requirements
+         * @description One series per requirement, criterion version, role and shape
+         *     (PRG-06). Sessions for another role, another shape or another
+         *     version of the criteria are a separate series rather than part of
+         *     one average, so every series compares like with like.
+         *
+         *     Each series carries its definition, its comparison basis, the
+         *     criterion version, how many sessions produced a reading and whether
+         *     that is enough to call a trend. Sessions that offered no fair chance
+         *     to show the requirement are counted apart and never as failures.
+         */
+        get: operations["listMyRequirementMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/requirements/{requirementId}": {
         parameters: {
             query?: never;
@@ -5112,6 +5140,51 @@ export interface components {
             prohibited?: string;
             /** Format: date-time */
             created_at: string;
+        };
+        RequirementMetricList: {
+            metrics: components["schemas"]["RequirementMetric"][];
+        };
+        /**
+         * @description One requirement's progress over comparable sessions. Everything a
+         *     reader needs to judge the number travels with it.
+         */
+        RequirementMetric: {
+            /** Format: uuid */
+            requirement_id: string;
+            /** @description The version of the criteria these sessions were judged against. */
+            criterion_version: number;
+            role_id: string;
+            /** @description The role's name in the catalogue, or its identifier when the catalogue no longer offers it. */
+            role_title: string;
+            shape_id: string;
+            /** @description The interview shape's name in the catalogue, or its identifier when the catalogue no longer offers it. */
+            shape_title: string;
+            /** @description What the rate measures, in words. */
+            definition: string;
+            /** @description What makes these sessions comparable. */
+            comparison_basis: string;
+            /** @description Sessions that produced a reading. */
+            assessed: number;
+            /** @description Sessions that offered no fair chance to show it. Never counted as failures. */
+            not_assessable: number;
+            achieved: number;
+            partially_achieved: number;
+            not_demonstrated: number;
+            /**
+             * @description Whether enough sessions were assessed to read a trend. Three is enough.
+             * @enum {string}
+             */
+            sufficiency: "sufficient" | "insufficient";
+            /**
+             * Format: double
+             * @description The definition's share. Absent when no session produced a reading.
+             */
+            rate?: number;
+            /** Format: date-time */
+            first_observed_at?: string;
+            /** Format: date-time */
+            last_observed_at?: string;
+            evidence_standing: components["schemas"]["EvidenceStanding"];
         };
         PersonalRequirementList: {
             requirements: components["schemas"]["PersonalRequirement"][];
@@ -9213,6 +9286,28 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    listMyRequirementMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The metrics. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementMetricList"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
         };
     };

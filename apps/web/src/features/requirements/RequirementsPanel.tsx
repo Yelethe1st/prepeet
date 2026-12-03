@@ -7,11 +7,15 @@ import { ApiError } from "@/lib/api/client";
 import {
   createRequirement,
   eraseRequirement,
+  listRequirementMetrics,
   listRequirements,
   setRequirementStatus,
   type PersonalRequirement,
+  type RequirementMetric,
 } from "@/lib/api/requirements";
 import { Button } from "@/shared/components";
+
+import { RequirementProgress } from "./RequirementProgress";
 
 /**
  * The candidate's personal requirements (PRG-06): what they want a practice
@@ -32,6 +36,12 @@ export function RequirementsPanel() {
   const requirements = useQuery({
     queryKey: ["requirements"],
     queryFn: listRequirements,
+  });
+  // Progress is a separate read, so a failure there leaves every
+  // requirement readable and changeable.
+  const metrics = useQuery({
+    queryKey: ["requirement-metrics"],
+    queryFn: listRequirementMetrics,
   });
   const [intent, setIntent] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -65,7 +75,11 @@ export function RequirementsPanel() {
   });
   const erase = useMutation({
     mutationFn: (id: string) => eraseRequirement(id),
-    onSuccess: () => void refresh(),
+    // Erasing takes the results with it, so the progress is read again too.
+    onSuccess: () => {
+      void refresh();
+      void client.invalidateQueries({ queryKey: ["requirement-metrics"] });
+    },
   });
 
   return (
@@ -114,10 +128,19 @@ export function RequirementsPanel() {
         </p>
       ) : (
         <ul className="space-y-3">
+          {metrics.error ? (
+            <li className="text-sm text-fg-3">
+              Progress could not be loaded. Your results are stored and
+              unchanged.
+            </li>
+          ) : null}
           {requirements.data.map((requirement) => (
             <li key={requirement.id}>
               <RequirementCard
                 requirement={requirement}
+                metrics={(metrics.data ?? []).filter(
+                  (metric) => metric.requirement_id === requirement.id,
+                )}
                 onStatus={(next) => status.mutate({ id: requirement.id, next })}
                 onErase={() => erase.mutate(requirement.id)}
               />
@@ -131,10 +154,12 @@ export function RequirementsPanel() {
 
 function RequirementCard({
   requirement,
+  metrics,
   onStatus,
   onErase,
 }: {
   requirement: PersonalRequirement;
+  metrics: RequirementMetric[];
   onStatus: (next: "active" | "paused" | "retired") => void;
   onErase: () => void;
 }) {
@@ -158,6 +183,8 @@ function RequirementCard({
           <li key={criterion.id}>{criterion.statement}</li>
         ))}
       </ul>
+
+      <RequirementProgress metrics={metrics} />
 
       {requirement.reframing ? (
         <p className="mt-2 text-sm text-fg-2">

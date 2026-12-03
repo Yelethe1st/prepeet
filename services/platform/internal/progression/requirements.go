@@ -587,6 +587,11 @@ type Metric struct {
 	RequirementID    string
 	CriterionVersion int
 
+	// RoleID and ShapeID are the comparison basis as identifiers, so a
+	// screen can name them in the catalogue's words.
+	RoleID  string
+	ShapeID string
+
 	Definition      string
 	ComparisonBasis string
 
@@ -617,7 +622,10 @@ type Metric struct {
 // different role or shape is a different situation. Incompatible sessions
 // come back as separate series rather than as one number, which is the
 // whole of "must not average incomparable formats" made structural.
-func Measure(outcomes []RequirementOutcome) []Metric {
+//
+// at is when the metric is read, which is what its evidence is aged from:
+// a series last fed months ago is stale now, whatever it was then.
+func Measure(outcomes []RequirementOutcome, at time.Time) []Metric {
 	type key struct {
 		requirement string
 		version     int
@@ -634,6 +642,8 @@ func Measure(outcomes []RequirementOutcome) []Metric {
 			metric = &Metric{
 				RequirementID:    outcome.RequirementID,
 				CriterionVersion: outcome.CriterionVersion,
+				RoleID:           outcome.RoleID,
+				ShapeID:          outcome.ShapeID,
 				Definition: "The share of comparable sessions in which every criterion of " +
 					"this requirement was demonstrated, counting a partial result as half.",
 				ComparisonBasis: fmt.Sprintf(
@@ -674,7 +684,7 @@ func Measure(outcomes []RequirementOutcome) []Metric {
 		if metric.Assessed >= sufficientSessions {
 			metric.Sufficiency = EvidenceSufficient
 		}
-		metric.Evidence = Freshness(metric.LastObserved, metric.LastObserved)
+		metric.Evidence = Freshness(metric.LastObserved, at)
 		metrics = append(metrics, *metric)
 	}
 	sort.SliceStable(metrics, func(i, j int) bool {

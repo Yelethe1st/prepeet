@@ -4205,6 +4205,33 @@ paths:
         "400": { $ref: "#/components/responses/ValidationFailed" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
 
+  /me/practice/requirement-metrics:
+    get:
+      tags: [candidate]
+      operationId: listMyRequirementMetrics
+      x-prepeet-capability: candidate.practice.read_own
+      summary: Progress on the candidate's personal requirements
+      description: |
+        One series per requirement, criterion version, role and shape
+        (PRG-06). Sessions for another role, another shape or another
+        version of the criteria are a separate series rather than part of
+        one average, so every series compares like with like.
+
+        Each series carries its definition, its comparison basis, the
+        criterion version, how many sessions produced a reading and whether
+        that is enough to call a trend. Sessions that offered no fair chance
+        to show the requirement are counted apart and never as failures.
+      responses:
+        "200":
+          description: The metrics.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequirementMetricList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
   /me/requirements/{requirementId}:
     put:
       tags: [candidate]
@@ -7861,6 +7888,67 @@ components:
           type: string
           description: The inference that was declined, when one was.
         created_at: { type: string, format: date-time }
+
+    RequirementMetricList:
+      type: object
+      required: [metrics]
+      properties:
+        metrics:
+          type: array
+          items: { $ref: "#/components/schemas/RequirementMetric" }
+
+    RequirementMetric:
+      type: object
+      description: |
+        One requirement's progress over comparable sessions. Everything a
+        reader needs to judge the number travels with it.
+      required: [requirement_id, criterion_version, role_id, role_title, shape_id, shape_title, definition,
+        comparison_basis, assessed, not_assessable, achieved, partially_achieved,
+        not_demonstrated, sufficiency, evidence_standing]
+      properties:
+        requirement_id: { type: string, format: uuid }
+        criterion_version:
+          type: integer
+          description: The version of the criteria these sessions were judged against.
+        role_id: { type: string }
+        role_title:
+          type: string
+          description: The role's name in the catalogue, or its identifier when the catalogue no longer offers it.
+        shape_id: { type: string }
+        shape_title:
+          type: string
+          description: The interview shape's name in the catalogue, or its identifier when the catalogue no longer offers it.
+        definition:
+          type: string
+          description: What the rate measures, in words.
+        comparison_basis:
+          type: string
+          description: What makes these sessions comparable.
+        assessed:
+          type: integer
+          minimum: 0
+          description: Sessions that produced a reading.
+        not_assessable:
+          type: integer
+          minimum: 0
+          description: Sessions that offered no fair chance to show it. Never counted as failures.
+        achieved: { type: integer, minimum: 0 }
+        partially_achieved: { type: integer, minimum: 0 }
+        not_demonstrated: { type: integer, minimum: 0 }
+        sufficiency:
+          type: string
+          enum: [sufficient, insufficient]
+          description: Whether enough sessions were assessed to read a trend. Three is enough.
+        rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: The definition's share. Absent when no session produced a reading.
+        first_observed_at: { type: string, format: date-time }
+        last_observed_at: { type: string, format: date-time }
+        evidence_standing:
+          $ref: "#/components/schemas/EvidenceStanding"
 
     PersonalRequirementList:
       type: object

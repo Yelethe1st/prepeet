@@ -328,7 +328,7 @@ func TestAMetricStatesItsDefinitionEvidenceSufficiencyVersionAndBasis(t *testing
 		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementAchieved),
 		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementAchieved),
 		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementNotDemonstrated),
-	})
+	}, reference)
 	if len(metrics) != 1 {
 		t.Fatalf("metrics = %d, want one series", len(metrics))
 	}
@@ -359,7 +359,7 @@ func TestIncompatibleSessionsStaySeparateSeries(t *testing.T) {
 		outcomeIn("engineering-manager", "mixed", 1, progression.RequirementAchieved),
 		outcomeIn("backend-engineer", "behavioural", 1, progression.RequirementAchieved),
 		outcomeIn("backend-engineer", "mixed", 2, progression.RequirementAchieved),
-	})
+	}, reference)
 	if len(metrics) != 4 {
 		t.Fatalf("metrics = %d, want 4 separate series: %+v", len(metrics), metrics)
 	}
@@ -371,7 +371,7 @@ func TestNotAssessableOutcomesAreCountedApartAndNeverAsFailures(t *testing.T) {
 		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementAchieved),
 		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementNotAssessable),
 		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementNotAssessable),
-	})
+	}, reference)
 	metric := metrics[0]
 	if metric.Assessed != 1 {
 		t.Fatalf("assessed = %d, want 1: the unassessable are not results", metric.Assessed)
@@ -391,9 +391,34 @@ func TestOneSessionIsNeverEnoughToCallAMetricSufficient(t *testing.T) {
 	t.Parallel()
 	metrics := progression.Measure([]progression.RequirementOutcome{
 		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementAchieved),
-	})
+	}, reference)
 	if metrics[0].Sufficiency != progression.EvidenceInsufficient {
 		t.Fatalf("sufficiency = %q, want insufficient", metrics[0].Sufficiency)
+	}
+}
+
+func TestAMetricNamesTheRoleAndShapeItCompares(t *testing.T) {
+	t.Parallel()
+	// The screen names the basis in the catalogue's words, so it needs the
+	// identifiers rather than only the sentence.
+	metric := progression.Measure([]progression.RequirementOutcome{
+		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementAchieved),
+	}, reference)[0]
+	if metric.RoleID != "backend-engineer" || metric.ShapeID != "mixed" {
+		t.Fatalf("metric = %+v", metric)
+	}
+}
+
+func TestAMetricsEvidenceIsAgedFromWhenItIsRead(t *testing.T) {
+	t.Parallel()
+	// A metric last fed months ago is stale evidence, whatever it was on
+	// the day of its last session. Ageing it from that day called every
+	// metric fresh forever.
+	metric := progression.Measure([]progression.RequirementOutcome{
+		outcomeIn("backend-engineer", "mixed", 1, progression.RequirementAchieved),
+	}, reference.AddDate(0, 6, 0))[0]
+	if metric.Evidence.Standing == progression.EvidenceFresh || metric.Evidence.AgeDays < 180 {
+		t.Fatalf("evidence = %+v, want six months old", metric.Evidence)
 	}
 }
 

@@ -53,12 +53,14 @@ function renderPanel() {
 
 beforeEach(() => {
   vi.mocked(api.listRequirements).mockResolvedValue([]);
+  vi.mocked(api.listRequirementMetrics).mockResolvedValue([]);
   vi.mocked(api.setRequirementStatus).mockResolvedValue(undefined);
   vi.mocked(api.eraseRequirement).mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   vi.mocked(api.listRequirements).mockReset();
+  vi.mocked(api.listRequirementMetrics).mockReset();
   vi.mocked(api.createRequirement).mockReset();
   vi.mocked(api.setRequirementStatus).mockReset();
   vi.mocked(api.eraseRequirement).mockReset();
@@ -206,6 +208,10 @@ describe("the requirements already written", () => {
     await waitFor(() =>
       expect(vi.mocked(api.eraseRequirement)).toHaveBeenCalledWith(retired.id),
     );
+    // Its results went with it, so the progress is read again.
+    await waitFor(() =>
+      expect(vi.mocked(api.listRequirementMetrics)).toHaveBeenCalledTimes(2),
+    );
   });
 
   it("says plainly when the list could not be loaded", async () => {
@@ -216,4 +222,72 @@ describe("the requirements already written", () => {
 
     expect(await screen.findByText(/could not be loaded/i)).toBeInTheDocument();
   });
+});
+
+describe("a requirement's progress", () => {
+  const other = "00000000-0000-7000-8000-0000000000d2";
+
+  it("shows each requirement only its own series", async () => {
+    vi.mocked(api.listRequirements).mockResolvedValue([
+      requirement(),
+      requirement({ id: other, intent: "Close the interview clearly" }),
+    ]);
+    vi.mocked(api.listRequirementMetrics).mockResolvedValue([
+      {
+        requirement_id: "00000000-0000-7000-8000-0000000000d1",
+        criterion_version: 1,
+        role_id: "rl_swe",
+        role_title: "Senior Backend Engineer",
+        shape_id: "shape_behavioural",
+        shape_title: "Behavioural",
+        definition: "The share of comparable sessions.",
+        comparison_basis:
+          "role rl_swe, shape shape_behavioural, criterion version 1",
+        assessed: 1,
+        not_assessable: 0,
+        achieved: 1,
+        partially_achieved: 0,
+        not_demonstrated: 0,
+        sufficiency: "insufficient",
+        evidence_standing: "fresh",
+      },
+    ]);
+    renderPanel();
+
+    const greeting = await screen.findByTestId(
+      "requirement-00000000-0000-7000-8000-0000000000d1",
+    );
+    expect(
+      await within(greeting).findByText("Achieved in 1 of 1 session."),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId(`requirement-${other}`)).queryByLabelText(
+        "Progress",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it(
+    "keeps the requirements usable when progress cannot be loaded",
+    // The provider retries an ordinary failure twice before giving up.
+    { timeout: 10_000 },
+    async () => {
+      vi.mocked(api.listRequirements).mockResolvedValue([requirement()]);
+      vi.mocked(api.listRequirementMetrics).mockRejectedValue(
+        new Error("offline"),
+      );
+      renderPanel();
+
+      expect(
+        await screen.findByText(
+          "Progress could not be loaded. Your results are stored and unchanged.",
+          undefined,
+          { timeout: 5000 },
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Greet the interviewer properly"),
+      ).toBeInTheDocument();
+    },
+  );
 });

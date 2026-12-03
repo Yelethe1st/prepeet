@@ -6,6 +6,8 @@ import { apiFetch } from "./client";
 export type PersonalRequirement = components["schemas"]["PersonalRequirement"];
 /** A requirement as one session pinned it. */
 export type PinnedRequirement = components["schemas"]["PinnedRequirement"];
+/** One requirement's progress over comparable sessions. */
+export type RequirementMetric = components["schemas"]["RequirementMetric"];
 
 /** Every requirement, at its current version, retired ones included. */
 export async function listRequirements(): Promise<PersonalRequirement[]> {
@@ -57,4 +59,15 @@ export async function eraseRequirement(requirementId: string): Promise<void> {
   await apiFetch<void>(`/me/requirements/${requirementId}`, {
     method: "DELETE",
   });
+}
+
+/**
+ * Progress on every requirement: one series per requirement, criteria
+ * version, role and interview shape, each with its definition and basis.
+ */
+export async function listRequirementMetrics(): Promise<RequirementMetric[]> {
+  const body = await apiFetch<components["schemas"]["RequirementMetricList"]>(
+    "/me/practice/requirement-metrics",
+  );
+  return body.metrics;
 }

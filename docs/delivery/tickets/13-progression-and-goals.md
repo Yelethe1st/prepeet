@@ -335,7 +335,7 @@ without inviting the system to infer confidence or another prohibited trait.
 - [x] Evaluation reports achieved, partially achieved, not demonstrated or not assessable for every selected requirement, with resolving evidence and criterion version.
 - [x] A session that offered no fair opportunity to demonstrate a criterion returns not assessable and never a zero or failure.
 - [x] Results state which criteria were demonstrated, what was missing and one or two concrete next actions where useful.
-- [ ] Progress metrics expose their definition, evidence, sufficiency, version and comparison basis; incompatible sessions remain separate.
+- [x] Progress metrics expose their definition, evidence, sufficiency, version and comparison basis; incompatible sessions remain separate.
 - [ ] Optional pre/post confidence is candidate self-report stored separately from evaluated observations.
 - [x] Prior observations produce explainable next-session suggestions and drills, and the candidate can inspect, stop using, export or delete the private history.
 - [x] No personal requirement, observation, metric or recommendation is reachable through employer authority.
@@ -487,5 +487,24 @@ endpoint serves a requirement metric, so no candidate sees a progress metric wit
 sufficiency; results are shown per session only. `NewSelfReport` and `RecordSelfReport` have no
 caller either, so there is no way for a candidate to give a confidence rating and none is ever
 stored. Both are proven in the domain and the schema, and both wait on a contract and a screen.
+
+**Metrics served and shown, 2026-12-03.** `GET /me/practice/requirement-metrics` serves `Measure`'s
+series, one per requirement, criterion version, role and shape. Each carries its definition, its
+comparison basis, the criterion version, the assessed and not-assessable counts, the sufficiency
+and how current its evidence is. The rate is absent when nothing was assessed, never a zero. Each
+requirement's card on the goals page shows its own series (`features/requirements/RequirementProgress.tsx`):
+the role and shape by name, results counted in sessions ("achieved in 3 of 4 sessions"), sessions
+that gave no fair chance on their own line and never counted, "2 of 3 sessions towards a trend"
+until there are three, and the definition and basis one click away. When there is more than one
+series the card says they are kept apart and never averaged. The rate is deliberately not shown as
+a percentage on the card, because a percentage is the number people read without its definition.
+
+Two fixes came with it. `Measure` aged a metric's evidence from its own last session, so every
+metric read "fresh" forever; it now takes the moment it is read at. And the metric now carries its
+role and shape as identifiers, so the screen can name them from the catalogue. A role or shape the
+catalogue no longer offers keeps its identifier rather than hiding the series. Evidence:
+`requirements_test.go` (the metric cases), `requirement_metrics_test.go`,
+`requirement_metrics_integration_test.go`, `RequirementProgress.test.tsx` and the progress cases in
+`RequirementsPanel.test.tsx`. The seventh box is ticked; self-reported confidence is the one left.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md) · [product-requirements.md](../../product/product-requirements.md) · [domain-model.md](../../architecture/domain-model.md)

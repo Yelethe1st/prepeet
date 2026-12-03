@@ -30,6 +30,7 @@ type stubPersonalRequirements struct {
 	suggestions     api.PracticeSuggestionsView
 	personalisation *bool
 	history         api.PracticeHistoryView
+	metrics         []api.RequirementMetricView
 }
 
 func (s *stubPersonalRequirements) MyRequirements(context.Context, string) ([]api.PersonalRequirementView, error) {

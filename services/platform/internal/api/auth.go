@@ -502,6 +502,11 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 		base.code = "RESULT_NOT_READY"
 		base.message = "Evaluation has not finished for this session. Ask again shortly."
 		return base
+	case errors.Is(err, ErrImprovementConsentMissing):
+		base.status = http.StatusNotFound
+		base.code = string(prepeetapi.NOTFOUND)
+		base.message = "There is no consent standing for that session to withdraw."
+		return base
 	case errors.Is(err, ErrEvidenceExampleMissing):
 		base.status = http.StatusNotFound
 		base.code = string(prepeetapi.NOTFOUND)

@@ -62,11 +62,14 @@ type personExport struct {
 	Account      exportAccount       `json:"account"`
 	Profile      candidate.Profile   `json:"profile"`
 	EvidenceBank []candidate.Example `json:"evidence_bank"`
-	Documents    []exportDocument    `json:"documents"`
-	Practice     exportPractice      `json:"practice"`
-	Screening    []exportScreening   `json:"screening"`
-	DataRequests []exportedRequest   `json:"data_requests"`
-	NotIncluded  []string            `json:"not_included"`
+	// ImprovementConsents are the person's decisions about letting their
+	// practice sessions be used to improve Prepeet, with each standing.
+	ImprovementConsents []candidate.ImprovementConsent `json:"improvement_consents"`
+	Documents           []exportDocument               `json:"documents"`
+	Practice            exportPractice                 `json:"practice"`
+	Screening           []exportScreening              `json:"screening"`
+	DataRequests        []exportedRequest              `json:"data_requests"`
+	NotIncluded         []string                       `json:"not_included"`
 }
 
 type exportAccount struct {
@@ -171,6 +174,12 @@ func (e exportAssembler) Assemble(ctx context.Context, userID string) ([]byte, e
 		return nil, fmt.Errorf("export: the evidence bank: %w", err)
 	}
 	out.EvidenceBank = examples
+
+	consents, err := e.examples.ImprovementConsents(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("export: the improvement consents: %w", err)
+	}
+	out.ImprovementConsents = consents
 
 	documents, err := e.documents.List(ctx, userID)
 	if err != nil {

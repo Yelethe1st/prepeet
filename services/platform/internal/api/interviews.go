@@ -41,8 +41,10 @@ type Interviews interface {
 	// StartPractice starts a ready session and mints its room grant. Each
 	// refusal is a *StartRefusedError with its own stable code. Adjustments
 	// are the prepare screen's accessibility choices, recorded on the
-	// session before it starts; nil records none.
-	StartPractice(ctx context.Context, userID, sessionID string, adjustments *SessionAdjustments) (StartedInterview, error)
+	// session before it starts; nil records none. ImprovementConsent is the
+	// prepare screen's optional consent to use the session to improve
+	// Prepeet; true records it, false records nothing.
+	StartPractice(ctx context.Context, userID, sessionID string, adjustments *SessionAdjustments, improvementConsent bool) (StartedInterview, error)
 	// ResumePractice opens the next connection attempt for a session the
 	// caller lost, answering the recovery cursor the client rebuilds on.
 	// Refusals arrive as *StartRefusedError: SESSION_NOT_RESUMABLE when no
@@ -1055,13 +1057,14 @@ func (i *interviews) StartInterview(ctx context.Context, request prepeetapi.Star
 	}
 
 	var adjustments *SessionAdjustments
+	improvement := request.Body != nil && request.Body.ImprovementConsent != nil && *request.Body.ImprovementConsent
 	if request.Body != nil && request.Body.Adjustments != nil {
 		chosen := request.Body.Adjustments
 		adjustments = &SessionAdjustments{
 			Captions: chosen.Captions, PushToTalk: chosen.PushToTalk, ExtraTime: chosen.ExtraTime,
 		}
 	}
-	started, err := i.flows.StartPractice(ctx, principal.UserID, request.SessionID.String(), adjustments)
+	started, err := i.flows.StartPractice(ctx, principal.UserID, request.SessionID.String(), adjustments, improvement)
 	if err != nil {
 		return i.authentication.failed(ctx, err), nil
 	}

@@ -85,7 +85,7 @@ func serveAppeals(t *testing.T, recruiting *stubRecruiting, appeals *stubAppeals
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
-		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
+		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{}, ImprovementConsents: &stubImprovementConsents{},
 		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(),
 		ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(),

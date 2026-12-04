@@ -40,7 +40,7 @@ func serveRoster(t *testing.T, recruiting *stubRecruiting, roster *stubRoster) h
 	handler, err := api.NewServer(api.ServerConfig{
 		Identity: identity, Candidates: &fakeCandidates{}, Documents: &fakeDocuments{},
 		Catalog: &fakeCatalog{}, Interviews: &fakeInterviews{}, Members: &fakeMembers{},
-		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
+		Billing: &fakeBilling{}, Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{}, ImprovementConsents: &stubImprovementConsents{},
 		SensitiveReads: &recordingAuditor{}, Settings: &stubSettings{}, DataRequests: &stubDataRequests{},
 		ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(),
 		ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(),

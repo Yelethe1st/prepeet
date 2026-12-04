@@ -490,6 +490,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/improvement-consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the practice sessions the candidate let Prepeet learn from
+         * @description Every practice session the candidate ever gave the optional
+         *     improvement consent for, with its standing now: permitted, or
+         *     withdrawn and when. The record is kept after a session is deleted,
+         *     because what somebody agreed to is evidence that outlives the data.
+         */
+        get: operations["listImprovementConsents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/improvement-consents/{sessionId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw the improvement consent for one practice session
+         * @description From the moment this returns, the session may not be used to improve
+         *     Prepeet. The answer says in words what stopped and what was kept, and
+         *     why. A session with no consent standing, or somebody else's, is not
+         *     found.
+         */
+        post: operations["withdrawImprovementConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/documents": {
         parameters: {
             query?: never;
@@ -5119,6 +5165,37 @@ export interface components {
         };
         StartInterviewRequest: {
             adjustments?: components["schemas"]["SessionAdjustments"];
+            /**
+             * @description The prepare screen's optional consent to use this session to
+             *     improve Prepeet. True records it; false or absent records
+             *     nothing, which is the default the screen promises.
+             */
+            improvement_consent?: boolean;
+        };
+        ImprovementConsent: {
+            /** Format: uuid */
+            session_id: string;
+            /** @description Whether the session may be used to improve Prepeet now. */
+            permitted: boolean;
+            /** @description The consent text version the choice was made beside. */
+            consent_version: string;
+            /** Format: date-time */
+            given_at?: string;
+            /**
+             * Format: date-time
+             * @description When it was withdrawn, if it has been.
+             */
+            withdrawn_at?: string;
+        };
+        ImprovementConsentList: {
+            consents: components["schemas"]["ImprovementConsent"][];
+        };
+        ImprovementWithdrawal: {
+            consent: components["schemas"]["ImprovementConsent"];
+            /** @description In words, what the withdrawal stopped. */
+            stopped: string;
+            /** @description In words, what was kept and why. */
+            retained: string;
         };
         InterviewSession: {
             /** Format: uuid */
@@ -6658,6 +6735,53 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listImprovementConsents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The candidate's improvement consents, most recently decided first. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImprovementConsentList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    withdrawImprovementConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The consent, withdrawn, and the account of what that changed. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImprovementWithdrawal"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];

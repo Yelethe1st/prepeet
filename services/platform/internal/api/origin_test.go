@@ -40,7 +40,7 @@ func serveWithOrigin(t *testing.T, origin string) http.Handler {
 		CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(),
 		Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(),
 		Recruiting: &stubRecruiting{}, SensitiveReads: &recordingAuditor{},
-		Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
+		Progression: &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{}, ImprovementConsents: &stubImprovementConsents{},
 		Environment: config.EnvironmentProduction,
 		WebOrigin:   origin,
 	})

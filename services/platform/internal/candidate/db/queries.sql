@@ -233,3 +233,17 @@ RETURNING id::text AS id, title, coalesce(competency, '')::text AS competency,
 
 -- name: DeleteExample :execrows
 DELETE FROM candidate.evidence_examples WHERE id = sqlc.arg(id)::uuid;
+
+-- name: InsertImprovementDecision :exec
+INSERT INTO candidate.improvement_consents (id, user_id, session_id, decision, consent_version)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(session_id)::uuid,
+        sqlc.arg(decision)::text, sqlc.arg(consent_version)::text);
+
+-- name: ImprovementDecisions :many
+-- Every decision the owner made, oldest first, for the store to fold into
+-- each session's standing. Filtered to one session when one is named.
+SELECT session_id::text AS session_id, decision, consent_version, recorded_at
+FROM candidate.improvement_consents
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND (sqlc.narg(session_id)::uuid IS NULL OR session_id = sqlc.narg(session_id)::uuid)
+ORDER BY recorded_at, id;

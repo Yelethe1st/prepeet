@@ -48,6 +48,7 @@ type fakeInterviews struct {
 	erased         api.PracticeErasedView
 	confidence     api.ConfidenceView
 	adjustments    *api.SessionAdjustments
+	improvement    bool
 	rated          []string
 }
 
@@ -71,9 +72,10 @@ func (f *fakeInterviews) GetPractice(_ context.Context, userID, sessionID string
 	return f.created, f.err
 }
 
-func (f *fakeInterviews) StartPractice(_ context.Context, userID, sessionID string, adjustments *api.SessionAdjustments) (api.StartedInterview, error) {
+func (f *fakeInterviews) StartPractice(_ context.Context, userID, sessionID string, adjustments *api.SessionAdjustments, improvement bool) (api.StartedInterview, error) {
 	f.users = append(f.users, "start:"+userID+":"+sessionID)
 	f.adjustments = adjustments
+	f.improvement = improvement
 	return f.started, f.err
 }
 
@@ -266,7 +268,7 @@ func serveInterviews(t *testing.T, interviews *fakeInterviews, adjust ...func(*a
 		Settings:   &stubSettings{}, DataRequests: &stubDataRequests{},
 		Invitations: defaultStubInvitations(), ScreeningInvitations: defaultStubScreening(), CandidateAccommodations: defaultStubScreening(), ReInvitations: defaultStubInvitations(), Requirements: defaultStubRequirements(), RecruiterAccommodations: defaultStubInvitations(), Recruiting: &stubRecruiting{},
 		SensitiveReads: &recordingAuditor{},
-		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{},
+		Progression:    &stubProgression{}, Goals: &stubGoals{}, PersonalRequirements: &stubPersonalRequirements{}, EvidenceBank: &stubEvidenceBank{}, ImprovementConsents: &stubImprovementConsents{},
 		Environment: platformconfig.EnvironmentLocal,
 	}
 	for _, one := range adjust {
@@ -559,13 +561,16 @@ func TestStartCarriesThePrepareScreensChoicesToThePort(t *testing.T) {
 
 	response := doJSON(t, handler, http.MethodPost,
 		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/start",
-		`{"adjustments":{"captions":true,"push_to_talk":false,"extra_time":true}}`, sessionCookie())
+		`{"adjustments":{"captions":true,"push_to_talk":false,"extra_time":true},"improvement_consent":true}`, sessionCookie())
 	if response.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", response.Code, response.Body)
 	}
 	want := api.SessionAdjustments{Captions: true, ExtraTime: true}
 	if interviews.adjustments == nil || *interviews.adjustments != want {
 		t.Fatalf("the port saw %+v, want %+v", interviews.adjustments, want)
+	}
+	if !interviews.improvement {
+		t.Fatal("the improvement consent the candidate gave did not reach the port")
 	}
 	var body struct {
 		Session struct {
@@ -601,6 +606,9 @@ func TestAStartWithoutChoicesRecordsNone(t *testing.T) {
 	}
 	if interviews.adjustments != nil {
 		t.Fatalf("the port saw %+v, want nil", interviews.adjustments)
+	}
+	if interviews.improvement {
+		t.Fatal("a start without a body consented to improvement use")
 	}
 	if strings.Contains(response.Body.String(), `"adjustments"`) {
 		t.Fatalf("a session with no adjustments named some: %s", response.Body)

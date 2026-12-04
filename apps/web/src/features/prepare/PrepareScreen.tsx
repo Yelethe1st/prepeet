@@ -166,11 +166,14 @@ function Prepared({
   // server's own words, which are written for the person.
   const start = useMutation({
     mutationFn: () =>
-      startInterview(session.id, {
-        captions,
-        push_to_talk: pushToTalk,
-        extra_time: extraTime,
-      }),
+      startInterview(
+        session.id,
+        { captions, push_to_talk: pushToTalk, extra_time: extraTime },
+        // The optional consent, as the person left it: false unless they
+        // switched it on. It used to go nowhere, which kept the default
+        // honest but made "you can change your mind later" untrue.
+        improveConsent,
+      ),
     onSuccess: (started) => {
       stashGrant({
         sessionId: session.id,

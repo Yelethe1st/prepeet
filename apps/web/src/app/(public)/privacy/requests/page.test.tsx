@@ -23,4 +23,17 @@ describe("DataRequestsPage", () => {
     ).toBeInTheDocument();
     expect(api.listDataRequests).toHaveBeenCalled();
   });
+
+  it("also offers the improvement consents for withdrawal (SEC-04)", async () => {
+    vi.mocked(api.listDataRequests).mockResolvedValue([]);
+    vi.mocked(api.listImprovementConsents).mockResolvedValue([]);
+    render(<DataRequestsPage />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryProvider>{children}</QueryProvider>
+      ),
+    });
+    expect(
+      await screen.findByText(/improving prepeet with your practice/i),
+    ).toBeInTheDocument();
+  });
 });

@@ -46,6 +46,10 @@ type interviewAdapter struct {
 	// where grounding is not wired, and a nil reader leaves a session
 	// ungrounded rather than failing it.
 	candidates candidateFacts
+	// consents records the prepare screen's optional improvement consent
+	// (SEC-04). Nil where it is not wired, and a start that asks to record
+	// one is then refused rather than started with the yes dropped.
+	consents improvementRecorder
 	// history is the candidate's own prior observations, which decide which
 	// competency a practice session reaches first (PRC-06). Read rather than
 	// held, so a session composed today sees what yesterday's measured.
@@ -981,12 +985,17 @@ func startedView(started interview.Started) api.StartedInterview {
 
 // StartPractice runs the start command for the owner's practice session and
 // translates each distinct refusal onto the wire's stable codes.
-func (a interviewAdapter) StartPractice(ctx context.Context, userID, sessionID string, adjustments *api.SessionAdjustments) (api.StartedInterview, error) {
+func (a interviewAdapter) StartPractice(ctx context.Context, userID, sessionID string, adjustments *api.SessionAdjustments, improvement bool) (api.StartedInterview, error) {
 	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
 		return api.StartedInterview{}, err
 	}
 	if err := a.recordAdjustments(ctx, userID, sessionID, adjustments); err != nil {
 		return api.StartedInterview{}, err
+	}
+	if improvement {
+		if err := a.recordImprovementConsent(ctx, userID, sessionID); err != nil {
+			return api.StartedInterview{}, err
+		}
 	}
 	started, err := a.starter.Start(ctx, sessionID, "practice", userID, "")
 	if err != nil {
@@ -1026,6 +1035,35 @@ func (a interviewAdapter) recordAdjustments(ctx context.Context, userID, session
 		return nil
 	}
 	return err
+}
+
+// improvementRecorder is the consent record the start path writes a yes to.
+type improvementRecorder interface {
+	GiveImprovementConsent(ctx context.Context, userID, sessionID, consentVersion string) error
+}
+
+// recordImprovementConsent records the optional improvement consent before
+// the session starts, against the consent text version the prepare screen
+// showed. A start that fails afterwards leaves a consent for a session that
+// never ran, which the candidate can see and withdraw like any other.
+func (a interviewAdapter) recordImprovementConsent(ctx context.Context, userID, sessionID string) error {
+	if a.consents == nil {
+		return errors.New("interview: an improvement consent was given but nothing records it")
+	}
+	session, err := a.sessions.Get(ctx, sessionID, "practice", userID, "")
+	if errors.Is(err, interview.ErrNotFound) {
+		return api.ErrSessionMissing
+	}
+	if err != nil {
+		return err
+	}
+	version := session.ConsentVersion
+	if version == "" {
+		// A session from before consent texts were versioned. Said as such
+		// rather than given a version nobody showed the candidate.
+		version = "unrecorded"
+	}
+	return a.consents.GiveImprovementConsent(ctx, userID, sessionID, version)
 }
 
 // StartScreening runs the start command for the caller's own screening

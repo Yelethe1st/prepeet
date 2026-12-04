@@ -425,14 +425,34 @@ describe("starting", () => {
       expect(push).toHaveBeenCalledWith(`/session/${session.id}`),
     );
     // PRO-01: the switches as they stood, which arrived from the profile.
-    expect(api.startInterview).toHaveBeenCalledWith(session.id, {
-      captions: true,
-      push_to_talk: false,
-      extra_time: true,
-    });
+    expect(api.startInterview).toHaveBeenCalledWith(
+      session.id,
+      { captions: true, push_to_talk: false, extra_time: true },
+      false,
+    );
     // The grant is in the hand-off, ready for exactly one join.
     const stashed = sessionStorage.getItem(`prepeet.grant.${session.id}`);
     expect(stashed).toContain("tok-live");
+  });
+
+  it("sends the optional improvement consent only when the person switched it on", async () => {
+    vi.mocked(api.startInterview).mockRejectedValue(new Error("stop here"));
+    const user = userEvent.setup();
+    renderPrepare();
+
+    await openTheGate(user);
+    await user.click(
+      screen.getByRole("checkbox", { name: /let prepeet use this session/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /start interview/i }));
+
+    await waitFor(() =>
+      expect(api.startInterview).toHaveBeenCalledWith(
+        session.id,
+        expect.any(Object),
+        true,
+      ),
+    );
   });
 
   it("a start refusal shows the server's own words and navigates nowhere", async () => {

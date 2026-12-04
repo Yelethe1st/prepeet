@@ -59,6 +59,7 @@ describe("startInterview", () => {
       method: "POST",
       body: {
         adjustments: { captions: true, push_to_talk: false, extra_time: true },
+        improvement_consent: false,
       },
     });
   });

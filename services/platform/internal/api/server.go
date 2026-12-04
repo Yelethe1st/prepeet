@@ -44,6 +44,9 @@ type ServerConfig struct {
 	PersonalRequirements PersonalRequirements
 	// EvidenceBank serves the candidate's private written-up examples.
 	EvidenceBank EvidenceBank
+	// ImprovementConsents serves the optional improvement consent and its
+	// withdrawal (SEC-04).
+	ImprovementConsents ImprovementConsents
 	// SensitiveReads records access to restricted content, for the operations
 	// the contract declares auditable.
 	SensitiveReads SensitiveReadAuditor
@@ -149,6 +152,9 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 	if cfg.EvidenceBank == nil {
 		return nil, errors.New("api: an EvidenceBank is required")
 	}
+	if cfg.ImprovementConsents == nil {
+		return nil, errors.New("api: an ImprovementConsents is required")
+	}
 	if cfg.Settings == nil {
 		return nil, errors.New("api: a TenantConfiguration is required")
 	}
@@ -228,6 +234,10 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 	handlers.evidenceBank = evidenceBank{
 		authentication: &handlers.authentication,
 		bank:           cfg.EvidenceBank,
+	}
+	handlers.improvementConsents = improvementConsents{
+		authentication: &handlers.authentication,
+		consents:       cfg.ImprovementConsents,
 	}
 	handlers.settingsHandlers = settingsHandlers{
 		authentication: &handlers.authentication,
@@ -394,6 +404,7 @@ type server struct {
 	goalHandlers
 	personalRequirements
 	evidenceBank
+	improvementConsents
 	settingsHandlers
 	campaignHandlers
 	invitationHandlers

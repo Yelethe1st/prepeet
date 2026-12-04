@@ -58,6 +58,10 @@ export type StartedInterview = components["schemas"]["StartedInterview"];
  * The session records them before it starts, so the interviewer's pacing
  * and the live screen both honour them, and nothing can change them once
  * the interview is running.
+ *
+ * The improvement consent travels with them (SEC-04): off unless the person
+ * switched it on, recorded when they did, and withdrawable afterwards from
+ * the privacy page.
  */
 export type SessionAdjustments = components["schemas"]["SessionAdjustments"];
 
@@ -69,9 +73,10 @@ export type SessionAdjustments = components["schemas"]["SessionAdjustments"];
 export async function startInterview(
   sessionId: string,
   adjustments: SessionAdjustments,
+  improvementConsent = false,
 ): Promise<StartedInterview> {
   return apiFetch<StartedInterview>(`/interviews/${sessionId}/start`, {
     method: "POST",
-    body: { adjustments },
+    body: { adjustments, improvement_consent: improvementConsent },
   });
 }

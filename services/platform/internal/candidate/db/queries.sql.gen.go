@@ -157,6 +157,53 @@ func (q *Queries) GetProfile(ctx context.Context, userID string) (GetProfileRow,
 	return i, err
 }
 
+const improvementDecisions = `-- name: ImprovementDecisions :many
+SELECT session_id::text AS session_id, decision, consent_version, recorded_at
+FROM candidate.improvement_consents
+WHERE user_id = $1::uuid
+  AND ($2::uuid IS NULL OR session_id = $2::uuid)
+ORDER BY recorded_at, id
+`
+
+type ImprovementDecisionsParams struct {
+	UserID    string
+	SessionID *string
+}
+
+type ImprovementDecisionsRow struct {
+	SessionID      string
+	Decision       string
+	ConsentVersion string
+	RecordedAt     time.Time
+}
+
+// Every decision the owner made, oldest first, for the store to fold into
+// each session's standing. Filtered to one session when one is named.
+func (q *Queries) ImprovementDecisions(ctx context.Context, arg ImprovementDecisionsParams) ([]ImprovementDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, improvementDecisions, arg.UserID, arg.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ImprovementDecisionsRow{}
+	for rows.Next() {
+		var i ImprovementDecisionsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Decision,
+			&i.ConsentVersion,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertDocument = `-- name: InsertDocument :exec
 INSERT INTO candidate.documents
     (id, user_id, kind, version, storage_key, media_type, size_bytes, upload_id)
@@ -283,6 +330,31 @@ func (q *Queries) InsertFact(ctx context.Context, arg InsertFactParams) error {
 		arg.SpanEnd,
 		arg.Confidence,
 		arg.ExtractorVersion,
+	)
+	return err
+}
+
+const insertImprovementDecision = `-- name: InsertImprovementDecision :exec
+INSERT INTO candidate.improvement_consents (id, user_id, session_id, decision, consent_version)
+VALUES ($1::uuid, $2::uuid, $3::uuid,
+        $4::text, $5::text)
+`
+
+type InsertImprovementDecisionParams struct {
+	ID             string
+	UserID         string
+	SessionID      string
+	Decision       string
+	ConsentVersion string
+}
+
+func (q *Queries) InsertImprovementDecision(ctx context.Context, arg InsertImprovementDecisionParams) error {
+	_, err := q.db.Exec(ctx, insertImprovementDecision,
+		arg.ID,
+		arg.UserID,
+		arg.SessionID,
+		arg.Decision,
+		arg.ConsentVersion,
 	)
 	return err
 }

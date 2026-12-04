@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api/client";
 
-import { downloadDataExport, fileDataRequest, listDataRequests } from "./api";
+import {
+  downloadDataExport,
+  fileDataRequest,
+  listDataRequests,
+  listImprovementConsents,
+  withdrawImprovementConsent,
+} from "./api";
 
 vi.mock("@/lib/api/client", () => ({ apiFetch: vi.fn() }));
 
@@ -32,5 +38,25 @@ describe("the data-request calls", () => {
     vi.mocked(apiFetch).mockResolvedValue({} as never);
     await downloadDataExport("req-1");
     expect(apiFetch).toHaveBeenCalledWith("/me/data-requests/req-1/export");
+  });
+});
+
+describe("the improvement consent calls", () => {
+  it("lists the caller's consents", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({ consents: [] } as never);
+
+    expect(await listImprovementConsents()).toEqual([]);
+    expect(apiFetch).toHaveBeenCalledWith("/me/improvement-consents");
+  });
+
+  it("withdraws one session's consent", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({} as never);
+
+    await withdrawImprovementConsent("ses-1");
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/me/improvement-consents/ses-1/withdraw",
+      { method: "POST" },
+    );
   });
 });

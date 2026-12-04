@@ -188,7 +188,7 @@ func TestThePracticeRoutesDoNotActOnAScreeningInterview(t *testing.T) {
 	adapter := liveAdapter()
 	before := started(t)
 
-	if _, err := adapter.StartPractice(ctx, setup.candidate, sessionID, nil); !errors.Is(err, api.ErrSessionMissing) {
+	if _, err := adapter.StartPractice(ctx, setup.candidate, sessionID, nil, false); !errors.Is(err, api.ErrSessionMissing) {
 		t.Fatalf("practice start: err = %v, want missing", err)
 	}
 	if after := started(t); after != before {

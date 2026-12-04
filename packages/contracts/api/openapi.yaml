@@ -796,6 +796,55 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /me/improvement-consents:
+    get:
+      tags: [candidate]
+      operationId: listImprovementConsents
+      x-prepeet-capability: candidate.profile.read_own
+      summary: List the practice sessions the candidate let Prepeet learn from
+      description: |
+        Every practice session the candidate ever gave the optional
+        improvement consent for, with its standing now: permitted, or
+        withdrawn and when. The record is kept after a session is deleted,
+        because what somebody agreed to is evidence that outlives the data.
+      responses:
+        "200":
+          description: The candidate's improvement consents, most recently decided first.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImprovementConsentList"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /me/improvement-consents/{sessionId}/withdraw:
+    post:
+      tags: [candidate]
+      operationId: withdrawImprovementConsent
+      x-prepeet-capability: candidate.profile.write_own
+      summary: Withdraw the improvement consent for one practice session
+      description: |
+        From the moment this returns, the session may not be used to improve
+        Prepeet. The answer says in words what stopped and what was kept, and
+        why. A session with no consent standing, or somebody else's, is not
+        found.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: The consent, withdrawn, and the account of what that changed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImprovementWithdrawal"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /me/documents:
     get:
       tags: [candidate]
@@ -7878,6 +7927,47 @@ components:
       properties:
         adjustments:
           $ref: "#/components/schemas/SessionAdjustments"
+        improvement_consent:
+          type: boolean
+          description: |
+            The prepare screen's optional consent to use this session to
+            improve Prepeet. True records it; false or absent records
+            nothing, which is the default the screen promises.
+    ImprovementConsent:
+      type: object
+      required: [session_id, permitted, consent_version]
+      properties:
+        session_id: { type: string, format: uuid }
+        permitted:
+          type: boolean
+          description: Whether the session may be used to improve Prepeet now.
+        consent_version:
+          type: string
+          description: The consent text version the choice was made beside.
+        given_at: { type: string, format: date-time }
+        withdrawn_at:
+          type: string
+          format: date-time
+          description: When it was withdrawn, if it has been.
+    ImprovementConsentList:
+      type: object
+      required: [consents]
+      properties:
+        consents:
+          type: array
+          items: { $ref: "#/components/schemas/ImprovementConsent" }
+    ImprovementWithdrawal:
+      type: object
+      required: [consent, stopped, retained]
+      properties:
+        consent:
+          $ref: "#/components/schemas/ImprovementConsent"
+        stopped:
+          type: string
+          description: In words, what the withdrawal stopped.
+        retained:
+          type: string
+          description: In words, what was kept and why.
     InterviewSession:
       type: object
       required: [id, mode, state, config, recording_preference, consent_version, created_at]

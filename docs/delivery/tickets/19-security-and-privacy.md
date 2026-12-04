@@ -178,6 +178,36 @@ can and cannot undo.
 - [ ] The candidate is told, in writing, what was stopped and what was retained and why.
 - [ ] Consent records survive as evidence even after the data they governed is deleted.
 
+**The improvement consent, 2026-12-04.** The prepare screen has always asked whether a practice
+session may be used to improve Prepeet, off unless switched on, and promised "you can change your
+mind for past sessions at any time in privacy settings". The answer was never sent anywhere. That
+kept the default honest, since nothing used a session it should not have, but no yes was ever
+recorded and there was nowhere to change one's mind. Now:
+
+- Start carries the choice, and a yes is recorded against the consent text version the screen
+  showed (`candidate.improvement_consents`, migration 0092): one row per decision, given or
+  withdrawn, append-only by trigger and by revoked privilege, the latest row the standing.
+- The privacy page lists each session the person allowed and withdraws any of them
+  (`GET /me/improvement-consents`, `POST /me/improvement-consents/{sessionId}/withdraw`). The
+  answer says in words what stopped and what was kept and why, and the page shows those words.
+- `Store.ImprovementPermitted` is the one read any use of a session for improvement must make. It
+  reads the latest decision, so a withdrawal closes it at once. Nothing uses sessions for
+  improvement yet, which the withdrawal says rather than implying something was halted.
+- The record has no foreign key to the session. Deleting the session (0087) or the person's
+  practice (0088) leaves it as evidence, which the erasure report already lists as kept, and the
+  data export carries it.
+
+Proven against PostgreSQL: give, withdraw, and the gate answering no immediately afterwards; only
+a standing consent can be withdrawn; another person can neither read nor withdraw one; no update or
+delete is possible, even for the schema owner; nothing writes one under tenant context; and,
+through the server, a consent given at start is listed, withdrawn, exported, and still there after
+its session is erased.
+
+The boxes stay open because they cover every consent. For this one, all three hold. The recording
+consent is recorded on the session row and is erased with it, which the third box forbids, and it
+cannot be withdrawn mid-interview other than by ending the interview. Screening consents are
+SCR-02's, and their withdrawal is not built.
+
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 
 ---

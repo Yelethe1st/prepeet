@@ -42,3 +42,31 @@ export async function downloadDataExport(
 ): Promise<DataExport> {
   return apiFetch<DataExport>(`/me/data-requests/${requestId}/export`);
 }
+
+export type ImprovementConsent = components["schemas"]["ImprovementConsent"];
+export type ImprovementWithdrawal =
+  components["schemas"]["ImprovementWithdrawal"];
+
+/**
+ * The practice sessions the person let Prepeet learn from (SEC-04), each
+ * with its standing now.
+ */
+export async function listImprovementConsents(): Promise<ImprovementConsent[]> {
+  const list = await apiFetch<components["schemas"]["ImprovementConsentList"]>(
+    "/me/improvement-consents",
+  );
+  return list.consents;
+}
+
+/**
+ * Withdraws one session's improvement consent. The answer says in words what
+ * the withdrawal stopped and what it kept.
+ */
+export async function withdrawImprovementConsent(
+  sessionId: string,
+): Promise<ImprovementWithdrawal> {
+  return apiFetch<ImprovementWithdrawal>(
+    `/me/improvement-consents/${sessionId}/withdraw`,
+    { method: "POST" },
+  );
+}

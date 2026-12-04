@@ -3163,10 +3163,8 @@ func jobLines(description string) []string {
 func groundingFacts(facts []candidate.EffectiveFact) []interview.GroundingFact {
 	grounded := make([]interview.GroundingFact, 0, len(facts))
 	for _, fact := range facts {
-		var value string
-		if err := json.Unmarshal(fact.Value, &value); err != nil {
-			// A structured fact renders as its JSON, which is worse than
-			// nothing to say aloud, so it is skipped rather than read out.
+		value := spokenFact(fact)
+		if value == "" {
 			continue
 		}
 		grounded = append(grounded, interview.GroundingFact{
@@ -3177,6 +3175,41 @@ func groundingFacts(facts []candidate.EffectiveFact) []interview.GroundingFact {
 		})
 	}
 	return grounded
+}
+
+// factWords names, per kind, the field that says the fact in words.
+//
+// Extraction stores each fact as an object (a role's title, a skill's name, an
+// achievement's text) and a correction must be one too. A date range is left
+// out because a span of years is not a subject to ask about, and unparsed text
+// because it is what the extractor could not read: said aloud as a fact it
+// would be a guess about somebody's life presented as established.
+var factWords = map[string]string{
+	"role":        "title",
+	"skill":       "name",
+	"achievement": "text",
+}
+
+// spokenFact is a fact as the interviewer may say it, or empty when it is not
+// something to raise by name. A plain string is said as it is.
+func spokenFact(fact candidate.EffectiveFact) string {
+	var plain string
+	if err := json.Unmarshal(fact.Value, &plain); err == nil {
+		return strings.TrimSpace(plain)
+	}
+	field, speakable := factWords[fact.Kind]
+	if !speakable {
+		return ""
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(fact.Value, &object); err != nil {
+		return ""
+	}
+	var words string
+	if err := json.Unmarshal(object[field], &words); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(words)
 }
 
 // coverageLedger answers what happened to each competency, and why.

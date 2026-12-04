@@ -191,7 +191,7 @@ A candidate can get a copy of what is held about them, in a usable format, and c
 **Done when**
 - [ ] Export includes profile, documents, extracted facts, sessions, transcripts, evaluations and consents.
 - [ ] Export is delivered securely and expires.
-- [ ] Corrections propagate to the surfaces that used the incorrect fact.
+- [x] Corrections propagate to the surfaces that used the incorrect fact.
 
 **Export, 2026-12-03.** Filing an export request at `/privacy/requests` now assembles the person's
 copy at once (`cmd/api/export_assembler.go`) and stores it as the request's answer (migration 0086).
@@ -223,7 +223,25 @@ pointed to rather than included. A screening evaluation goes no further than the
 result page shows, which DEC-36 holds open for legal. And deeper records keep each module's field
 names rather than a designed schema. The second box stands, with one caveat: row-level security
 cannot hide a column, so an operator's purge policy would also admit reading a body. Closing that
-needs a second database role. The third box, corrections, is untouched.
+needs a second database role.
+
+**Corrections, 2026-12-04.** A fact extracted from a CV is used in two places a person sees: the
+profile's fact list, which shows the extraction and the correction side by side, and the practice
+interview, whose interviewer is told what the CV says so it can ask about it. The interview reads
+the effective facts, which serve a correction in place of the extraction and leave a rejected
+fact out, from the moment the review lands. An interview that already ran keeps what it was told,
+because that is the record of what happened in it (the brief pinning tests). The export carries
+both the original and the correction, since the copy is of what is held.
+
+Proving it end to end found that it had never worked. The mapping from facts to the interviewer's
+brief read each value as a bare string and skipped anything else, but extraction stores every
+fact as an object (a role's title, a skill's name) and a correction must be one too. Every real
+fact was skipped, so no practice interview had ever been grounded in a CV, and the tests that said
+otherwise built their facts as strings. Each kind is now said in its own words, and date ranges
+and unparsed text are left out as nothing to ask about by name
+(`cmd/api/grounding_facts_test.go`). Proven against PostgreSQL through the real document store: a
+candidate corrects a misread skill and rejects a role they never held, and the next interview is
+told the correction and not the role (`fact_correction_integration_test.go`).
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 

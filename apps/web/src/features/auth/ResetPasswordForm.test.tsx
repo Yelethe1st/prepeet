@@ -56,24 +56,24 @@ describe("ResetPasswordForm", () => {
     renderForm();
 
     expect(
-      screen.getByText(/at least 12 characters — not met/i),
+      screen.getByText(/at least 12 characters: not met/i),
     ).toBeInTheDocument();
     await userEvent.type(
       screen.getByLabelText(/^new password$/i),
       strongPassword,
     );
     expect(
-      screen.getByText(/at least 12 characters — met/i),
+      screen.getByText(/at least 12 characters: met/i),
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText(/both entries match — not met/i),
+      screen.getByText(/both entries match: not met/i),
     ).toBeInTheDocument();
     await userEvent.type(
       screen.getByLabelText(/^confirm new password$/i),
       strongPassword,
     );
-    expect(screen.getByText(/both entries match — met/i)).toBeInTheDocument();
+    expect(screen.getByText(/both entries match: met/i)).toBeInTheDocument();
   });
 
   it("claims only the rules the server enforces", () => {

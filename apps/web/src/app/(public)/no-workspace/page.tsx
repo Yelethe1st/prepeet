@@ -39,7 +39,7 @@ export default function NoWorkspacePage() {
     >
       <p>
         Your account is fine. It just is not a member of any organisation&apos;s
-        workspace right now — memberships end when an organisation removes
+        workspace right now. Memberships end when an organisation removes
         someone, and begin with an invitation from one.
       </p>
       <p>

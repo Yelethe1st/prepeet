@@ -73,7 +73,7 @@ function AccessDenied() {
       factsTitle="What was requested, and why it was refused"
     >
       <p>
-        Nothing has gone wrong with your account — this one route is closed to
+        Nothing has gone wrong with your account. This one route is closed to
         your session. If you need it, your workspace admin can grant the
         capability named below.
       </p>

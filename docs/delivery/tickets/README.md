@@ -33,6 +33,9 @@ satisfies its checklist but not these is not finished.
 - **Documented.** Every exported type, function, endpoint, workflow and component carries documentation
   that says which rule it enforces and which invariant it protects. Documentation completeness is a
   build gate. See [PLT-11](02-platform-foundation.md#plt-11--establish-and-enforce-code-documentation-standards).
+- **Copy reviewed.** Every candidate-facing ticket has its new and changed copy read in place
+  against [content-rules.md](../../product/content-rules.md), using the four review questions
+  there. The rules a machine can check run with the web suite; the review is the rest.
 - **Ported, not redesigned.** UI work carries the design across from the HTML prototype in
   [`/screens`](../../../screens) rather than reinterpreting it, including its copy and its states. See
   [WEB-06](05-web-foundation.md#web-06--port-every-prototype-screen-to-nextjs-with-verified-parity).

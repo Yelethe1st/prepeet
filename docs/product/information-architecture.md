@@ -96,3 +96,6 @@ Target WCAG 2.2 AA: skip links, landmarks, logical headings, visible focus, full
 - “Contradiction” means clarification is needed.
 - “Insufficient evidence” describes coverage, not candidate quality.
 
+The long form, with examples of what to write and what not to, and the five prohibited
+interpretations of confidence as copy rules, is [content-rules.md](content-rules.md).
+

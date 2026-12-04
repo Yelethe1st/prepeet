@@ -112,12 +112,11 @@ export function ResetPasswordForm({
       >
         <li>
           <span aria-hidden="true">{longEnough ? "✓" : "•"}</span> At least{" "}
-          {MINIMUM_PASSWORD_LENGTH} characters —{" "}
-          {longEnough ? "met" : "not met"}
+          {MINIMUM_PASSWORD_LENGTH} characters: {longEnough ? "met" : "not met"}
         </li>
         <li>
           <span aria-hidden="true">{matches ? "✓" : "•"}</span> Both entries
-          match — {matches ? "met" : "not met"}
+          match: {matches ? "met" : "not met"}
         </li>
       </ul>
 

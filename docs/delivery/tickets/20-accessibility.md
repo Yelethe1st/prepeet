@@ -140,9 +140,22 @@ platform copy is operational. "Unverified" never implies false, "insufficient ev
 poor.
 
 **Done when**
-- [ ] Content rules are documented with examples of what to write and what not to.
-- [ ] The prohibited interpretations from DEC-12 appear as explicit copy rules.
-- [ ] Copy review is part of the definition of done for every candidate-facing ticket.
+- [x] Content rules are documented with examples of what to write and what not to.
+- [x] The prohibited interpretations from DEC-12 appear as explicit copy rules.
+- [x] Copy review is part of the definition of done for every candidate-facing ticket.
+
+**Done, 2026-12-04.** [content-rules.md](../../product/content-rules.md) is the long form of the
+information-architecture rules: per audience, with tables of what to write and what not to, what
+the evidence words mean, and ADR-0015's five prohibited interpretations each as a rule with a
+right and a wrong example. The definition of done now includes copy review against its four
+questions. Five of the rules can be checked without judgement, and are, on every web test run:
+`src/content-rules.test.ts` parses every string literal and piece of JSX text, not comments, and
+fails on an em dash, a probability of success, a ranking against other people, a percentage on
+confidence, absence read as weakness, or unverified read as false. Each rule proves it catches its
+own wrong example and passes its right one, and lets a negation through, because "never as a poor
+answer" is the rule being kept. Its first run found four em dashes in product copy, now gone. The
+comparability rule (interpretation 2) is left to review: it is a property of what a screen puts
+side by side, which a string cannot show.
 
 **Spec** [information-architecture.md](../../product/information-architecture.md)
 

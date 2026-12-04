@@ -288,6 +288,111 @@ describe("the candidate's own endings reach the interviewer", () => {
   });
 });
 
+describe("noticing that nobody may be listening (RTC-07)", () => {
+  it("names a weak connection on screen and records it in the timeline", async () => {
+    freshGrant();
+    const handlers = new Map<string, Set<(...args: unknown[]) => void>>();
+    const room = {
+      localParticipant: {
+        identity: "user-1",
+        setMicrophoneEnabled: async () => undefined,
+      },
+      remoteParticipants: new Map([
+        ["interviewer", { identity: "interviewer" }],
+      ]),
+      on(event: string, handler: (...args: unknown[]) => void) {
+        if (!handlers.has(event)) handlers.set(event, new Set());
+        handlers.get(event)?.add(handler);
+        return room;
+      },
+      off(event: string, handler: (...args: unknown[]) => void) {
+        handlers.get(event)?.delete(handler);
+        return room;
+      },
+    };
+    connectLive.mockResolvedValue({
+      room: room as unknown as LiveConnection["room"],
+      end: async () => undefined,
+    });
+    vi.mocked(liveApi.getInterview).mockResolvedValue({
+      id: "ses-1",
+      mode: "practice",
+      state: "in_progress",
+      config: { minutes: 15 },
+    } as Awaited<ReturnType<typeof liveApi.getInterview>>);
+    vi.mocked(liveApi.sendEvents).mockResolvedValue({
+      accepted_sequence: 0,
+      outcomes: [],
+    });
+
+    render(<LiveScreen sessionId="ses-1" />);
+    await screen.findByRole("timer");
+    act(() => {
+      for (const handler of handlers.get("connectionQualityChanged") ?? []) {
+        handler("poor", { identity: "user-1" });
+      }
+    });
+
+    expect(
+      await screen.findByText("Connection unstable", { selector: "span" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(liveApi.sendEvents)
+          .mock.calls.flatMap(([, , events]) => events),
+      ).toContainEqual(
+        expect.objectContaining({
+          type: "connection.degraded",
+          payload: { interviewer: "present", connection: "unstable" },
+        }),
+      ),
+    );
+  });
+
+  it("stops watching the room when the screen goes", async () => {
+    freshGrant();
+    const handlers = new Map<string, Set<unknown>>();
+    const room = {
+      localParticipant: {
+        identity: "user-1",
+        setMicrophoneEnabled: async () => undefined,
+      },
+      remoteParticipants: new Map(),
+      on(event: string, handler: unknown) {
+        if (!handlers.has(event)) handlers.set(event, new Set());
+        handlers.get(event)?.add(handler);
+        return room;
+      },
+      off(event: string, handler: unknown) {
+        handlers.get(event)?.delete(handler);
+        return room;
+      },
+    };
+    connectLive.mockResolvedValue({
+      room: room as unknown as LiveConnection["room"],
+      end: async () => undefined,
+    });
+    vi.mocked(liveApi.getInterview).mockResolvedValue({
+      id: "ses-1",
+      mode: "practice",
+      state: "in_progress",
+      config: {},
+    } as Awaited<ReturnType<typeof liveApi.getInterview>>);
+    vi.mocked(liveApi.sendEvents).mockResolvedValue({
+      accepted_sequence: 0,
+      outcomes: [],
+    });
+
+    const { unmount } = render(<LiveScreen sessionId="ses-1" />);
+    await screen.findByRole("timer");
+    expect(handlers.get("participantDisconnected")?.size).toBe(1);
+    unmount();
+
+    expect(handlers.get("participantDisconnected")?.size).toBe(0);
+  });
+});
+
 describe("leaving releases everything", () => {
   it("the end button confirms mode-aware, ends the connection, seals at the cursor, and lands on the receipt", async () => {
     freshGrant();

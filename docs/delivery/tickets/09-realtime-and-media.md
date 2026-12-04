@@ -234,8 +234,32 @@ The provider slows, drops, or fails mid-answer. Decide and implement what the ca
 make sure the session is recoverable or honestly terminated.
 
 **Done when**
-- [ ] Degradation is detected and surfaced before the candidate is left talking to nothing.
-- [ ] A provider outage produces a recoverable session or a clean interruption record, never silent data loss.
+- [x] Degradation is detected and surfaced before the candidate is left talking to nothing.
+- [x] A provider outage produces a recoverable session or a clean interruption record, never silent data loss.
 - [ ] The behaviour is exercised in a fault-injection test, not only reasoned about.
+
+**Detection and the honest ending, 2026-12-04.** A dropped connection was already RTC-03's. The
+case it could not see is a connection that is up with nobody on the other end: the agent crashed,
+stalled, or never joined, and the candidate answered into silence until the deadline sealed the
+session. `lib/rtc/health.ts` watches the room for the interviewer's presence and the candidate's
+own connection quality. An interviewer gone for longer than ADR-0012's twenty-second blip, or not
+yet joined after it, is reported; a poor or lost connection is reported at once. The live screen
+names each in words: the prototype's "Connection unstable" state is ported with its announcement,
+and an absent interviewer gets a banner (not in the prototype; noted under WEB-06) that says it
+is not the candidate's doing, that everything said is kept, and that the clock is paused, which
+it is. Each change is recorded as `connection.degraded` with the interviewer present or absent
+and the connection stable or unstable, so the evidence shows an interview with nobody listening
+rather than a candidate who went quiet.
+
+The interviewer can come back into the same session, and the interview carries on: that is the
+recoverable path. If it does not and the candidate ends the interview, a practice session is
+sealed as `provider_failure` rather than as the candidate's choice (DEC-40), which the completion
+screen already words as a break on our side. Screening records the absence in the timeline but
+does not yet change the seal, because the reading is the browser's word.
+
+The third box stays open. The faults are injected at the room's event surface (participants
+leaving, quality turning poor) and at the stored timeline (absence readings around the final
+cursor), and both are tested. Nothing yet kills a real agent in the running stack and watches the
+browser notice, which is what the box asks for.
 
 **Spec** [realtime-protocol.md](../../architecture/realtime-protocol.md) · [disaster-recovery.md](../../operations/disaster-recovery.md)

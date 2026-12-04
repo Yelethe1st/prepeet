@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/shared/components";
+import type { LiveHealth } from "@/lib/rtc/health";
 import type { Speaker } from "@/lib/rtc/speakers";
 
 import { emptyCaptions, foldCaptions, type CaptionState } from "./captions";
@@ -47,6 +48,7 @@ export function InterviewSurface({
   mic,
   subscribeSpeakers,
   paused,
+  health,
   onEndConfirmed,
   onDoneSpeaking,
   onDoneAnswering,
@@ -63,6 +65,12 @@ export function InterviewSurface({
   subscribeSpeakers: (onChange: (speaker: Speaker) => void) => () => void;
   /** True while recovery runs: the timer stops with the connection. */
   paused: boolean;
+  /**
+   * RTC-07's readings from the room: whether the interviewer is there and
+   * whether the candidate's own connection is holding. Absent reads as
+   * healthy.
+   */
+  health?: LiveHealth;
   onEndConfirmed: () => void;
   /**
    * Called when the candidate releases push-to-talk, which is them saying
@@ -185,13 +193,32 @@ export function InterviewSurface({
   // The clock: one honest second at a time while the interview runs.
   // Reconnecting does not count against the candidate, so the tick pauses
   // with the connection (SES-05's rule, rendered).
+  //
+  // An interviewer who has stopped responding stops it too (RTC-07): the
+  // ADR's position is that the interview pauses rather than continuing
+  // degraded, and minutes spent talking to nobody are not interview time.
+  const interviewerAbsent = health?.interviewerAbsent ?? false;
+  const unstable = health?.unstable ?? false;
+  const clockStopped = paused || interviewerAbsent;
   useEffect(() => {
-    if (paused) {
+    if (clockStopped) {
       return;
     }
     const timer = setInterval(() => setElapsed((now) => now + 1), 1000);
     return () => clearInterval(timer);
-  }, [paused]);
+  }, [clockStopped]);
+
+  // The prototype's announcement for an unstable connection, said once per
+  // change rather than on every render. Adjusted while rendering rather
+  // than in an effect, so the announcement lands in the same render as the
+  // pill that says it.
+  const [heardUnstable, setHeardUnstable] = useState(false);
+  if (unstable !== heardUnstable) {
+    setHeardUnstable(unstable);
+    if (unstable) {
+      setAnnouncement("Connection unstable. Audio may drop for a moment.");
+    }
+  }
 
   useEffect(() => {
     if (
@@ -370,14 +397,56 @@ export function InterviewSurface({
         <span role="status" className="flex items-center gap-2">
           <span
             aria-hidden="true"
-            className={`inline-block size-2 rounded-full ${paused ? "bg-danger" : "bg-success"}`}
+            className={`inline-block size-2 rounded-full ${
+              paused
+                ? "bg-danger"
+                : interviewerAbsent || unstable
+                  ? "bg-warning"
+                  : "bg-success"
+            }`}
           />
-          {paused ? "Reconnecting…" : "Connected"}
+          {paused
+            ? "Reconnecting…"
+            : interviewerAbsent
+              ? "Interviewer not responding"
+              : unstable
+                ? "Connection unstable"
+                : "Connected"}
         </span>
         <span className="ml-auto">
           <HelpMenu isScreening={isScreening} />
         </span>
       </div>
+
+      {/* RTC-07: not in the prototype, which never shows an interviewer
+          that has gone. Recorded under WEB-06. The words carry the three
+          things a person needs: it is not them, nothing is lost, and what
+          to do now. */}
+      {interviewerAbsent && !paused ? (
+        <div
+          role="alert"
+          className="rounded-md border border-warning-border bg-warning-soft px-4 py-3 text-sm text-warning-fg"
+        >
+          <p className="font-semibold">
+            The interviewer has stopped responding.
+          </p>
+          <p className="mt-1">
+            This is a problem on our side, not something you did. Everything you
+            have said is kept, and the clock is paused. Stay on this page: if
+            the interviewer comes back, the interview carries on from where it
+            stopped.
+          </p>
+          {isScreening ? null : (
+            // True only for practice: ending now seals the session as
+            // stopped by a fault on our side (DEC-40), not as the
+            // candidate's choice.
+            <p className="mt-1">
+              If you would rather stop, end the interview. It will be recorded
+              as ended by a fault on our side, not by you.
+            </p>
+          )}
+        </div>
+      ) : null}
 
       {/* ── Stage ── */}
       <div className="flex flex-col items-center gap-1 text-center">

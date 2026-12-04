@@ -1140,6 +1140,32 @@ func (q *Queries) InterruptionsForSession(ctx context.Context, sessionID string)
 	return items, nil
 }
 
+const latestDegradation = `-- name: LatestDegradation :one
+SELECT coalesce(payload->>'interviewer', '')::text AS interviewer
+FROM interview.control_events
+WHERE session_id = $1::uuid
+  AND event_type = 'connection.degraded'
+  AND (connection_epoch, sequence) <= ($2::integer, $3::integer)
+ORDER BY connection_epoch DESC, sequence DESC
+LIMIT 1
+`
+
+type LatestDegradationParams struct {
+	SessionID string
+	Epoch     int32
+	Sequence  int32
+}
+
+// The last health reading the browser recorded at or before a cursor
+// (RTC-07). Only the interviewer's presence is read from it: whether the
+// candidate was talking to nobody when they ended the interview.
+func (q *Queries) LatestDegradation(ctx context.Context, arg LatestDegradationParams) (string, error) {
+	row := q.db.QueryRow(ctx, latestDegradation, arg.SessionID, arg.Epoch, arg.Sequence)
+	var interviewer string
+	err := row.Scan(&interviewer)
+	return interviewer, err
+}
+
 const listMediaTracks = `-- name: ListMediaTracks :many
 SELECT id::text AS id, track, storage_key, egress_id, state, digest,
        size_bytes, created_at, resolved_at

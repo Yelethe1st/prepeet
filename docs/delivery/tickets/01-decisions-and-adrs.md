@@ -1213,3 +1213,36 @@ author.
 - [ ] The targets are reviewed per role by somebody who hires for it.
 
 **Spec** [practice-mode.md](../../product/practice-mode.md)
+
+---
+
+### DEC-40 · Decide what ending an interview whose interviewer has gone records
+
+**Depends on** DEC-06, RTC-07 · **Blocks** RTC-07's second box for screening · **Provisional** 2026-12-04
+
+The live room now notices when the interviewer has been out of the room for longer than
+ADR-0012's twenty-second blip, says so, stops the clock, and records `connection.degraded` with
+the interviewer marked absent. A candidate in that state who ends the interview was, until now,
+sealed as `candidate`: the record said they chose to stop, and whatever the plan never asked read
+as their doing.
+
+**In practice, the ending is sealed as `provider_failure`.** When the candidate's own completion
+lands and the last health reading at or before their final cursor says the interviewer was absent,
+the seal records `provider_failure` with the candidate as the actor. They pressed end; the system
+is why. The completion screen already words that ending as a break on our side, and the live
+banner tells a practice candidate before they press it.
+
+**In screening, the reading does not change the seal yet.** The reading is the browser's, which
+is the candidate's word. In practice that word only shapes their own record. In screening it would
+decide how a recruiter sees the ending and what re-invitation it might earn, and that wants
+corroboration from the server's side of the room (the agent's own activity, or the SFU's
+participant list) before it counts. Until that exists the screening banner promises nothing
+about how the ending is recorded, and the absence events are in the timeline for a reviewer to
+see.
+
+**Done when**
+- [x] A practice ending under an absent interviewer is sealed as `provider_failure`, at the final cursor.
+- [ ] The server corroborates an absence independently of the browser, and screening adopts the same rule.
+- [ ] The owner confirms or replaces this position.
+
+**Spec** [0012-livekit-carries-live-voice.md](../../architecture/decisions/0012-livekit-carries-live-voice.md)

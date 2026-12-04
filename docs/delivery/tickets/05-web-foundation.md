@@ -390,4 +390,11 @@ readiness is held back mainly by having two examples instead of six", is not por
 false here: readiness is computed from evaluated sessions and never from this bank, which is the
 promise the banner above the list makes.
 
+**An addition, 2026-12-04: the live screen when nobody is listening.** The prototype's
+"Connection unstable" pill state and its announcement are ported as they are. The banner for an
+interviewer who has stopped responding is new: the prototype never shows an interviewer that has
+gone, and RTC-07 requires the candidate to be told before they are left talking to nothing. It
+uses the warning tone and names three things: it is not the candidate's doing, nothing said is
+lost, and what to do now.
+
 **Spec** [information-architecture.md](../../product/information-architecture.md)

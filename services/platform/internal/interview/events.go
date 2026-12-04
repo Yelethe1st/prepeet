@@ -490,6 +490,31 @@ func (e *Events) CursorOf(ctx context.Context, session Session, epoch int) (int,
 	return e.cursor(ctx, db.New(tx), session.ID, epoch)
 }
 
+// InterviewerAbsentAt answers whether the last health reading at or before
+// a cursor said the interviewer was gone (RTC-07). No reading is present:
+// the browser records one only when something changes, and an interview
+// that never recorded a problem had none it could see.
+func (e *Events) InterviewerAbsentAt(ctx context.Context, session Session, epoch, sequence int) (bool, error) {
+	tx, err := e.store.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("interview: beginning health read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return false, err
+	}
+	interviewer, err := db.New(tx).LatestDegradation(ctx, db.LatestDegradationParams{
+		SessionID: session.ID, Epoch: int32(epoch), Sequence: int32(sequence),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("interview: reading health: %w", err)
+	}
+	return interviewer == "absent", nil
+}
+
 // Replay answers everything after a cursor, in the one authoritative order.
 // Replaying twice from the same cursor answers identically; that property
 // is what the client rebuilds itself on after a reconnect.

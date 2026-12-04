@@ -11,6 +11,11 @@ import {
   type LiveConnection,
 } from "@/lib/rtc/connection";
 import { consumeGrant } from "@/lib/rtc/grant";
+import {
+  observeHealth,
+  type HealthRoom,
+  type LiveHealth,
+} from "@/lib/rtc/health";
 import { Recovery, type RecoveryPhase } from "@/lib/rtc/recovery";
 import {
   observeSpeakers,
@@ -165,6 +170,14 @@ export function LiveScreen({
   const timeline = useRef<Timeline | null>(null);
   const recovery = useRef<Recovery | null>(null);
   const claim = useRef<Claim | null>(null);
+  // RTC-07: whether anybody is listening. Watched per connection, so a
+  // recovery's fresh room gets a fresh watcher and a fresh reading.
+  const [health, setHealth] = useState<LiveHealth | undefined>(undefined);
+  const stopHealth = useRef<(() => void) | null>(null);
+  const stopWatching = useCallback((): void => {
+    stopHealth.current?.();
+    stopHealth.current = null;
+  }, []);
 
   // What the surface needs from the room: the microphone, and who the SFU
   // hears. Both indirect through the ref so a recovery's fresh connection
@@ -244,6 +257,34 @@ export function LiveScreen({
         throw new ConnectionFailure("unreachable", new Error("cancelled"));
       }
       connection.current = live;
+      watchHealth(live);
+    };
+
+    // Each change in health is shown and recorded. The record is the
+    // timeline's existing connection.degraded event, so an interview that
+    // ran with nobody listening says so in its own evidence rather than
+    // reading as a candidate who went quiet.
+    const watchHealth = (live: LiveConnection): void => {
+      stopWatching();
+      setHealth(undefined);
+      const room = live.room as unknown as Partial<HealthRoom>;
+      if (!room.remoteParticipants || !room.localParticipant?.identity) {
+        // A room with no participant surface cannot be watched; the screen
+        // stays on its plain connected state, which is at least honest.
+        return;
+      }
+      stopHealth.current = observeHealth(room as HealthRoom, "interviewer", {
+        // No cancelled guard: every path that cancels stops this watcher
+        // first, so a reading never arrives after the screen has gone.
+        onChange: (next) => {
+          setHealth(next);
+          timeline.current?.record("connection.degraded", {
+            interviewer: next.interviewerAbsent ? "absent" : "present",
+            connection: next.unstable ? "unstable" : "stable",
+          });
+          void timeline.current?.flush().catch(() => undefined);
+        },
+      });
     };
 
     // Opens the control timeline at the epoch the server says this
@@ -401,6 +442,7 @@ export function LiveScreen({
 
     return () => {
       cancelled = true;
+      stopWatching();
       recovery.current?.cancel();
       claim.current?.release();
       claim.current = null;
@@ -409,7 +451,7 @@ export function LiveScreen({
       void connection.current?.end();
       connection.current = null;
     };
-  }, [sessionId, routes]);
+  }, [sessionId, routes, stopWatching]);
 
   useEffect(() => {
     if (phase.kind !== "live") return;
@@ -433,6 +475,7 @@ export function LiveScreen({
         // The agent and deadline timer can seal without a browser command.
         // Observe that seal; sending another completion would misattribute it.
         cancelled = true;
+        stopWatching();
         recovery.current?.cancel();
         setRecovering(null);
         const live = connection.current;
@@ -454,9 +497,10 @@ export function LiveScreen({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [phase.kind, router, sessionId, routes]);
+  }, [phase.kind, router, sessionId, routes, stopWatching]);
 
   const endInterview = async (): Promise<void> => {
+    stopWatching();
     recovery.current?.cancel();
     setRecovering(null);
     // The goodbye is a durable event; best effort, because leaving must
@@ -620,6 +664,7 @@ export function LiveScreen({
           mic={micControl}
           subscribeSpeakers={subscribeSpeakers}
           paused={recovering !== null}
+          health={health}
           onEndConfirmed={() => void endInterview()}
           // Releasing the key is the candidate saying they have finished,
           // and the assembler closes their turn on it rather than waiting

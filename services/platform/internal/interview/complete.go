@@ -288,8 +288,28 @@ func (c *Completer) Seal(ctx context.Context, request SealRequest) (Receipt, err
 		cursor = &Cursor{Epoch: session.ConnectionEpoch, Sequence: accepted}
 	}
 
-	return c.complete(ctx, session, cursor.Epoch, cursor.Sequence,
-		request.Origin.actorFor(session.CandidateID), request.Origin)
+	origin, actor := request.Origin, request.Origin.actorFor(session.CandidateID)
+	if origin == SealByCandidate && session.Mode == "practice" {
+		// RTC-07: a candidate who ends the interview while their own room
+		// says the interviewer is gone did not choose to stop; the system
+		// failed them. The act is still theirs, so the actor stays the
+		// candidate, and the origin says why the interview ended.
+		//
+		// Practice only, provisionally (DEC-40). Here the reading only
+		// changes the candidate's own record. In screening the same
+		// reading would be the candidate's word deciding how a recruiter
+		// sees the ending, which wants corroboration from the server's
+		// side of the room before it counts.
+		absent, err := c.events.InterviewerAbsentAt(ctx, session, cursor.Epoch, cursor.Sequence)
+		if err != nil {
+			return Receipt{}, err
+		}
+		if absent {
+			origin = SealByProviderFailure
+		}
+	}
+
+	return c.complete(ctx, session, cursor.Epoch, cursor.Sequence, actor, origin)
 }
 
 // complete is the sealing path every ending shares, once the session has been

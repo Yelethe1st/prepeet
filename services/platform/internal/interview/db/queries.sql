@@ -616,3 +616,15 @@ SET practice_captions = sqlc.arg(captions)::boolean,
     practice_push_to_talk = sqlc.arg(push_to_talk)::boolean,
     practice_extra_time = sqlc.arg(extra_time)::boolean
 WHERE id = sqlc.arg(id)::uuid AND mode = 'practice' AND state = 'ready';
+
+-- name: LatestDegradation :one
+-- The last health reading the browser recorded at or before a cursor
+-- (RTC-07). Only the interviewer's presence is read from it: whether the
+-- candidate was talking to nobody when they ended the interview.
+SELECT coalesce(payload->>'interviewer', '')::text AS interviewer
+FROM interview.control_events
+WHERE session_id = sqlc.arg(session_id)::uuid
+  AND event_type = 'connection.degraded'
+  AND (connection_epoch, sequence) <= (sqlc.arg(epoch)::integer, sqlc.arg(sequence)::integer)
+ORDER BY connection_epoch DESC, sequence DESC
+LIMIT 1;

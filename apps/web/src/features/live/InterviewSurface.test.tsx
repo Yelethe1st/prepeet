@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { LiveHealth } from "@/lib/rtc/health";
 import type { Speaker } from "@/lib/rtc/speakers";
 
 import { InterviewSurface } from "./InterviewSurface";
@@ -79,6 +80,7 @@ function renderSurface(
   overrides: {
     mode?: "practice" | "screening";
     adjustments?: liveApi.SurfaceSession["adjustments"];
+    health?: LiveHealth;
     paused?: boolean;
     onEndConfirmed?: () => void;
     onDoneSpeaking?: () => void;
@@ -109,6 +111,7 @@ function renderSurface(
         return () => undefined;
       }}
       paused={overrides.paused ?? false}
+      health={overrides.health}
       onEndConfirmed={overrides.onEndConfirmed ?? (() => undefined)}
     />,
   );
@@ -273,6 +276,79 @@ describe("every state is words", () => {
       vi.advanceTimersByTime(5_000);
     });
     expect(screen.getByRole("timer")).toHaveTextContent("00:00 / 40:00");
+  });
+});
+
+describe("when nobody may be listening (RTC-07)", () => {
+  it("names an unstable connection in words and announces it", async () => {
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+
+    renderSurface({ health: { interviewerAbsent: false, unstable: true } });
+
+    expect(
+      await screen.findByText("Connection unstable", { selector: "span" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("announcer")).toHaveTextContent(
+      "Connection unstable. Audio may drop for a moment.",
+    );
+  });
+
+  it("says the interviewer has stopped responding, that it is not the candidate's doing, and stops the clock", async () => {
+    vi.useFakeTimers();
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+
+    renderSurface({ health: { interviewerAbsent: true, unstable: false } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /the interviewer has stopped responding/i,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /not something you did/i,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /everything you have said is kept/i,
+    );
+    expect(
+      screen.getByText("Interviewer not responding", { selector: "span" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /recorded as ended by a fault on our side, not by you/i,
+    );
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(screen.getByRole("timer")).toHaveTextContent("00:00 / 40:00");
+  });
+
+  it("promises screening nothing about how its ending is recorded", async () => {
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+
+    renderSurface({
+      mode: "screening",
+      health: { interviewerAbsent: true, unstable: false },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /the interviewer has stopped responding/i,
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      /fault on our side/i,
+    );
+  });
+
+  it("says nothing extra when all is well", async () => {
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+
+    renderSurface({ health: { interviewerAbsent: false, unstable: false } });
+    await screen.findByText("Ravi");
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Connected", { selector: "span" }),
+    ).toBeInTheDocument();
   });
 });
 

@@ -86,11 +86,18 @@ func TestExtractionRunsOnARealTemporalServerAndSurvivesAFailedAttempt(t *testing
 		t.Fatal(err)
 	}
 	defer admin.Close(ctx)
+	// A person of its own: the package's shared fixtures already hold a first
+	// CV, and a document's version is unique per person.
+	owner := id.New().String()
+	if _, err := admin.Exec(ctx, `INSERT INTO identity.users (id, email) VALUES ($1, $2)`,
+		owner, owner+"@example.com"); err != nil {
+		t.Fatalf("seeding the person: %v", err)
+	}
 	documentID := id.New().String()
 	if _, err := admin.Exec(ctx, `INSERT INTO candidate.documents
 		(id, user_id, kind, version, storage_key, media_type, size_bytes, state, extraction_state)
 		VALUES ($1, $2, 'cv', 1, $3, 'application/pdf', 2048, 'stored', 'pending')`,
-		documentID, amaraID, "candidate/"+amaraID+"/document/"+documentID); err != nil {
+		documentID, owner, "candidate/"+owner+"/document/"+documentID); err != nil {
 		t.Fatalf("seeding the document: %v", err)
 	}
 
@@ -120,7 +127,7 @@ func TestExtractionRunsOnARealTemporalServerAndSurvivesAFailedAttempt(t *testing
 	}
 	defer runner.Stop()
 
-	input := candidate.ExtractionInput{DocumentID: documentID, CandidateID: amaraID}
+	input := candidate.ExtractionInput{DocumentID: documentID, CandidateID: owner}
 	run, err := temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID: "extract-" + documentID, TaskQueue: candidate.ExtractionTaskQueue,
 	}, candidate.ExtractionWorkflow, input)

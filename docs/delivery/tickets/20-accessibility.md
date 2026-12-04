@@ -158,6 +158,21 @@ case, not the edge case.
 **Done when**
 - [ ] The journey completes on real devices over a constrained mobile network.
 - [ ] Interruptions typical of mobile — a call, a lock screen, a network handover — are recoverable.
-- [ ] No candidate surface scrolls horizontally at 320px.
+- [x] No candidate surface scrolls horizontally at 320px.
+
+**The third box, 2026-12-04.** The public screens and the shell were already measured; the
+screens a candidate reads once signed in were not. `e2e/candidate-layout.spec.ts` visits thirteen
+of them at 320px and at desktop width: the dashboard, practice history, the wizard, the profile,
+progress, skills, goals, and a session's prepare, live, complete, results, coaching and delivery
+screens. The API is answered from `e2e/candidate-fixtures.ts`, typed against the generated
+contract, with every string at the longest plausible length, and the test fails if a screen asks
+for anything the fixtures do not answer. Its first run found two real overflows, both fixed: the
+shared Badge was `nowrap`, so a long competency name pushed the results screen to 348px, and the
+confidence check's row of five choices was 4px wider than its card on the prepare and complete
+screens. The live screen is measured in the state a candidate reaches with no room to join; its
+conversation surface needs a media server and an agent, which a layout test should not, and is
+not yet measured at 320px. That is the one candidate surface this box does not cover, and A11Y-07's
+real-device pass is where it gets measured. The first two boxes need real devices and networks and
+stay open.
 
 **Spec** [product-requirements.md](../../product/product-requirements.md)

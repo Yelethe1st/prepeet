@@ -59,7 +59,9 @@ export function ConfidenceCheck({
       <p className="text-xs text-fg-3">
         Optional. Only you see this, and it is never used to judge your answers.
       </p>
-      <div className="mt-3 flex items-center gap-2">
+      {/* Wraps rather than overflowing: at 320px the two end labels and
+          five choices are a few pixels wider than the card (A11Y-07). */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <span aria-hidden="true" className="text-xs text-fg-3">
           Not at all
         </span>

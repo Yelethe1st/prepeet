@@ -37,6 +37,18 @@ describe("a badge", () => {
     }
   });
 
+  it("is never wider than where it sits, so a long label wraps", () => {
+    render(
+      <Badge tone="primary">
+        Debugging, incident response and operational ownership
+      </Badge>,
+    );
+
+    const badge = screen.getByText(/debugging/i);
+    expect(badge).toHaveClass("max-w-full");
+    expect(badge).not.toHaveClass("whitespace-nowrap");
+  });
+
   it("has no accessibility violations", async () => {
     const { container } = render(<Badge tone="success">Reviewed</Badge>);
 

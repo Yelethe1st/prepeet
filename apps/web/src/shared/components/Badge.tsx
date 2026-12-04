@@ -45,7 +45,11 @@ export function Badge({ tone, size = "sm", children }: BadgeProps) {
     <span
       className={[
         "inline-flex items-center gap-[5px] rounded-pill border border-transparent",
-        "font-semibold tracking-[0.02em] whitespace-nowrap",
+        // Never wider than where it sits (A11Y-07). A status word fits on
+        // one line anyway; a long label, such as a competency name, wraps
+        // inside the pill instead of pushing a 320px page sideways, which
+        // nowrap did on the results screen.
+        "max-w-full font-semibold tracking-[0.02em] [overflow-wrap:anywhere]",
         size === "lg" ? "min-h-7 px-3 text-xs" : "min-h-[22px] px-2 text-2xs",
         tones[tone],
       ].join(" ")}

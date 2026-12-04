@@ -65,11 +65,14 @@ type personExport struct {
 	// ImprovementConsents are the person's decisions about letting their
 	// practice sessions be used to improve Prepeet, with each standing.
 	ImprovementConsents []candidate.ImprovementConsent `json:"improvement_consents"`
-	Documents           []exportDocument               `json:"documents"`
-	Practice            exportPractice                 `json:"practice"`
-	Screening           []exportScreening              `json:"screening"`
-	DataRequests        []exportedRequest              `json:"data_requests"`
-	NotIncluded         []string                       `json:"not_included"`
+	// RecordingConsents are what each practice session was consented to
+	// keep, including sessions since deleted.
+	RecordingConsents []candidate.RecordingConsent `json:"recording_consents"`
+	Documents         []exportDocument             `json:"documents"`
+	Practice          exportPractice               `json:"practice"`
+	Screening         []exportScreening            `json:"screening"`
+	DataRequests      []exportedRequest            `json:"data_requests"`
+	NotIncluded       []string                     `json:"not_included"`
 }
 
 type exportAccount struct {
@@ -180,6 +183,12 @@ func (e exportAssembler) Assemble(ctx context.Context, userID string) ([]byte, e
 		return nil, fmt.Errorf("export: the improvement consents: %w", err)
 	}
 	out.ImprovementConsents = consents
+
+	recording, err := e.examples.RecordingConsents(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("export: the recording consents: %w", err)
+	}
+	out.RecordingConsents = recording
 
 	documents, err := e.documents.List(ctx, userID)
 	if err != nil {

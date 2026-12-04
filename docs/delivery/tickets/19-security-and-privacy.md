@@ -176,7 +176,7 @@ can and cannot undo.
 **Done when**
 - [ ] Withdrawal stops future consent-dependent processing immediately.
 - [ ] The candidate is told, in writing, what was stopped and what was retained and why.
-- [ ] Consent records survive as evidence even after the data they governed is deleted.
+- [x] Consent records survive as evidence even after the data they governed is deleted.
 
 **The improvement consent, 2026-12-04.** The prepare screen has always asked whether a practice
 session may be used to improve Prepeet, off unless switched on, and promised "you can change your
@@ -203,10 +203,21 @@ delete is possible, even for the schema owner; nothing writes one under tenant c
 through the server, a consent given at start is listed, withdrawn, exported, and still there after
 its session is erased.
 
-The boxes stay open because they cover every consent. For this one, all three hold. The recording
-consent is recorded on the session row and is erased with it, which the third box forbids, and it
-cannot be withdrawn mid-interview other than by ending the interview. Screening consents are
-SCR-02's, and their withdrawal is not built.
+**The recording consent, 2026-12-04.** What a practice session was consented to keep, and against
+which text version, lived only on the session row, so deleting the session deleted the evidence.
+It is now also written to `candidate.recording_consents` (migration 0093) by a trigger on the
+session's creation, in the same transaction, so no path can create a session and skip it. Every
+existing practice session was backfilled. No foreign key ties it to the session, it is
+append-only, and the export carries it. Proven: the record is written at creation, is still there
+after the session is erased, is never written for a screening session, and cannot be rewritten or
+deleted.
+
+The third box now holds for every consent the product records: the practice recording consent and
+the improvement consent survive their sessions, and a screening candidate's disclosure acceptance
+(0044) is touched by no deletion path at all. When DEC-15 makes screening data deletable, that
+record must be kept the same way. The first two boxes stay open: the improvement consent meets both,
+but the recording consent is withdrawn only by ending the interview or deleting the session, and
+screening consents have no withdrawal yet.
 
 **Spec** [retention-and-deletion.md](../../security/retention-and-deletion.md)
 

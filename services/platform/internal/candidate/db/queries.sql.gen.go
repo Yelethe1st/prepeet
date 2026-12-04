@@ -594,6 +594,47 @@ func (q *Queries) ListFactsByDocument(ctx context.Context, documentID string) ([
 	return items, nil
 }
 
+const listRecordingConsents = `-- name: ListRecordingConsents :many
+SELECT session_id::text AS session_id, recording_preference, consent_version, given_at
+FROM candidate.recording_consents
+WHERE user_id = $1::uuid
+ORDER BY given_at DESC, session_id
+`
+
+type ListRecordingConsentsRow struct {
+	SessionID           string
+	RecordingPreference string
+	ConsentVersion      string
+	GivenAt             time.Time
+}
+
+// What each of the owner's practice sessions was consented to keep, newest
+// first, including sessions since erased.
+func (q *Queries) ListRecordingConsents(ctx context.Context, userID string) ([]ListRecordingConsentsRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingConsents, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecordingConsentsRow{}
+	for rows.Next() {
+		var i ListRecordingConsentsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.RecordingPreference,
+			&i.ConsentVersion,
+			&i.GivenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markDocumentDeleted = `-- name: MarkDocumentDeleted :execrows
 UPDATE candidate.documents
 SET state = 'deleted', deleted_at = now()

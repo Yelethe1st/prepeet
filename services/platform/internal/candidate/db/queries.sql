@@ -247,3 +247,11 @@ FROM candidate.improvement_consents
 WHERE user_id = sqlc.arg(user_id)::uuid
   AND (sqlc.narg(session_id)::uuid IS NULL OR session_id = sqlc.narg(session_id)::uuid)
 ORDER BY recorded_at, id;
+
+-- name: ListRecordingConsents :many
+-- What each of the owner's practice sessions was consented to keep, newest
+-- first, including sessions since erased.
+SELECT session_id::text AS session_id, recording_preference, consent_version, given_at
+FROM candidate.recording_consents
+WHERE user_id = sqlc.arg(user_id)::uuid
+ORDER BY given_at DESC, session_id;

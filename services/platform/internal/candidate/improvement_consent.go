@@ -159,3 +159,37 @@ func (s *Store) improvementStanding(ctx context.Context, userID string, sessionI
 	}
 	return standing, nil
 }
+
+// RecordingConsent is what one practice session was consented to keep
+// (SEC-04): written when the session was created and kept after it is
+// erased, as the evidence of what the person agreed to.
+type RecordingConsent struct {
+	SessionID           string    `json:"session_id"`
+	RecordingPreference string    `json:"recording_preference"`
+	ConsentVersion      string    `json:"consent_version"`
+	GivenAt             time.Time `json:"given_at"`
+}
+
+// RecordingConsents answers the owner's recording consents, newest first.
+func (s *Store) RecordingConsents(ctx context.Context, userID string) ([]RecordingConsent, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("candidate: beginning the recording consent read: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := database.SetUser(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+	rows, err := db.New(tx).ListRecordingConsents(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("candidate: reading recording consents: %w", err)
+	}
+	consents := make([]RecordingConsent, 0, len(rows))
+	for _, row := range rows {
+		consents = append(consents, RecordingConsent{
+			SessionID: row.SessionID, RecordingPreference: row.RecordingPreference,
+			ConsentVersion: row.ConsentVersion, GivenAt: row.GivenAt,
+		})
+	}
+	return consents, nil
+}

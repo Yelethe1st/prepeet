@@ -227,6 +227,7 @@ func newServer() (http.Handler, error) {
 		Interviews:  undriven{},
 		Billing:     undriven{},
 		Progression: undriven{}, Goals: undriven{}, PersonalRequirements: undriven{},
+		EvidenceBank: undriven{}, ImprovementConsents: undrivenConsents{},
 		// The real recorder, not a stub. This suite attacks real paths, and a
 		// sensitive read that wrote no row would be a hole it exists to find.
 		SensitiveReads:          liveIdentity{service: service},
@@ -282,6 +283,23 @@ type undriven struct {
 	api.RecruiterAccommodations
 	api.Requirements
 	api.ReInvitations
+	// The evidence bank and the improvement consents are owner-scoped
+	// candidate tables with no tenant column; the IAM-06 catalogue test and
+	// their own store tests prove them against employer authority.
+	api.EvidenceBank
+}
+
+// undrivenConsents is the improvement consents' stand-in. Written out rather
+// than embedded, because the interface has a method named like itself and an
+// embedded field of that name would hide it. It panics like undriven does.
+type undrivenConsents struct{}
+
+func (undrivenConsents) ImprovementConsents(context.Context, string) ([]api.ImprovementConsentView, error) {
+	panic("isolation: the improvement consents are not driven by this suite")
+}
+
+func (undrivenConsents) WithdrawImprovementConsent(context.Context, string, string) (api.ImprovementConsentView, error) {
+	panic("isolation: the improvement consents are not driven by this suite")
 }
 
 // liveIdentity presents the identity context as the port the API declared,

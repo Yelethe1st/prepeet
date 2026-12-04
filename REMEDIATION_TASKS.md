@@ -1,0 +1,176 @@
+# Remediation tasks
+
+From [AUDIT_REPORT.md](AUDIT_REPORT.md). Ordered so that security comes first, then the safety net
+(stricter gates and the logging that makes failures visible), then structural refactors, then
+readability, then documentation. Every refactor preserves behaviour; a change that would alter
+behaviour is logged as a new task flagged "behaviour change: needs confirmation" rather than made.
+
+Each task is done only when `make lint`, the type checkers, every test suite and `make build` pass.
+
+## Security
+
+- [ ] **T-01: Move the Go toolchain to 1.26.11**
+  - Finding: M2 (36 reachable standard-library advisories)
+  - Severity: High · Effort: S
+  - Files: `services/platform/go.mod`, `services/platform/Dockerfile`
+  - Acceptance: `make audit` reports no reachable standard-library advisory; the Dockerfile's
+    build image is a 1.26.11 image pinned by digest (`make check-images` passes); build and every
+    Go suite pass.
+  - Depends on: nothing
+
+- [ ] **T-02: Scan for committed secrets in CI**
+  - Finding: M5
+  - Severity: Medium · Effort: S
+  - Files: `Makefile`, `.github/workflows/ci.yml`
+  - Acceptance: `make check-secrets` fails on a planted credential and passes on the tree; CI runs it.
+  - Depends on: nothing
+
+## Safety net
+
+- [ ] **T-03: Clear the ESLint warnings and fail on any new one**
+  - Finding: R3, M4
+  - Severity: Low · Effort: S
+  - Files: `apps/web/e2e/candidate-fixtures.ts`, `apps/web/src/features/campaigns/DecisionPanel.tsx`,
+    `apps/web/src/features/privacy/ImprovementConsents.test.tsx`, `apps/web/package.json`
+  - Acceptance: `make lint-web` reports 0 warnings and is configured to fail on a warning.
+  - Depends on: nothing
+
+- [ ] **T-04: Add staticcheck to the Go lint gate**
+  - Finding: R3, M4
+  - Severity: High · Effort: M
+  - Files: `Makefile`, any Go file staticcheck flags
+  - Acceptance: `make lint-go` runs a pinned staticcheck and passes; each finding is fixed, or kept
+    with a reason in the code if it is deliberate.
+  - Depends on: T-01
+
+- [ ] **T-05: Log the best-effort writes that fail**
+  - Finding: C1, M3
+  - Severity: Medium · Effort: S
+  - Files: `cmd/api/interview_adapter.go`, `cmd/api/screening_adapter.go`, `cmd/worker/main.go`
+  - Acceptance: every discarded error on a write path in the audit's C1 list emits a structured
+    warning naming the operation; behaviour (not failing the request) is unchanged; a test proves a
+    failed write is logged.
+  - Depends on: nothing
+
+- [ ] **T-06: Keep size and nesting from getting worse**
+  - Finding: R2, R4
+  - Severity: Medium · Effort: S
+  - Files: `apps/web/eslint.config.mjs`, `services/intelligence/pyproject.toml`
+  - Acceptance: ESLint fails on nesting deeper than 4 and ruff on McCabe complexity above the
+    current worst, so the existing ceiling cannot rise. (Go has no such check without a new
+    dependency; T-04 is its lint step.)
+  - Depends on: T-03
+
+## Structure
+
+- [ ] **T-07: One caller resolver for the HTTP handlers**
+  - Finding: S4
+  - Severity: Medium · Effort: M
+  - Files: `services/platform/internal/api/*.go`
+  - Acceptance: a single `authentication` method resolves the session to a principal; the ten
+    `caller` helpers and the inline `sessionTokenFromContext` plus `Lookup` pairs use it; every
+    `internal/api` test passes unchanged.
+  - Depends on: T-04
+
+- [ ] **T-08: Split `cmd/api/interview_adapter.go` by concern**
+  - Finding: S2
+  - Severity: High · Effort: M
+  - Files: `services/platform/cmd/api/interview_adapter.go` and new files in the same package
+  - Acceptance: no file over 1,000 lines; code moved, not changed (`git diff --stat` shows only
+    moves plus imports); every `cmd/api` suite passes.
+  - Depends on: T-05
+
+- [ ] **T-09: Split `internal/api/interviews.go` by concern**
+  - Finding: S2
+  - Severity: High · Effort: M
+  - Files: `services/platform/internal/api/interviews.go` and new files in the same package
+  - Acceptance: no file over 1,000 lines; code moved, not changed; every `internal/api` test passes.
+  - Depends on: T-07
+
+- [ ] **T-10: Make the error-to-response mapping a table**
+  - Finding: R2 (`internal/api/auth.go:414 failed`, 251 lines)
+  - Severity: Medium · Effort: M
+  - Files: `services/platform/internal/api/auth.go`
+  - Acceptance: `failed` under 60 lines; every mapping expressed once in a table; every
+    `internal/api` test passes unchanged, including the per-code tests.
+  - Depends on: T-09
+
+- [ ] **T-11: Name the long parameter lists**
+  - Finding: R2, smell "long parameter lists" (`internal/interview/directive.go:262 directiveFrom`, 15)
+  - Severity: Low · Effort: S
+  - Files: `services/platform/internal/interview/directive.go`
+  - Acceptance: `directiveFrom` takes a named row type instead of 15 positional values; tests pass.
+  - Depends on: nothing
+
+- [ ] **T-12: Break the process entry points into named steps**
+  - Finding: R2 (`cmd/worker/main.go:54 main` 413 lines, `cmd/api/main.go:52 main` 289)
+  - Severity: Medium · Effort: M
+  - Files: `services/platform/cmd/worker/main.go`, `services/platform/cmd/api/main.go`
+  - Acceptance: each `main` under 80 lines, delegating to named construction functions; build and
+    every `cmd` suite pass.
+  - Depends on: T-08
+
+## Readability
+
+- [ ] **T-13: Flatten the deepest Go functions**
+  - Finding: R4 (`runtime.go:216 apply` and `assessment.go:127 ValidateAssessment` at depth 6,
+    `metrics.go:227 MeasureLoop` at 5)
+  - Severity: Medium · Effort: M
+  - Files: `internal/interview/runtime.go`, `internal/evaluation/assessment.go`,
+    `internal/interview/metrics.go`
+  - Acceptance: each at nesting depth 4 or less by extraction and early return; tests pass unchanged.
+  - Depends on: T-04
+
+- [ ] **T-14: Flatten the deepest Python functions**
+  - Finding: R4 (`evaluation/evidence.py:75 extract_evidence` and `coaching/rewrite.py:223 _kept` at
+    depth 6)
+  - Severity: Medium · Effort: S
+  - Files: `services/intelligence/src/prepeet_ai/evaluation/evidence.py`,
+    `services/intelligence/src/prepeet_ai/coaching/rewrite.py`
+  - Acceptance: each at depth 4 or less; `make lint-py` and `make cover-py` pass.
+  - Depends on: T-06
+
+- [ ] **T-15: Split the three largest React components**
+  - Finding: R2, S2 (`InterviewSurface` 641 lines, `LiveScreen` 556, `DeliveryBody` 505)
+  - Severity: Medium · Effort: L
+  - Files: `apps/web/src/features/live/InterviewSurface.tsx`, `apps/web/src/features/live/LiveScreen.tsx`,
+    `apps/web/src/features/delivery/DeliveryScreen.tsx`
+  - Acceptance: no component function over 300 lines; rendered output unchanged (every existing test
+    passes unedited, browser suite passes); coverage unchanged or higher.
+  - Depends on: T-03
+
+- [ ] **T-16: Name the pacing defaults**
+  - Finding: S6
+  - Severity: Low · Effort: S
+  - Files: `services/platform/cmd/api/interview_adapter.go` (or its split successor)
+  - Acceptance: the default silence tolerance, maximum answer length and flush window are named
+    constants with a comment each; tests pass.
+  - Depends on: T-08
+
+- [ ] **T-17: Remove or justify the empty Python workflows package**
+  - Finding: M4
+  - Severity: Low · Effort: S
+  - Files: `services/intelligence/src/prepeet_ai/workflows/__init__.py`
+  - Acceptance: removed if nothing imports or documents it as a planned location; otherwise kept
+    with the reason recorded here.
+  - Depends on: nothing
+
+- [ ] **T-18: Shared test data builders**
+  - Finding: T3 (PLT-10's open box)
+  - Severity: Low · Effort: L
+  - Files: new builder packages per deployable
+  - Acceptance: one shared builder per language for the most-repeated fixture (a practice session in
+    Go, an interview session in web tests), adopted by at least two suites each.
+  - Depends on: T-15
+
+## Documentation
+
+- [ ] **T-19: Record the audit's outcome**
+  - Finding: all
+  - Severity: Low · Effort: S
+  - Files: `AUDIT_REPORT.md`, `docs/delivery/tickets/02-platform-foundation.md`
+  - Acceptance: an "After" section compares every metric and status; PLT-10 and PLT-11 notes updated
+    where a task closed part of them.
+  - Depends on: every other task
+
+No task-tracking tool is attached to this session, so this file is the tracker.

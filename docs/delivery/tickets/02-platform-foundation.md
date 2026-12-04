@@ -431,11 +431,37 @@ Python each need a runner, fixtures, real dependencies for integration tests, an
 fails the build rather than producing a report nobody reads.
 
 **Done when**
-- [ ] Each deployable has a fast unit runner and an integration runner using real PostgreSQL, object storage and Temporal.
-- [ ] Frontend testing covers component behaviour, routing, state, realtime and accessibility, not only pure functions.
-- [ ] Coverage thresholds are enforced in CI for the frontend and the backend alike, and a drop fails the build.
-- [ ] Writing a failing test first is the documented default, and the harness makes it the easy path.
+- [x] Each deployable has a fast unit runner and an integration runner using real PostgreSQL, object storage and Temporal.
+- [x] Frontend testing covers component behaviour, routing, state, realtime and accessibility, not only pure functions.
+- [x] Coverage thresholds are enforced in CI for the frontend and the backend alike, and a drop fails the build.
+- [x] Writing a failing test first is the documented default, and the harness makes it the easy path.
 - [ ] Test data builders exist so a test states what matters and inherits sensible defaults for the rest.
+
+**Checked against the repository, 2026-12-04.** Each deployable is tested against the real
+dependencies it actually uses. The Go control plane runs `go test` fast and `-tags integration`
+against PostgreSQL and LocalStack in containers, and now Temporal too: every workflow test had run
+under Temporal's in-memory environment, which decides control flow but is not the server, so
+`internal/candidate/extraction_temporal_integration_test.go` runs the extraction workflow on a
+real Temporal dev server with the real activities writing to the real database, and proves a
+failed attempt is retried by the server. The Python service touches neither PostgreSQL nor
+Temporal; its one real dependency, fetching a document through a presigned URL, is exercised
+against a real LocalStack bucket by `cmd/worker/extractor_integration_test.go`. The web
+application talks only to the API, and its integration runner is Playwright against the built app.
+
+Frontend tests cover components, routes (every `app/` page has one), query state, the realtime
+connection, timeline and recovery (`lib/rtc`), and accessibility through axe in both Vitest and
+the browser suite. CI enforces 80% for Go and Python and Vitest's 95/90 thresholds for the web, and
+falling below any of them fails the build.
+
+Test first is the documented default (the root README and the definition of done), and the root
+README now gives the one-test red-green loop for each deployable. `make watch-go` claimed to re-run
+the suite on change and ran it once; it now watches, and `RUN=TestName` narrows it to the test
+being written.
+
+The last box stays open. Tests state what matters through per-file helpers with overrides
+(`example(overrides)` in the web suites, `finishedPractice`, `freshCandidate` and
+`briefSessionWith` in Go), but there is no shared builder library, so each package writes its own
+defaults and they can drift from one another.
 
 **Spec** [architecture-and-implementation-brief.md](../../architecture/architecture-and-implementation-brief.md)
 

@@ -49,6 +49,17 @@ Three constraints apply to every change, and each is enforced rather than encour
 Nothing merges without a test covering it, and coverage floors are enforced per deployable in CI. See
 [the definition of done](docs/delivery/tickets/README.md).
 
+The red-green loop, one test at a time, for each deployable:
+
+| Deployable | Watch the test you are writing | Then the real dependencies |
+|---|---|---|
+| Go control plane | `make watch-go RUN=TestTheNameOfIt` | `go test -tags integration -run TestTheNameOfIt ./internal/<module>/` (PostgreSQL, LocalStack and Temporal start in containers) |
+| Python intelligence | `cd services/intelligence && uv run pytest -k the_name_of_it` | `make cover-py` |
+| Web application | `cd apps/web && pnpm test:watch -t "the name of it"` | `pnpm test:browser` (a real browser at 320px and desktop) |
+
+Before pushing, run every Go integration package (`make test-integration`), not only the ones a
+change touched: some suites build their own server configuration and catch what the others cannot.
+
 **Documented.** Every exported type, function, endpoint, workflow and component says which rule it
 enforces and which invariant it protects. Documentation explains why rather than restating what the code
 already says.

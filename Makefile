@@ -158,8 +158,20 @@ test-integration: ## Run the integration suites against real dependencies in con
 	cd $(GO_DIR) && go test -tags integration -timeout 20m ./...
 
 .PHONY: watch-go
-watch-go: ## Re-run the Go suite on change, for the red-green loop
-	cd $(GO_DIR) && go test ./... -count=1 -failfast
+# It used to run the suite once, which is not what its description promised.
+# Polling a stamp file rather than using fswatch or inotify keeps it working
+# on macOS and Linux with nothing to install. RUN narrows it to the test being
+# written: make watch-go RUN=TestTheNameOfIt
+watch-go: ## Re-run the Go suite on every change, for the red-green loop (RUN=TestName narrows it)
+	@cd $(GO_DIR) && stamp=$$(mktemp) && touch -t 200001010000 "$$stamp" && \
+	while true; do \
+		if [ -n "$$(find . -name '*.go' -newer "$$stamp" | head -n 1)" ]; then \
+			touch "$$stamp"; \
+			printf '\n--- %s\n' "$$(date +%T)"; \
+			go test ./... -count=1 -failfast $(if $(RUN),-run '$(RUN)'); \
+		fi; \
+		sleep 1; \
+	done
 
 # ------------------------------------------------------------------- coverage
 

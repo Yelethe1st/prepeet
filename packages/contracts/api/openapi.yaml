@@ -3359,8 +3359,21 @@ paths:
         its limit are different situations with different next actions.
         Somebody else's session is not found, because existence is not
         answered across owners.
+
+        The body is optional and carries the accessibility choices made on
+        the prepare screen (PRO-01). They are recorded on the session before
+        it starts and are fixed from then on: the interviewer's pacing and
+        the live screen both read them, and a reconnection or an agent
+        restart reads the same values back. A start without a body records
+        none, which is the unadjusted interview.
       parameters:
         - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartInterviewRequest"
       responses:
         "200":
           description: The session, connecting, with its join grant.
@@ -7842,6 +7855,29 @@ components:
           items: { type: string }
           description: What choosing this visibly costs. Named, never implied.
 
+    SessionAdjustments:
+      type: object
+      description: |
+        A practice session's accessibility choices: the profile supplies the
+        defaults and the prepare screen is where the candidate confirms or
+        changes them for this session. They change how the interview is
+        paced and shown, never how it is scored.
+      required: [captions, push_to_talk, extra_time]
+      properties:
+        captions:
+          type: boolean
+          description: Captions on from the start, with the interviewer's voice slowed to match.
+        push_to_talk:
+          type: boolean
+          description: The microphone transmits only while held, and nothing over it interrupts automatically.
+        extra_time:
+          type: boolean
+          description: The interviewer waits through twice the silence before taking an answer as finished.
+    StartInterviewRequest:
+      type: object
+      properties:
+        adjustments:
+          $ref: "#/components/schemas/SessionAdjustments"
     InterviewSession:
       type: object
       required: [id, mode, state, config, recording_preference, consent_version, created_at]
@@ -7865,6 +7901,12 @@ components:
         consent_version:
           type: string
           description: The consent text version the preference was chosen against.
+        adjustments:
+          $ref: "#/components/schemas/SessionAdjustments"
+          description: |
+            The accessibility choices this practice session runs with,
+            recorded at start. Absent for screening, whose adjustments are
+            accommodations decided on the campaign.
         failure_code:
           type: string
           description: The stable refusal code, present in a *_failed state.

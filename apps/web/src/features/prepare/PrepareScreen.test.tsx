@@ -424,7 +424,12 @@ describe("starting", () => {
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith(`/session/${session.id}`),
     );
-    expect(api.startInterview).toHaveBeenCalledWith(session.id);
+    // PRO-01: the switches as they stood, which arrived from the profile.
+    expect(api.startInterview).toHaveBeenCalledWith(session.id, {
+      captions: true,
+      push_to_talk: false,
+      extra_time: true,
+    });
     // The grant is in the hand-off, ready for exactly one join.
     const stashed = sessionStorage.getItem(`prepeet.grant.${session.id}`);
     expect(stashed).toContain("tok-live");

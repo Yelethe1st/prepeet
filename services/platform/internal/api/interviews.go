@@ -39,8 +39,10 @@ type Interviews interface {
 	// none: existence is not answered across owners.
 	GetPractice(ctx context.Context, userID, sessionID string) (InterviewSession, error)
 	// StartPractice starts a ready session and mints its room grant. Each
-	// refusal is a *StartRefusedError with its own stable code.
-	StartPractice(ctx context.Context, userID, sessionID string) (StartedInterview, error)
+	// refusal is a *StartRefusedError with its own stable code. Adjustments
+	// are the prepare screen's accessibility choices, recorded on the
+	// session before it starts; nil records none.
+	StartPractice(ctx context.Context, userID, sessionID string, adjustments *SessionAdjustments) (StartedInterview, error)
 	// ResumePractice opens the next connection attempt for a session the
 	// caller lost, answering the recovery cursor the client rebuilds on.
 	// Refusals arrive as *StartRefusedError: SESSION_NOT_RESUMABLE when no
@@ -770,7 +772,20 @@ type InterviewSession struct {
 	// Requirements are the personal requirements pinned to this session,
 	// at the versions it looks for.
 	Requirements []PinnedRequirementView
-	CreatedAt    time.Time
+	// Adjustments are the accessibility choices a practice session runs
+	// with (PRO-01). Nil for screening, whose adjustments are campaign
+	// accommodations with their own record.
+	Adjustments *SessionAdjustments
+	CreatedAt   time.Time
+}
+
+// SessionAdjustments are a practice session's accessibility choices: the
+// profile's defaults as the candidate confirmed or changed them on the
+// prepare screen. They change pacing and presentation, never scoring.
+type SessionAdjustments struct {
+	Captions   bool
+	PushToTalk bool
+	ExtraTime  bool
 }
 
 // SessionRequirementOutcomeView is one pinned requirement and, once judged,
@@ -938,6 +953,13 @@ func interviewSessionBody(session InterviewSession) (prepeetapi.InterviewSession
 		ConsentVersion:      session.ConsentVersion,
 		CreatedAt:           session.CreatedAt,
 	}
+	if session.Adjustments != nil {
+		body.Adjustments = &prepeetapi.SessionAdjustments{
+			Captions:   session.Adjustments.Captions,
+			PushToTalk: session.Adjustments.PushToTalk,
+			ExtraTime:  session.Adjustments.ExtraTime,
+		}
+	}
 	if session.FailureCode != "" {
 		code := session.FailureCode
 		body.FailureCode = &code
@@ -1032,7 +1054,14 @@ func (i *interviews) StartInterview(ctx context.Context, request prepeetapi.Star
 		return i.authentication.failed(ctx, err), nil
 	}
 
-	started, err := i.flows.StartPractice(ctx, principal.UserID, request.SessionID.String())
+	var adjustments *SessionAdjustments
+	if request.Body != nil && request.Body.Adjustments != nil {
+		chosen := request.Body.Adjustments
+		adjustments = &SessionAdjustments{
+			Captions: chosen.Captions, PushToTalk: chosen.PushToTalk, ExtraTime: chosen.ExtraTime,
+		}
+	}
+	started, err := i.flows.StartPractice(ctx, principal.UserID, request.SessionID.String(), adjustments)
 	if err != nil {
 		return i.authentication.failed(ctx, err), nil
 	}

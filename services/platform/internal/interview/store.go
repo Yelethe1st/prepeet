@@ -79,9 +79,31 @@ type Session struct {
 	// TimingPolicyVersion is the timing policy stamped at start; zero
 	// before the session has started.
 	TimingPolicyVersion int
-	CreatedAt           time.Time
-	StateChangedAt      time.Time
+	// Adjustments are the accessibility choices made on the prepare screen
+	// for a practice session, fixed once it starts. Always zero for
+	// screening, whose adjustments are recruiter-decided accommodations.
+	Adjustments    Adjustments
+	CreatedAt      time.Time
+	StateChangedAt time.Time
 }
+
+// Adjustments are a practice session's accessibility choices (PRO-01).
+//
+// The profile supplies the defaults and the prepare screen is where the
+// candidate confirms or changes them for this one session. They change how
+// the interview is paced and shown, never how it is scored: response latency
+// is excluded from evaluation for everybody, so there is nothing for extra
+// time to distort.
+type Adjustments struct {
+	Captions   bool `json:"captions"`
+	PushToTalk bool `json:"push_to_talk"`
+	ExtraTime  bool `json:"extra_time"`
+}
+
+// ErrAdjustmentsClosed is a session whose choices can no longer be recorded:
+// it has started, or it is a screening session, whose adjustments come from
+// the accommodation record instead.
+var ErrAdjustmentsClosed = errors.New("interview: adjustments can only be recorded on a practice session that is ready")
 
 // Actor is who a command runs as, recorded on every transition's audit row.
 type Actor struct {
@@ -316,8 +338,45 @@ func (s *Store) get(ctx context.Context, tx pgx.Tx, sessionID string) (Session, 
 		BundleRef: row.BundleRef, BundleDigest: row.BundleDigest,
 		BundleRevision: int(row.BundleRevision), FailureCode: row.FailureCode,
 		TimingPolicyVersion: int(row.TimingPolicyVersion),
-		CreatedAt:           row.CreatedAt, StateChangedAt: row.StateChangedAt,
+		Adjustments: Adjustments{
+			Captions: row.PracticeCaptions, PushToTalk: row.PracticePushToTalk,
+			ExtraTime: row.PracticeExtraTime,
+		},
+		CreatedAt: row.CreatedAt, StateChangedAt: row.StateChangedAt,
 	}, nil
+}
+
+// RecordAdjustments writes the prepare screen's choices onto a practice
+// session that is still ready, replacing any earlier answer: the candidate
+// may change their mind until they press start, and not after.
+//
+// Scoped as the session's owner, so somebody else's session is ErrNotFound
+// rather than a refusal that would confirm it exists.
+func (s *Store) RecordAdjustments(ctx context.Context, session Session, adjustments Adjustments) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("interview: beginning adjustments: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
+		return err
+	}
+	rows, err := db.New(tx).RecordAdjustments(ctx, db.RecordAdjustmentsParams{
+		ID: session.ID, Captions: adjustments.Captions,
+		PushToTalk: adjustments.PushToTalk, ExtraTime: adjustments.ExtraTime,
+	})
+	if err != nil {
+		return fmt.Errorf("interview: recording adjustments: %w", err)
+	}
+	if rows == 0 {
+		// Not visible to this scope is not found; visible but screening or
+		// past ready is closed.
+		if _, err := s.get(ctx, tx, session.ID); err != nil {
+			return err
+		}
+		return ErrAdjustmentsClosed
+	}
+	return tx.Commit(ctx)
 }
 
 // Transition moves a session from one state to another, or says exactly why
@@ -680,7 +739,11 @@ func (s *Store) ListMine(ctx context.Context, mode, candidateID, tenantID string
 			BundleRef: row.BundleRef, BundleDigest: row.BundleDigest,
 			BundleRevision: int(row.BundleRevision), FailureCode: row.FailureCode,
 			TimingPolicyVersion: int(row.TimingPolicyVersion),
-			CreatedAt:           row.CreatedAt, StateChangedAt: row.StateChangedAt,
+			Adjustments: Adjustments{
+				Captions: row.PracticeCaptions, PushToTalk: row.PracticePushToTalk,
+				ExtraTime: row.PracticeExtraTime,
+			},
+			CreatedAt: row.CreatedAt, StateChangedAt: row.StateChangedAt,
 		})
 	}
 	return sessions, nil

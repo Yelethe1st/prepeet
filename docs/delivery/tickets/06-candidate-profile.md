@@ -17,7 +17,7 @@ notification settings.
 
 **Done when**
 - [x] Profile reads and writes are scoped to the owning candidate and nobody else.
-- [ ] Accessibility preferences set here are honoured by the prepare and live screens by default.
+- [x] Accessibility preferences set here are honoured by the prepare and live screens by default.
 - [x] Partial profiles are usable; nothing is blocked behind a completeness score.
 
 **Backend and contract complete.** The profile lives in the candidate schema, where IAM-06's
@@ -28,9 +28,19 @@ carry the clause, the structural guard demands it of every future one, and the a
 pins the exact shape that leaked. Owner scoping at the HTTP surface is the absence of a
 parameter: /me/profile has no way to name anybody else. The empty profile is the valid zero
 value, first reads return it rather than an error, and every bound refuses with a field-level
-code. The middle box is half-kept since SES-03: the prepare screen arrives with captions and extended
-thinking time pre-set from these columns. It closes fully when the live screen exists to honour
-them mid-interview.
+code. The middle box is kept end to end. The prepare screen arrives with captions and extended thinking
+time pre-set from these columns, and pressing start now sends the switches as they stand. The
+session records them while it is still ready (migration 0091) and they are fixed by trigger once
+it leaves ready. The live screen opens with captions and push-to-talk as chosen, including after a
+refresh, because it reads them from the session. The interviewer's pacing reads them too, through
+the same mapping a granted screening accommodation takes: extra time doubles the silence
+tolerance, push-to-talk switches automatic interruption off, and captions slow the voice. Before
+this, "Extra thinking time" on a practice session was a switch that changed nothing the
+interviewer did. Screening sessions carry no practice choices, by CHECK, because their
+adjustments are recruiter-decided accommodations with their own record. One limit is deliberate:
+the candidate can still flip captions or push-to-talk mid-interview, but the server's pacing stays
+as it was fixed at start, because a clock that moved under an answer would measure it twice.
+The choices are in the data export with the session they belong to.
 
 **Spec** [product-requirements.md](../../product/product-requirements.md)
 

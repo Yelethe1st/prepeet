@@ -46,13 +46,20 @@ describe("the prepare reads", () => {
 });
 
 describe("startInterview", () => {
-  it("posts to the session's own start", async () => {
+  it("posts to the session's own start with the prepare screen's choices", async () => {
     vi.mocked(apiFetch).mockResolvedValue({} as never);
 
-    await startInterview("ses-1");
+    await startInterview("ses-1", {
+      captions: true,
+      push_to_talk: false,
+      extra_time: true,
+    });
 
     expect(apiFetch).toHaveBeenCalledWith("/interviews/ses-1/start", {
       method: "POST",
+      body: {
+        adjustments: { captions: true, push_to_talk: false, extra_time: true },
+      },
     });
   });
 
@@ -60,6 +67,12 @@ describe("startInterview", () => {
     const refusal = new Error("QUOTA_EXHAUSTED");
     vi.mocked(apiFetch).mockRejectedValue(refusal);
 
-    await expect(startInterview("ses-1")).rejects.toBe(refusal);
+    await expect(
+      startInterview("ses-1", {
+        captions: false,
+        push_to_talk: false,
+        extra_time: false,
+      }),
+    ).rejects.toBe(refusal);
   });
 });

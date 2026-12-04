@@ -2022,6 +2022,13 @@ export interface paths {
          *     its limit are different situations with different next actions.
          *     Somebody else's session is not found, because existence is not
          *     answered across owners.
+         *
+         *     The body is optional and carries the accessibility choices made on
+         *     the prepare screen (PRO-01). They are recorded on the session before
+         *     it starts and are fixed from then on: the interviewer's pacing and
+         *     the live screen both read them, and a reconnection or an agent
+         *     restart reads the same values back. A start without a body records
+         *     none, which is the unadjusted interview.
          */
         post: operations["startInterview"];
         delete?: never;
@@ -5096,6 +5103,23 @@ export interface components {
             /** @description What choosing this visibly costs. Named, never implied. */
             forfeits?: string[];
         };
+        /**
+         * @description A practice session's accessibility choices: the profile supplies the
+         *     defaults and the prepare screen is where the candidate confirms or
+         *     changes them for this session. They change how the interview is
+         *     paced and shown, never how it is scored.
+         */
+        SessionAdjustments: {
+            /** @description Captions on from the start, with the interviewer's voice slowed to match. */
+            captions: boolean;
+            /** @description The microphone transmits only while held, and nothing over it interrupts automatically. */
+            push_to_talk: boolean;
+            /** @description The interviewer waits through twice the silence before taking an answer as finished. */
+            extra_time: boolean;
+        };
+        StartInterviewRequest: {
+            adjustments?: components["schemas"]["SessionAdjustments"];
+        };
         InterviewSession: {
             /** Format: uuid */
             id: string;
@@ -5113,6 +5137,12 @@ export interface components {
             recording_preference: "audio_and_transcript" | "transcript_only";
             /** @description The consent text version the preference was chosen against. */
             consent_version: string;
+            /**
+             * @description The accessibility choices this practice session runs with,
+             *     recorded at start. Absent for screening, whose adjustments are
+             *     accommodations decided on the campaign.
+             */
+            adjustments?: components["schemas"]["SessionAdjustments"];
             /** @description The stable refusal code, present in a *_failed state. */
             failure_code?: string;
             /**
@@ -8763,7 +8793,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartInterviewRequest"];
+            };
+        };
         responses: {
             /** @description The session, connecting, with its join grant. */
             200: {

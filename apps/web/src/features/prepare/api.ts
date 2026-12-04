@@ -54,14 +54,24 @@ export async function fetchCatalogue(): Promise<Catalogue> {
 export type StartedInterview = components["schemas"]["StartedInterview"];
 
 /**
+ * The accessibility switches as they stand when start is pressed (PRO-01).
+ * The session records them before it starts, so the interviewer's pacing
+ * and the live screen both honour them, and nothing can change them once
+ * the interview is running.
+ */
+export type SessionAdjustments = components["schemas"]["SessionAdjustments"];
+
+/**
  * Starts the session and returns the room grant. Each refusal arrives with
  * its own stable code (SESSION_EXPIRED, SESSION_ALREADY_STARTED,
  * SESSION_NOT_READY, QUOTA_EXHAUSTED) for the screen to answer by name.
  */
 export async function startInterview(
   sessionId: string,
+  adjustments: SessionAdjustments,
 ): Promise<StartedInterview> {
   return apiFetch<StartedInterview>(`/interviews/${sessionId}/start`, {
     method: "POST",
+    body: { adjustments },
   });
 }

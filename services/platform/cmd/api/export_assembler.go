@@ -95,7 +95,10 @@ type exportSession struct {
 	Configuration       json.RawMessage `json:"configuration,omitempty"`
 	RecordingPreference string          `json:"recording_preference"`
 	ConsentVersion      string          `json:"consent_version,omitempty"`
-	Transcript          []exportLine    `json:"transcript"`
+	// AccessibilityChoices are what the session ran with (PRO-01): the
+	// person's own choice, so it is theirs to take away with the rest.
+	AccessibilityChoices interview.Adjustments `json:"accessibility_choices"`
+	Transcript           []exportLine          `json:"transcript"`
 	// Evaluation is the practice result as the results page shows it, absent
 	// while the session has none.
 	Evaluation *api.EvaluationResultView `json:"evaluation,omitempty"`
@@ -238,7 +241,8 @@ func (e exportAssembler) session(ctx context.Context, userID string, session int
 	exported := exportSession{
 		ID: session.ID, Mode: session.Mode, State: string(session.State), CreatedAt: session.CreatedAt,
 		RecordingPreference: session.RecordingPreference, ConsentVersion: session.ConsentVersion,
-		Transcript: []exportLine{},
+		AccessibilityChoices: session.Adjustments,
+		Transcript:           []exportLine{},
 	}
 	if len(session.Config) > 0 && string(session.Config) != "{}" {
 		exported.Configuration = session.Config

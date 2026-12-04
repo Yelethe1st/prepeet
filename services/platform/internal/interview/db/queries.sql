@@ -20,7 +20,8 @@ SELECT id::text AS id, mode, candidate_id::text AS candidate_id,
        coalesce(bundle_revision, 0)::integer AS bundle_revision,
        coalesce(failure_code, '')::text AS failure_code,
        coalesce(timing_policy_version, 0)::integer AS timing_policy_version,
-       created_at, state_changed_at
+       created_at, state_changed_at,
+       practice_captions, practice_push_to_talk, practice_extra_time
 FROM interview.sessions
 WHERE id = sqlc.arg(id)::uuid;
 
@@ -277,7 +278,8 @@ SELECT id::text AS id, mode, candidate_id::text AS candidate_id,
        coalesce(bundle_revision, 0)::integer AS bundle_revision,
        coalesce(failure_code, '')::text AS failure_code,
        coalesce(timing_policy_version, 0)::integer AS timing_policy_version,
-       created_at, state_changed_at
+       created_at, state_changed_at,
+       practice_captions, practice_push_to_talk, practice_extra_time
 FROM interview.sessions
 ORDER BY created_at DESC;
 
@@ -604,3 +606,13 @@ WHERE session_id = sqlc.arg(session_id)::uuid;
 -- which is the function's authority.
 SELECT area::text AS area, removed::bigint AS removed, session_ids::uuid[] AS session_ids
 FROM interview.erase_practice_session(sqlc.arg('session_id')::uuid);
+
+-- name: RecordAdjustments :execrows
+-- The prepare screen's accessibility choices, onto a practice session that
+-- is still ready. Zero rows means the session is not visible to this scope,
+-- not practice, or already past ready; the store re-reads to say which.
+UPDATE interview.sessions
+SET practice_captions = sqlc.arg(captions)::boolean,
+    practice_push_to_talk = sqlc.arg(push_to_talk)::boolean,
+    practice_extra_time = sqlc.arg(extra_time)::boolean
+WHERE id = sqlc.arg(id)::uuid AND mode = 'practice' AND state = 'ready';

@@ -47,6 +47,7 @@ type fakeInterviews struct {
 	outcomes       []api.SessionRequirementOutcomeView
 	erased         api.PracticeErasedView
 	confidence     api.ConfidenceView
+	adjustments    *api.SessionAdjustments
 	rated          []string
 }
 
@@ -70,8 +71,9 @@ func (f *fakeInterviews) GetPractice(_ context.Context, userID, sessionID string
 	return f.created, f.err
 }
 
-func (f *fakeInterviews) StartPractice(_ context.Context, userID, sessionID string) (api.StartedInterview, error) {
+func (f *fakeInterviews) StartPractice(_ context.Context, userID, sessionID string, adjustments *api.SessionAdjustments) (api.StartedInterview, error) {
 	f.users = append(f.users, "start:"+userID+":"+sessionID)
+	f.adjustments = adjustments
 	return f.started, f.err
 }
 
@@ -540,6 +542,68 @@ func TestStartAnswersWithTheScopedGrant(t *testing.T) {
 	}
 	if interviews.users[0] != "start:00000000-0000-7000-8000-0000000000f9:00000000-0000-7000-8000-0000000000e1" {
 		t.Fatalf("the port saw %v", interviews.users)
+	}
+}
+
+func TestStartCarriesThePrepareScreensChoicesToThePort(t *testing.T) {
+	// PRO-01: what the candidate chose on the prepare screen reaches the
+	// session, and the session answers with what it will run with.
+	interviews := &fakeInterviews{started: api.StartedInterview{
+		Session: api.InterviewSession{
+			ID: "00000000-0000-7000-8000-0000000000e1", Mode: "practice", State: "connecting",
+			RecordingPreference: "transcript_only", ConsentVersion: "1.0.0",
+			Adjustments: &api.SessionAdjustments{Captions: true, ExtraTime: true},
+		},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := doJSON(t, handler, http.MethodPost,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/start",
+		`{"adjustments":{"captions":true,"push_to_talk":false,"extra_time":true}}`, sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	want := api.SessionAdjustments{Captions: true, ExtraTime: true}
+	if interviews.adjustments == nil || *interviews.adjustments != want {
+		t.Fatalf("the port saw %+v, want %+v", interviews.adjustments, want)
+	}
+	var body struct {
+		Session struct {
+			Adjustments *struct {
+				Captions   bool `json:"captions"`
+				PushToTalk bool `json:"push_to_talk"`
+				ExtraTime  bool `json:"extra_time"`
+			} `json:"adjustments"`
+		} `json:"session"`
+	}
+	decodeInto(t, response, &body)
+	if body.Session.Adjustments == nil || !body.Session.Adjustments.Captions ||
+		body.Session.Adjustments.PushToTalk || !body.Session.Adjustments.ExtraTime {
+		t.Fatalf("adjustments on the wire = %+v", body.Session.Adjustments)
+	}
+}
+
+func TestAStartWithoutChoicesRecordsNone(t *testing.T) {
+	// A start with no body is the unadjusted interview, and the port is
+	// told nothing was chosen rather than handed a zero it would record.
+	interviews := &fakeInterviews{started: api.StartedInterview{
+		Session: api.InterviewSession{
+			ID: "00000000-0000-7000-8000-0000000000e1", Mode: "screening", State: "connecting",
+			RecordingPreference: "transcript_only", ConsentVersion: "1.0.0",
+		},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	response := doJSON(t, handler, http.MethodPost,
+		"/api/v1/interviews/00000000-0000-7000-8000-0000000000e1/start", "", sessionCookie())
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	if interviews.adjustments != nil {
+		t.Fatalf("the port saw %+v, want nil", interviews.adjustments)
+	}
+	if strings.Contains(response.Body.String(), `"adjustments"`) {
+		t.Fatalf("a session with no adjustments named some: %s", response.Body)
 	}
 }
 

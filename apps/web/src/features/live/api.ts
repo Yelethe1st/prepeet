@@ -124,6 +124,12 @@ export interface SurfaceSession {
     role?: string;
     shape?: string;
   };
+  /**
+   * The accessibility choices a practice session was started with (PRO-01).
+   * Absent for screening, whose adjustments are the campaign's
+   * accommodations and are applied on the server.
+   */
+  adjustments?: components["schemas"]["SessionAdjustments"];
 }
 
 /** Reads the durable timeline after a cursor, on whichever mode's route. */

@@ -981,8 +981,11 @@ func startedView(started interview.Started) api.StartedInterview {
 
 // StartPractice runs the start command for the owner's practice session and
 // translates each distinct refusal onto the wire's stable codes.
-func (a interviewAdapter) StartPractice(ctx context.Context, userID, sessionID string) (api.StartedInterview, error) {
+func (a interviewAdapter) StartPractice(ctx context.Context, userID, sessionID string, adjustments *api.SessionAdjustments) (api.StartedInterview, error) {
 	if err := a.practiceOwned(ctx, userID, sessionID); err != nil {
+		return api.StartedInterview{}, err
+	}
+	if err := a.recordAdjustments(ctx, userID, sessionID, adjustments); err != nil {
 		return api.StartedInterview{}, err
 	}
 	started, err := a.starter.Start(ctx, sessionID, "practice", userID, "")
@@ -996,6 +999,33 @@ func (a interviewAdapter) StartPractice(ctx context.Context, userID, sessionID s
 	view := startedView(started)
 	view.Session = session
 	return view, nil
+}
+
+// recordAdjustments writes the prepare screen's choices onto the session
+// before start reads it, so the first pacing decision already honours them.
+//
+// A session past ready keeps what it had and the start command below gives
+// the refusal that names why, because "already started" is the true answer
+// and "your choices could not be saved" would only be a symptom of it. A
+// failed start leaves the choices on a session that is still ready, which
+// is harmless: the next press records its own.
+func (a interviewAdapter) recordAdjustments(ctx context.Context, userID, sessionID string, adjustments *api.SessionAdjustments) error {
+	if adjustments == nil {
+		return nil
+	}
+	err := a.sessions.RecordAdjustments(ctx,
+		interview.Session{ID: sessionID, Mode: "practice", CandidateID: userID},
+		interview.Adjustments{
+			Captions: adjustments.Captions, PushToTalk: adjustments.PushToTalk,
+			ExtraTime: adjustments.ExtraTime,
+		})
+	switch {
+	case errors.Is(err, interview.ErrNotFound):
+		return api.ErrSessionMissing
+	case errors.Is(err, interview.ErrAdjustmentsClosed):
+		return nil
+	}
+	return err
 }
 
 // StartScreening runs the start command for the caller's own screening
@@ -1264,7 +1294,11 @@ func (a interviewAdapter) GetPractice(ctx context.Context, userID, sessionID str
 		AcceptedSequence:    session.AcceptedSequence,
 		RedoOf:              redoOfView(session.Config),
 		Requirements:        pinnedRequirementsOf(session.Config),
-		CreatedAt:           session.CreatedAt,
+		Adjustments: &api.SessionAdjustments{
+			Captions: session.Adjustments.Captions, PushToTalk: session.Adjustments.PushToTalk,
+			ExtraTime: session.Adjustments.ExtraTime,
+		},
+		CreatedAt: session.CreatedAt,
 	}
 	// The durable receipt rides the session once sealed, so the complete
 	// screen survives navigation: the same GET answers it forever.
@@ -2654,6 +2688,47 @@ func (a interviewAdapter) personaInterruption(
 	return ""
 }
 
+// adjustmentsFor is what this session runs with, from whichever record
+// answers for its mode.
+//
+// Screening reads the accommodations a recruiter granted and the start
+// command applied. Practice reads the choices the candidate made on the
+// prepare screen (PRO-01), recorded on the session before it started. Both
+// arrive in the same vocabulary so one mapping turns them into pacing: a
+// practice candidate who asks for extra time gets exactly the clock a
+// screening candidate granted it gets, and no second interpretation of
+// "extra time" can drift from the first.
+//
+// A record that cannot be read leaves the session unadjusted rather than
+// failing it, which is the same reading the screening path always had.
+func (a interviewAdapter) adjustmentsFor(ctx context.Context, session interview.Session) []recruiting.Adjustment {
+	if session.Mode == "practice" {
+		var chosen []recruiting.Adjustment
+		if session.Adjustments.Captions {
+			chosen = append(chosen, recruiting.AdjustmentCaptions)
+		}
+		if session.Adjustments.PushToTalk {
+			chosen = append(chosen, recruiting.AdjustmentPushToTalk)
+		}
+		if session.Adjustments.ExtraTime {
+			chosen = append(chosen, recruiting.AdjustmentExtraTime)
+		}
+		return chosen
+	}
+	if a.accommodations == nil || session.TenantID == "" {
+		return nil
+	}
+	applied, err := a.accommodations.AccommodationsForSession(ctx, session.TenantID, session.ID)
+	if err != nil {
+		return nil
+	}
+	adjustments := make([]recruiting.Adjustment, 0, len(applied))
+	for _, each := range applied {
+		adjustments = append(adjustments, each.Adjustment)
+	}
+	return adjustments
+}
+
 func (a interviewAdapter) interactionPolicy(
 	ctx context.Context, session interview.Session,
 ) (interview.PacingPolicy, interview.BargeInPolicy) {
@@ -2720,17 +2795,8 @@ func (a interviewAdapter) interactionPolicies(
 	}
 
 	speech := interview.DefaultSpeechPolicy()
-	if a.accommodations == nil || session.TenantID == "" {
-		// Practice has no accommodation record to read; its policy is the
-		// default until a candidate-facing path to one exists.
-		return pacing, bargeIn, speech
-	}
-	applied, err := a.accommodations.AccommodationsForSession(ctx, session.TenantID, session.ID)
-	if err != nil {
-		return pacing, bargeIn, speech
-	}
-	for _, adjustment := range applied {
-		switch adjustment.Adjustment {
+	for _, adjustment := range a.adjustmentsFor(ctx, session) {
+		switch adjustment {
 		case recruiting.AdjustmentExtraTime:
 			pacing.AccommodationFactor = extraTimeFactor
 		case recruiting.AdjustmentCaptions:

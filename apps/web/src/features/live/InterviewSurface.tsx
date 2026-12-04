@@ -92,10 +92,18 @@ export function InterviewSurface({
 
   const [context, setContext] = useState<LiveContext | null>(null);
   const [speaker, setSpeaker] = useState<Speaker>(null);
-  const [muted, setMuted] = useState(false);
-  const [pttOn, setPttOn] = useState(false);
+  // PRO-01: the surface opens as the prepare screen left it. The session
+  // records the choices at start, so a refresh of this page opens the same
+  // way. Both stay the candidate's to change mid-interview; what the server
+  // paces by was fixed at start and does not follow a mid-interview switch,
+  // because a clock that moved under an answer would be measuring it twice.
+  // With nothing recorded, captions are on and the microphone is open,
+  // which is the prototype's own starting state.
+  const chosen = session.adjustments;
+  const [muted, setMuted] = useState(chosen?.push_to_talk ?? false);
+  const [pttOn, setPttOn] = useState(chosen?.push_to_talk ?? false);
   const [talking, setTalking] = useState(false);
-  const [captionsOn, setCaptionsOn] = useState(true);
+  const [captionsOn, setCaptionsOn] = useState(chosen?.captions ?? true);
   const [captions, setCaptions] = useState<CaptionState>(emptyCaptions);
   const [elapsed, setElapsed] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);

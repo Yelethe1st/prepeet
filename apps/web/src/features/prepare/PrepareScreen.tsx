@@ -165,7 +165,12 @@ function Prepared({
   // the live route, go. Every refusal arrives with its own code and the
   // server's own words, which are written for the person.
   const start = useMutation({
-    mutationFn: () => startInterview(session.id),
+    mutationFn: () =>
+      startInterview(session.id, {
+        captions,
+        push_to_talk: pushToTalk,
+        extra_time: extraTime,
+      }),
     onSuccess: (started) => {
       stashGrant({
         sessionId: session.id,

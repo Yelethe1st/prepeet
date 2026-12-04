@@ -535,7 +535,8 @@ SELECT id::text AS id, mode, candidate_id::text AS candidate_id,
        coalesce(bundle_revision, 0)::integer AS bundle_revision,
        coalesce(failure_code, '')::text AS failure_code,
        coalesce(timing_policy_version, 0)::integer AS timing_policy_version,
-       created_at, state_changed_at
+       created_at, state_changed_at,
+       practice_captions, practice_push_to_talk, practice_extra_time
 FROM interview.sessions
 WHERE id = $1::uuid
 `
@@ -561,6 +562,9 @@ type GetSessionRow struct {
 	TimingPolicyVersion int32
 	CreatedAt           time.Time
 	StateChangedAt      time.Time
+	PracticeCaptions    bool
+	PracticePushToTalk  bool
+	PracticeExtraTime   bool
 }
 
 func (q *Queries) GetSession(ctx context.Context, id string) (GetSessionRow, error) {
@@ -587,6 +591,9 @@ func (q *Queries) GetSession(ctx context.Context, id string) (GetSessionRow, err
 		&i.TimingPolicyVersion,
 		&i.CreatedAt,
 		&i.StateChangedAt,
+		&i.PracticeCaptions,
+		&i.PracticePushToTalk,
+		&i.PracticeExtraTime,
 	)
 	return i, err
 }
@@ -1227,7 +1234,8 @@ SELECT id::text AS id, mode, candidate_id::text AS candidate_id,
        coalesce(bundle_revision, 0)::integer AS bundle_revision,
        coalesce(failure_code, '')::text AS failure_code,
        coalesce(timing_policy_version, 0)::integer AS timing_policy_version,
-       created_at, state_changed_at
+       created_at, state_changed_at,
+       practice_captions, practice_push_to_talk, practice_extra_time
 FROM interview.sessions
 ORDER BY created_at DESC
 `
@@ -1253,6 +1261,9 @@ type ListSessionsRow struct {
 	TimingPolicyVersion int32
 	CreatedAt           time.Time
 	StateChangedAt      time.Time
+	PracticeCaptions    bool
+	PracticePushToTalk  bool
+	PracticeExtraTime   bool
 }
 
 // The owner's history, newest first. RLS scopes the rows; the ORDER is
@@ -1287,6 +1298,9 @@ func (q *Queries) ListSessions(ctx context.Context) ([]ListSessionsRow, error) {
 			&i.TimingPolicyVersion,
 			&i.CreatedAt,
 			&i.StateChangedAt,
+			&i.PracticeCaptions,
+			&i.PracticePushToTalk,
+			&i.PracticeExtraTime,
 		); err != nil {
 			return nil, err
 		}
@@ -1512,6 +1526,37 @@ func (q *Queries) ProposalOutcomesFor(ctx context.Context, sessionID string) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordAdjustments = `-- name: RecordAdjustments :execrows
+UPDATE interview.sessions
+SET practice_captions = $1::boolean,
+    practice_push_to_talk = $2::boolean,
+    practice_extra_time = $3::boolean
+WHERE id = $4::uuid AND mode = 'practice' AND state = 'ready'
+`
+
+type RecordAdjustmentsParams struct {
+	Captions   bool
+	PushToTalk bool
+	ExtraTime  bool
+	ID         string
+}
+
+// The prepare screen's accessibility choices, onto a practice session that
+// is still ready. Zero rows means the session is not visible to this scope,
+// not practice, or already past ready; the store re-reads to say which.
+func (q *Queries) RecordAdjustments(ctx context.Context, arg RecordAdjustmentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordAdjustments,
+		arg.Captions,
+		arg.PushToTalk,
+		arg.ExtraTime,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const recordLoopOutcomes = `-- name: RecordLoopOutcomes :exec

@@ -78,6 +78,7 @@ function finalSegment(sequence: number, speaker: string, text: string) {
 function renderSurface(
   overrides: {
     mode?: "practice" | "screening";
+    adjustments?: liveApi.SurfaceSession["adjustments"];
     paused?: boolean;
     onEndConfirmed?: () => void;
     onDoneSpeaking?: () => void;
@@ -93,6 +94,7 @@ function renderSurface(
         {
           ...(session as object),
           mode: overrides.mode ?? "practice",
+          adjustments: overrides.adjustments,
         } as liveApi.InterviewSession
       }
       onDoneSpeaking={overrides.onDoneSpeaking}
@@ -121,6 +123,60 @@ afterEach(() => {
   vi.mocked(liveApi.fetchLiveContext).mockReset();
   vi.mocked(liveApi.replayEvents).mockReset();
   vi.useRealTimers();
+});
+
+describe("the prepare screen's choices (PRO-01)", () => {
+  it("opens with captions and push-to-talk as the candidate chose them", async () => {
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+
+    const { micCalls } = renderSurface({
+      adjustments: { captions: false, push_to_talk: true, extra_time: true },
+    });
+    await screen.findByText("Ravi");
+
+    expect(
+      screen.getByRole("button", { name: "Turn captions on" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("caption")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /switch back to open microphone/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/hold space, or press and hold the microphone/i),
+    ).toBeInTheDocument();
+    // Push-to-talk from the first moment: the microphone never opened.
+    expect(micCalls).not.toContain(true);
+  });
+
+  it("opens with captions on and an open microphone when nothing was chosen", async () => {
+    // A screening session carries no practice choices; its adjustments are
+    // the campaign's accommodations, applied on the server.
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+
+    renderSurface({ mode: "screening" });
+
+    expect(
+      await screen.findByRole("button", { name: "Turn captions off" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: /switch to push-to-talk/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves both switches the candidate's to change mid-interview", async () => {
+    vi.mocked(liveApi.fetchLiveContext).mockResolvedValue(context);
+    vi.mocked(liveApi.replayEvents).mockResolvedValue([]);
+    const user = userEvent.setup();
+
+    renderSurface({
+      adjustments: { captions: false, push_to_talk: false, extra_time: false },
+    });
+    await screen.findByText("Ravi");
+    await user.click(screen.getByRole("button", { name: "Turn captions on" }));
+
+    expect(screen.getByTestId("caption")).toBeInTheDocument();
+  });
 });
 
 describe("the framing", () => {

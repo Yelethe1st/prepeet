@@ -446,6 +446,9 @@ func newInterviewAdapter(
 		// And ordered by what their own sessions have measured, which is the
 		// same store the goals screen reads.
 		history: progression.NewStore(pool),
+		// The engine comparison's participants and arms live with the
+		// candidate's other consents (ICT-21, DEC-41).
+		study:   candidateStore,
 		rollout: rolloutFrom(cfg.Controller),
 	}
 }

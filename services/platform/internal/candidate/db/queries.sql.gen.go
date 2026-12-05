@@ -8,7 +8,21 @@ package candidatedb
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const countStudyArms = `-- name: CountStudyArms :one
+SELECT count(*)::int AS assigned FROM candidate.engine_study_arms
+WHERE user_id = $1::uuid
+`
+
+func (q *Queries) CountStudyArms(ctx context.Context, userID string) (int32, error) {
+	row := q.db.QueryRow(ctx, countStudyArms, userID)
+	var assigned int32
+	err := row.Scan(&assigned)
+	return assigned, err
+}
 
 const deleteExample = `-- name: DeleteExample :execrows
 DELETE FROM candidate.evidence_examples WHERE id = $1::uuid
@@ -359,6 +373,50 @@ func (q *Queries) InsertImprovementDecision(ctx context.Context, arg InsertImpro
 	return err
 }
 
+const insertStudyArm = `-- name: InsertStudyArm :exec
+INSERT INTO candidate.engine_study_arms (session_id, user_id, arm)
+VALUES ($1::uuid, $2::uuid, $3::text)
+ON CONFLICT (session_id) DO NOTHING
+`
+
+type InsertStudyArmParams struct {
+	SessionID string
+	UserID    string
+	Arm       string
+}
+
+func (q *Queries) InsertStudyArm(ctx context.Context, arg InsertStudyArmParams) error {
+	_, err := q.db.Exec(ctx, insertStudyArm, arg.SessionID, arg.UserID, arg.Arm)
+	return err
+}
+
+const insertStudyDecision = `-- name: InsertStudyDecision :exec
+INSERT INTO candidate.engine_study_enrolments (id, user_id, decision, first_arm, reference, operator_id)
+VALUES ($1::uuid, $2::uuid, $3::text,
+        $4::text, $5::text, $6::uuid)
+`
+
+type InsertStudyDecisionParams struct {
+	ID         string
+	UserID     string
+	Decision   string
+	FirstArm   pgtype.Text
+	Reference  string
+	OperatorID string
+}
+
+func (q *Queries) InsertStudyDecision(ctx context.Context, arg InsertStudyDecisionParams) error {
+	_, err := q.db.Exec(ctx, insertStudyDecision,
+		arg.ID,
+		arg.UserID,
+		arg.Decision,
+		arg.FirstArm,
+		arg.Reference,
+		arg.OperatorID,
+	)
+	return err
+}
+
 const listDocuments = `-- name: ListDocuments :many
 SELECT id::text AS id, user_id::text AS user_id, kind, version, storage_key,
        media_type, size_bytes, state,
@@ -635,6 +693,17 @@ func (q *Queries) ListRecordingConsents(ctx context.Context, userID string) ([]L
 	return items, nil
 }
 
+const lockStudyParticipant = `-- name: LockStudyParticipant :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 21))
+`
+
+// Serialises arm assignment for one person, so two sessions starting at once
+// cannot both be counted as the same position in the alternation.
+func (q *Queries) LockStudyParticipant(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, lockStudyParticipant, userID)
+	return err
+}
+
 const markDocumentDeleted = `-- name: MarkDocumentDeleted :execrows
 UPDATE candidate.documents
 SET state = 'deleted', deleted_at = now()
@@ -825,6 +894,67 @@ func (q *Queries) SetDocumentExtractionState(ctx context.Context, arg SetDocumen
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const studyArmOf = `-- name: StudyArmOf :one
+SELECT arm FROM candidate.engine_study_arms
+WHERE user_id = $1::uuid AND session_id = $2::uuid
+`
+
+type StudyArmOfParams struct {
+	UserID    string
+	SessionID string
+}
+
+func (q *Queries) StudyArmOf(ctx context.Context, arg StudyArmOfParams) (string, error) {
+	row := q.db.QueryRow(ctx, studyArmOf, arg.UserID, arg.SessionID)
+	var arm string
+	err := row.Scan(&arm)
+	return arm, err
+}
+
+const studyDecisions = `-- name: StudyDecisions :many
+SELECT decision, coalesce(first_arm, '')::text AS first_arm, reference,
+       operator_id::text AS operator_id, recorded_at
+FROM candidate.engine_study_enrolments
+WHERE user_id = $1::uuid
+ORDER BY recorded_at, id
+`
+
+type StudyDecisionsRow struct {
+	Decision   string
+	FirstArm   string
+	Reference  string
+	OperatorID string
+	RecordedAt time.Time
+}
+
+// Every enrolment and withdrawal for the owner, oldest first, for the store
+// to fold into a standing.
+func (q *Queries) StudyDecisions(ctx context.Context, userID string) ([]StudyDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, studyDecisions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StudyDecisionsRow{}
+	for rows.Next() {
+		var i StudyDecisionsRow
+		if err := rows.Scan(
+			&i.Decision,
+			&i.FirstArm,
+			&i.Reference,
+			&i.OperatorID,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateExample = `-- name: UpdateExample :many

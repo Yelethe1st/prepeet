@@ -64,6 +64,10 @@ func (i *interviews) GetInterviewBrief(ctx context.Context, request prepeetapi.G
 			SessionID openapi_types.UUID `json:"session_id"`
 		}{Question: brief.RedoOf.Question, Sequence: brief.RedoOf.Sequence, SessionID: origin}
 	}
+	if brief.Engine == string(prepeetapi.Native) {
+		engine := prepeetapi.Native
+		body.Engine = &engine
+	}
 	return prepeetapi.GetInterviewBrief200JSONResponse{
 		Body:    body,
 		Headers: prepeetapi.GetInterviewBrief200ResponseHeaders{CacheControl: NoStore},

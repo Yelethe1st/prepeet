@@ -51,6 +51,10 @@ type interviewAdapter struct {
 	// competency a practice session reaches first (PRC-06). Read rather than
 	// held, so a session composed today sees what yesterday's measured.
 	history *progression.Store
+	// study is the engine comparison's record (ICT-21, DEC-41), which puts an
+	// enrolled person's practice session on an arm the first time its brief
+	// is read. Nil where it is not wired, and every brief is then composed.
+	study studyArms
 	// rollout is how far the controller is switched on for this deployment.
 	//
 	// The zero value decides off for every session, which is the only safe
@@ -269,6 +273,11 @@ func (a interviewAdapter) recordAdjustments(ctx context.Context, userID, session
 		return nil
 	}
 	return err
+}
+
+// studyArms is the engine comparison's arm assignment, as the brief needs it.
+type studyArms interface {
+	AssignStudyArm(ctx context.Context, userID, sessionID string) (arm string, inStudy bool, err error)
 }
 
 // improvementRecorder is the consent record the start path writes a yes to.

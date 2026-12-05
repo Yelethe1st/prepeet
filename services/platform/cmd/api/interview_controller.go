@@ -11,6 +11,7 @@ import (
 	"time"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/evaluation"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
@@ -89,17 +90,52 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 	if err != nil {
 		return api.BriefView{}, err
 	}
+	briefCast(&brief, catalogue, config.Persona, config.Role)
+	if brief.Engine, err = a.studyArm(ctx, session.Mode, candidateID, session.ID, brief.RedoOf != nil); err != nil {
+		return api.BriefView{}, err
+	}
+	return brief, nil
+}
+
+// briefCast fills the persona and role the session was composed with, from
+// the catalogue its bundle pinned.
+func briefCast(brief *api.BriefView, catalogue catalog.Catalogue, personaID, roleID string) {
 	for _, persona := range catalogue.Personas {
-		if persona.ID == config.Persona {
+		if persona.ID == personaID {
 			brief.PersonaName, brief.PersonaStyle, brief.PersonaAbout = persona.Name, persona.Style, persona.Description
 		}
 	}
 	for _, role := range catalogue.Roles {
-		if role.ID == config.Role {
+		if role.ID == roleID {
 			brief.RoleTitle, brief.Competencies = role.Title, role.Competencies
 		}
 	}
-	return brief, nil
+}
+
+// studyArm answers the engine-comparison arm a session runs on (ICT-21), or
+// empty for a session outside the study.
+//
+// Only practice, and never a retake. Screening is excluded outright, because
+// DEC-41 keeps the comparison out of employer authority whoever is enrolled.
+// A retake asks one pinned question once, which only the controller can hold
+// a model to, and it would retake an answer the study keeps out of
+// progression anyway.
+//
+// A failed read fails the brief rather than briefing composed: an enrolled
+// person's session run composed and unrecorded would count as ordinary
+// practice in a comparison that meant to measure it.
+func (a interviewAdapter) studyArm(ctx context.Context, mode, candidateID, sessionID string, retake bool) (string, error) {
+	if a.study == nil || mode != "practice" || retake {
+		return "", nil
+	}
+	arm, inStudy, err := a.study.AssignStudyArm(ctx, candidateID, sessionID)
+	if err != nil {
+		return "", fmt.Errorf("assigning the engine-comparison arm: %w", err)
+	}
+	if !inStudy {
+		return "", nil
+	}
+	return arm, nil
 }
 
 // SubmitProposal is the only route from a model to a candidate's ears.

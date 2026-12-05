@@ -22,6 +22,8 @@ import (
 // asked for at all - the contract's enum is the refusal.
 
 type fakeInterviews struct {
+	// briefEngine is the engine-comparison arm the fake brief carries.
+	briefEngine    string
 	verdicts       []api.InsightFeedbackInput
 	givenFeedback  []api.InsightVerdictView
 	created        api.InterviewSession
@@ -152,7 +154,8 @@ func (f *fakeInterviews) Brief(_ context.Context, sessionID, candidateID string)
 		SessionID: sessionID, Minutes: 25,
 		PersonaName: "Ama", PersonaStyle: "Warm and structured", PersonaAbout: "Gentle.",
 		RoleTitle: "Senior Backend Engineer", Competencies: []string{"Systems design"},
-		Plan: json.RawMessage(`{"stages":["intro","core","close"]}`),
+		Plan:   json.RawMessage(`{"stages":["intro","core","close"]}`),
+		Engine: f.briefEngine,
 	}, nil
 }
 
@@ -2277,5 +2280,32 @@ func TestASealFromBeforeOriginsWereRecordedSaysNothingAboutHowItEnded(t *testing
 	decodeInto(t, response, &body)
 	if _, present := body.Seal["sealed_by"]; present {
 		t.Fatalf("an unrecorded origin reached the browser: %v", body.Seal)
+	}
+}
+
+// ICT-21: the agent learns its arm from the brief, and only the server may
+// decide it. Composed is said by absence, so every agent written before the
+// comparison reads every ordinary brief exactly as it did.
+func TestTheBriefCarriesTheStudyArmOnlyWhenOneWasAssigned(t *testing.T) {
+	for _, c := range []struct {
+		engine string
+		want   any
+	}{{"", nil}, {"composed", nil}, {"native", "native"}} {
+		interviews := &fakeInterviews{briefEngine: c.engine}
+		handler := serveInterviews(t, interviews)
+		request := httptest.NewRequest(http.MethodGet,
+			"/api/v1/internal/interviews/00000000-0000-7000-8000-0000000000e1/brief"+
+				"?candidate_id=00000000-0000-7000-8000-0000000000f9", nil)
+		request.Header.Set("Authorization", "Bearer agent-secret-agent-secret")
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%q: status %d: %s", c.engine, recorder.Code, recorder.Body)
+		}
+		var body map[string]any
+		decodeInto(t, recorder, &body)
+		if body["engine"] != c.want {
+			t.Fatalf("arm %q put engine = %v on the wire, want %v", c.engine, body["engine"], c.want)
+		}
 	}
 }

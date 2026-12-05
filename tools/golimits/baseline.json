@@ -43,12 +43,6 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
-      "key": "cmd/api.interviewAdapter.Brief",
-      "metric": "lines",
-      "value": 62,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
       "key": "cmd/api.interviewAdapter.CreatePractice",
       "metric": "lines",
       "value": 67,

@@ -453,6 +453,11 @@ type BriefView struct {
 	Competencies []string
 	Plan         json.RawMessage
 	RedoOf       *RedoOfView
+	// Engine is the engine-comparison arm the server assigned (ICT-21,
+	// DEC-41): "native" for a study session on the native arm, "composed"
+	// or empty otherwise. Only native is put on the wire, so composed is
+	// said by absence and no ordinary brief changes shape.
+	Engine string
 }
 
 // CreateRedo creates the retake session for one of the caller's answers.

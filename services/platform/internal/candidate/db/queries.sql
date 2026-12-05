@@ -255,3 +255,35 @@ SELECT session_id::text AS session_id, recording_preference, consent_version, gi
 FROM candidate.recording_consents
 WHERE user_id = sqlc.arg(user_id)::uuid
 ORDER BY given_at DESC, session_id;
+
+-- name: InsertStudyDecision :exec
+INSERT INTO candidate.engine_study_enrolments (id, user_id, decision, first_arm, reference, operator_id)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(decision)::text,
+        sqlc.narg(first_arm)::text, sqlc.arg(reference)::text, sqlc.arg(operator_id)::uuid);
+
+-- name: StudyDecisions :many
+-- Every enrolment and withdrawal for the owner, oldest first, for the store
+-- to fold into a standing.
+SELECT decision, coalesce(first_arm, '')::text AS first_arm, reference,
+       operator_id::text AS operator_id, recorded_at
+FROM candidate.engine_study_enrolments
+WHERE user_id = sqlc.arg(user_id)::uuid
+ORDER BY recorded_at, id;
+
+-- name: LockStudyParticipant :exec
+-- Serialises arm assignment for one person, so two sessions starting at once
+-- cannot both be counted as the same position in the alternation.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(user_id)::text, 21));
+
+-- name: StudyArmOf :one
+SELECT arm FROM candidate.engine_study_arms
+WHERE user_id = sqlc.arg(user_id)::uuid AND session_id = sqlc.arg(session_id)::uuid;
+
+-- name: CountStudyArms :one
+SELECT count(*)::int AS assigned FROM candidate.engine_study_arms
+WHERE user_id = sqlc.arg(user_id)::uuid;
+
+-- name: InsertStudyArm :exec
+INSERT INTO candidate.engine_study_arms (session_id, user_id, arm)
+VALUES (sqlc.arg(session_id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(arm)::text)
+ON CONFLICT (session_id) DO NOTHING;

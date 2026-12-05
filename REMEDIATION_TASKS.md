@@ -121,7 +121,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
   - Acceptance: each at nesting depth 4 or less by extraction and early return; tests pass unchanged.
   - Depends on: T-04
 
-- [ ] **T-14: Flatten the deepest Python functions**
+- [x] **T-14: Flatten the deepest Python functions** · Done: `extract_evidence`'s sentence splitting and per-sentence classification are `_sentences` and `_classify`, and `_kept`'s refusal rules are `_answer_problem`, each moved unchanged with its comments; both functions are now within depth 4. `make lint-py` passes and the suite is unchanged: 818 passed, 92.93% coverage.
   - Finding: R4 (`evaluation/evidence.py:75 extract_evidence` and `coaching/rewrite.py:223 _kept` at
     depth 6)
   - Severity: Medium · Effort: S

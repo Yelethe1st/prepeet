@@ -220,6 +220,25 @@ def _part_problem(part: dict[str, Any], text: str, prohibited: tuple[str, ...]) 
     return ""
 
 
+def _answer_problem(
+    parts: list[dict[str, Any]], rewrites: int, text: str, prohibited: tuple[str, ...]
+) -> str:
+    """Why one answer's rewrite is refused, or empty when every part holds."""
+    # Two rewrites of one answer are both refused: keeping either would
+    # be this code choosing what the model meant.
+    if rewrites > 1:
+        return "two rewrites of one answer"
+    if len(parts) > MAX_PARTS:
+        return "a rewrite longer than an answer"
+    if parts and not any(p.get("kind") == "quote" for p in parts):
+        return "a rewrite with none of the candidate's words"
+    for part in parts:
+        problem = _part_problem(part, text, prohibited)
+        if problem:
+            return problem
+    return ""
+
+
 def _kept(
     document: dict[str, Any], texts: dict[int, str], prohibited: tuple[str, ...]
 ) -> tuple[list[dict[str, Any]], int]:
@@ -238,20 +257,7 @@ def _kept(
     for answer in answers:
         sequence = int(answer["sequence"])
         parts = list(answer["rewrite"])
-        problem = ""
-        # Two rewrites of one answer are both refused: keeping either would
-        # be this code choosing what the model meant.
-        if counts[sequence] > 1:
-            problem = "two rewrites of one answer"
-        elif len(parts) > MAX_PARTS:
-            problem = "a rewrite longer than an answer"
-        elif parts and not any(p.get("kind") == "quote" for p in parts):
-            problem = "a rewrite with none of the candidate's words"
-        else:
-            for part in parts:
-                problem = _part_problem(part, texts[sequence], prohibited)
-                if problem:
-                    break
+        problem = _answer_problem(parts, counts[sequence], texts[sequence], prohibited)
         if problem:
             dropped += 1
             logger.info("a rewritten answer was refused", extra={"problem": problem})

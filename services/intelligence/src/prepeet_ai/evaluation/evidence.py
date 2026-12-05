@@ -72,6 +72,43 @@ def sentence_clock(turn: dict[str, Any], char_start: int, char_end: int) -> tupl
     return int(words[first]["start_ms"]), int(words[last]["end_ms"])
 
 
+def _sentences(text: str) -> list[tuple[int, int, str]]:
+    """Each sentence of a turn with its character span, blank ones skipped."""
+    sentences: list[tuple[int, int, str]] = []
+    for match in _SENTENCE.finditer(text):
+        raw = match.group(0)
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        begin = match.start() + (len(raw) - len(raw.lstrip()))
+        sentences.append((begin, begin + len(stripped), stripped))
+    return sentences
+
+
+def _classify(sentences: list[tuple[int, int, str]], position: int) -> tuple[str, int]:
+    """What kind of evidence one sentence is, and where its quote ends.
+
+    Extracted from extract_evidence (T-14) so the per-sentence
+    rule reads on its own; the rule is unchanged.
+    """
+    _, quote_end, stripped = sentences[position]
+    if _UNCERTAIN.search(stripped):
+        return "gap", quote_end
+    if _MEASURED.search(stripped):
+        return "supporting", quote_end
+    if (
+        position + 1 < len(sentences)
+        and _MEASURED.search(sentences[position + 1][2])
+        and not _UNCERTAIN.search(sentences[position + 1][2])
+    ):
+        # People state the act and then the number: "I rebuilt
+        # the pipeline. Latency dropped 40 percent." The outcome
+        # sentence attributes to the claim beside it, and the
+        # span honestly covers both.
+        return "supporting", sentences[position + 1][1]
+    return "claim_unverified", quote_end
+
+
 def extract_evidence(
     turns: list[dict[str, Any]], competencies: list[dict[str, Any]]
 ) -> list[EvidenceSpan]:
@@ -84,40 +121,16 @@ def extract_evidence(
         text: str = turn["text"]
         sequence = int(turn["sequence"])
 
-        sentences: list[tuple[int, int, str]] = []
-        for match in _SENTENCE.finditer(text):
-            raw = match.group(0)
-            stripped = raw.strip()
-            if not stripped:
-                continue
-            begin = match.start() + (len(raw) - len(raw.lstrip()))
-            sentences.append((begin, begin + len(stripped), stripped))
+        sentences = _sentences(text)
 
-        for position, (char_start, char_end, stripped) in enumerate(sentences):
+        for position, (char_start, _, stripped) in enumerate(sentences):
             lowered = stripped.lower()
 
             for competency in competencies:
                 if not any(token in lowered for token in _tokens(competency["name"])):
                     continue
 
-                quote_end = char_end
-                if _UNCERTAIN.search(stripped):
-                    kind = "gap"
-                elif _MEASURED.search(stripped):
-                    kind = "supporting"
-                elif (
-                    position + 1 < len(sentences)
-                    and _MEASURED.search(sentences[position + 1][2])
-                    and not _UNCERTAIN.search(sentences[position + 1][2])
-                ):
-                    # People state the act and then the number: "I rebuilt
-                    # the pipeline. Latency dropped 40 percent." The outcome
-                    # sentence attributes to the claim beside it, and the
-                    # span honestly covers both.
-                    kind = "supporting"
-                    quote_end = sentences[position + 1][1]
-                else:
-                    kind = "claim_unverified"
+                kind, quote_end = _classify(sentences, position)
 
                 quote = text[char_start:quote_end]
                 start_ms, end_ms = sentence_clock(turn, char_start, quote_end)

@@ -146,6 +146,15 @@ func (i *interviews) IngestServiceEvents(ctx context.Context, request prepeetapi
 	if err != nil {
 		return i.authentication.failed(ctx, err), nil
 	}
+	if request.Body.ReturnContext != nil && *request.Body.ReturnContext {
+		// Read after the batch folded, so it is the state the agent's next
+		// proposal must bind to (ICT-17): the read it would otherwise make.
+		document, err := i.flows.ControllerContext(ctx, request.SessionID.String(), request.Body.CandidateID.String())
+		if err != nil {
+			return i.authentication.failed(ctx, err), nil
+		}
+		body.Context = &document
+	}
 	return prepeetapi.IngestServiceEvents200JSONResponse{
 		Body:    body,
 		Headers: prepeetapi.IngestServiceEvents200ResponseHeaders{CacheControl: NoStore},
@@ -322,63 +331,8 @@ func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetap
 		return i.authentication.rejectedSession(ctx), nil
 	}
 
-	body := request.Body.Proposal
-	proposal := ProposalIn{
-		SchemaVersion: body.SchemaVersion, ProposalID: body.ProposalID.String(),
-		ConnectionEpoch: body.ConnectionEpoch, BasedOnCursor: body.BasedOnCursor,
-		ExpectedStateDigest: body.ExpectedStateDigest,
-		Action:              string(body.Action), StageID: body.StageID,
-		ReasonCode: body.ReasonCode,
-		Route:      body.ModelProvenance.Route, Model: body.ModelProvenance.Model,
-	}
-	if body.TopicID != nil {
-		proposal.TopicID = *body.TopicID
-	}
-	if body.Content != nil {
-		proposal.Content = *body.Content
-	}
-	if body.RequestedWaitMs != nil {
-		proposal.RequestedWaitMS = *body.RequestedWaitMs
-	}
-	if body.ObligationID != nil {
-		proposal.ObligationID = *body.ObligationID
-	}
-	if body.SourceSegmentIds != nil {
-		proposal.SourceSegmentIDs = *body.SourceSegmentIds
-	}
-	if body.ModelProvenance.ModelRevision != nil {
-		proposal.ModelRevision = *body.ModelProvenance.ModelRevision
-	}
-	if body.ModelProvenance.PromptVersion != nil {
-		proposal.PromptVersion = *body.ModelProvenance.PromptVersion
-	}
-	if body.ModelProvenance.PolicyVersion != nil {
-		proposal.PolicyVersion = *body.ModelProvenance.PolicyVersion
-	}
-	if body.Interpretation != nil {
-		proposal.Interpretation = *body.Interpretation
-	}
-	if body.CoverageUpdates != nil {
-		for _, update := range *body.CoverageUpdates {
-			into := CoverageUpdateIn{
-				ItemID: update.CoverageItemID, Dimension: update.Dimension,
-				Status: string(update.Status),
-			}
-			if update.EvidenceSegmentIds != nil {
-				into.EvidenceSegmentIDs = *update.EvidenceSegmentIds
-			}
-			proposal.CoverageUpdates = append(proposal.CoverageUpdates, into)
-		}
-	}
-	if body.CoverageTargets != nil {
-		for _, target := range *body.CoverageTargets {
-			into := CoverageTargetIn{ItemID: target.ItemID}
-			if target.Dimensions != nil {
-				into.Dimensions = *target.Dimensions
-			}
-			proposal.CoverageTargets = append(proposal.CoverageTargets, into)
-		}
-	}
+	proposal := proposalFrom(*request.Body)
+	proposal.ClaimForSpeech = request.Body.ClaimForSpeech != nil && *request.Body.ClaimForSpeech
 
 	outcome, err := i.flows.SubmitProposal(ctx, request.SessionID.String(),
 		request.Body.CandidateID.String(), proposal)
@@ -413,6 +367,7 @@ func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetap
 		}
 		answer.Directive = &directive
 	}
+	answer.Claimed = outcome.Claimed
 	return prepeetapi.SubmitActionProposal200JSONResponse{
 		Body:    answer,
 		Headers: prepeetapi.SubmitActionProposal200ResponseHeaders{CacheControl: NoStore},
@@ -498,4 +453,67 @@ func (i *interviews) EndInterviewAsService(ctx context.Context, request prepeeta
 		Body:    body,
 		Headers: prepeetapi.EndInterviewAsService200ResponseHeaders{CacheControl: NoStore},
 	}, nil
+}
+
+// proposalFrom translates the contract's proposal into the flow's, field for
+// field. Optional fields stay at their zero value when absent.
+func proposalFrom(submission prepeetapi.ActionProposalSubmission) ProposalIn {
+	body := submission.Proposal
+	proposal := ProposalIn{
+		SchemaVersion: body.SchemaVersion, ProposalID: body.ProposalID.String(),
+		ConnectionEpoch: body.ConnectionEpoch, BasedOnCursor: body.BasedOnCursor,
+		ExpectedStateDigest: body.ExpectedStateDigest,
+		Action:              string(body.Action), StageID: body.StageID,
+		ReasonCode: body.ReasonCode,
+		Route:      body.ModelProvenance.Route, Model: body.ModelProvenance.Model,
+	}
+	if body.TopicID != nil {
+		proposal.TopicID = *body.TopicID
+	}
+	if body.Content != nil {
+		proposal.Content = *body.Content
+	}
+	if body.RequestedWaitMs != nil {
+		proposal.RequestedWaitMS = *body.RequestedWaitMs
+	}
+	if body.ObligationID != nil {
+		proposal.ObligationID = *body.ObligationID
+	}
+	if body.SourceSegmentIds != nil {
+		proposal.SourceSegmentIDs = *body.SourceSegmentIds
+	}
+	if body.ModelProvenance.ModelRevision != nil {
+		proposal.ModelRevision = *body.ModelProvenance.ModelRevision
+	}
+	if body.ModelProvenance.PromptVersion != nil {
+		proposal.PromptVersion = *body.ModelProvenance.PromptVersion
+	}
+	if body.ModelProvenance.PolicyVersion != nil {
+		proposal.PolicyVersion = *body.ModelProvenance.PolicyVersion
+	}
+	if body.Interpretation != nil {
+		proposal.Interpretation = *body.Interpretation
+	}
+	if body.CoverageUpdates != nil {
+		for _, update := range *body.CoverageUpdates {
+			into := CoverageUpdateIn{
+				ItemID: update.CoverageItemID, Dimension: update.Dimension,
+				Status: string(update.Status),
+			}
+			if update.EvidenceSegmentIds != nil {
+				into.EvidenceSegmentIDs = *update.EvidenceSegmentIds
+			}
+			proposal.CoverageUpdates = append(proposal.CoverageUpdates, into)
+		}
+	}
+	if body.CoverageTargets != nil {
+		for _, target := range *body.CoverageTargets {
+			into := CoverageTargetIn{ItemID: target.ItemID}
+			if target.Dimensions != nil {
+				into.Dimensions = *target.Dimensions
+			}
+			proposal.CoverageTargets = append(proposal.CoverageTargets, into)
+		}
+	}
+	return proposal
 }

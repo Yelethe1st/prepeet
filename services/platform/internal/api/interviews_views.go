@@ -515,6 +515,9 @@ type ProposalIn struct {
 	ModelRevision string
 	PromptVersion string
 	PolicyVersion string
+	// ClaimForSpeech asks for an accepted directive to be claimed in the
+	// same transaction (ICT-17), so the agent need not report "started".
+	ClaimForSpeech bool
 }
 
 // CoverageTargetIn is what a proposal intends to give the candidate a chance
@@ -545,6 +548,9 @@ type ProposalOutcomeView struct {
 	ReasonCode string
 	Detail     string
 	Directive  *AcceptedDirectiveView
+	// Claimed is set only when the proposal asked to claim: true when this
+	// caller is the one to speak the directive (ICT-17).
+	Claimed *bool
 }
 
 // AcceptedDirectiveView is exactly what the interviewer may say.

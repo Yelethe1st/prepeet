@@ -725,3 +725,52 @@ func candidateSegmentsOf(t *testing.T, session interview.Session) []string {
 	}
 	return ids
 }
+
+// ICT-17 (ADR-0023): a proposal that asks to claim comes back already
+// speaking, in one call, and a second delivery of it is told it did not win.
+func TestAProposalThatAsksToClaimComesBackAlreadySpeaking(t *testing.T) {
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+
+		proposal := proposalFrom(projected, "What alternatives did you weigh?")
+		proposal.ClaimForSpeech = true
+		outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal)
+		if err != nil {
+			t.Fatalf("submitting: %v", err)
+		}
+		if outcome.Directive == nil || outcome.Claimed == nil || !*outcome.Claimed {
+			t.Fatalf("outcome = %+v, want an accepted directive this caller claimed", outcome)
+		}
+		if outcome.Directive.Status != string(interview.DirectiveSpeaking) {
+			t.Fatalf("status = %s, want speaking: the claim was the point", outcome.Directive.Status)
+		}
+
+		// The same proposal delivered again, as a retried request would: the
+		// same directive, and no claim, so it is spoken once.
+		again, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposal)
+		if err != nil {
+			t.Fatalf("redelivering: %v", err)
+		}
+		if again.Claimed != nil && *again.Claimed {
+			t.Fatalf("a redelivery claimed the directive again: %+v", again)
+		}
+	})
+}
+
+func TestAProposalThatDoesNotAskToClaimSaysNothingAboutAClaim(t *testing.T) {
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+
+		outcome, err := controllerAdapter().SubmitProposal(ctx, session.ID, agentCandidate,
+			proposalFrom(projected, "What alternatives did you weigh?"))
+		if err != nil {
+			t.Fatalf("submitting: %v", err)
+		}
+		if outcome.Claimed != nil {
+			t.Fatalf("claimed = %v for a proposal that did not ask", *outcome.Claimed)
+		}
+	})
+}

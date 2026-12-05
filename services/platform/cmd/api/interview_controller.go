@@ -270,7 +270,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	if err != nil {
 		return api.ProposalOutcomeView{}, err
 	}
-	directive, err := a.sessions.AcceptDirective(ctx, session, outcome.Normalized, actedOn)
+	directive, claimed, err := a.acceptDirective(ctx, session, outcome.Normalized, actedOn, in.ClaimForSpeech)
 	if errors.Is(err, interview.ErrDirectiveInFlight) {
 		// Another utterance is already owed or being spoken. Accepting a
 		// second would be two questions racing into one candidate's ears,
@@ -301,19 +301,30 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	// The snapshot is written here rather than on a timer, because an
 	// accepted directive is the boundary the spec names: it is the moment the
 	// interview's position actually changed.
-	if err := a.sessions.SaveRuntimeSnapshot(ctx, session, state); err != nil {
-		// A snapshot is an acceleration. Losing one costs a replay on the
-		// next read and costs the candidate nothing, so it never fails an
-		// utterance the interviewer has already been authorized to say.
-		_ = err
-	}
+	// A snapshot is an acceleration. Losing one costs a replay on the
+	// next read and costs the candidate nothing, so it never fails an
+	// utterance the interviewer has already been authorized to say.
+	_ = a.sessions.SaveRuntimeSnapshot(ctx, session, state)
 
 	view.Directive = &api.AcceptedDirectiveView{
 		DirectiveID: directive.ID, Action: string(directive.Action),
 		StageID: directive.StageID, TopicID: directive.TopicID,
 		Content: directive.Content, Status: string(directive.Status),
 	}
+	view.Claimed = claimed
 	return view, nil
+}
+
+// acceptDirective writes the accepted directive, and claims it for speech in
+// the same transaction when the agent asked (ICT-17, ADR-0023). claimed is nil
+// when no claim was asked for, so the answer can say nothing about one.
+func (a interviewAdapter) acceptDirective(ctx context.Context, session interview.Session, proposal interview.ActionProposal, actedOn string, claim bool) (interview.Directive, *bool, error) {
+	if !claim {
+		directive, err := a.sessions.AcceptDirective(ctx, session, proposal, actedOn)
+		return directive, nil, err
+	}
+	directive, claimed, err := a.sessions.AcceptAndClaim(ctx, session, proposal, actedOn)
+	return directive, &claimed, err
 }
 
 // ReportSpeech records what the candidate actually heard.

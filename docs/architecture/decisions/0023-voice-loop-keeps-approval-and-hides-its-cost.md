@@ -1,6 +1,6 @@
 # ADR-0023: The voice loop keeps Go's approval and hides its cost, rather than removing it
 
-**Status:** Proposed  
+**Status:** Accepted, except decision 4 (speculative generation and the compatible-advance rule), which stays Proposed until accepted on its own before ICT-19  
 **Owner:** olabode omoyele  
 **Decision date:** 2026-12-05  
 **Review date:** 2027-06-05  
@@ -49,9 +49,11 @@ older agents keep working (ADR-0004).
   the batch folds, in the same response. The separate `getControllerContext` call after a boundary
   goes away.
 - `submitActionProposal` accepts `claim_for_speech: true`. When the proposal is accepted, Go accepts
-  and claims the directive in one transaction and answers it already `speaking`, plus the projection
-  after the fold. The duplicate-speech guarantee from ICT-08 is unchanged because the claim is still
-  Go's, still single-winner, and still recorded.
+  and claims the directive in one transaction and answers it already `speaking`, with `claimed`
+  saying whether this caller won. The duplicate-speech guarantee from ICT-08 is unchanged because
+  the claim is still Go's, still single-winner, and still recorded. The proposal does not also
+  answer the projection: the agent's next read comes from the boundary that closes the next answer,
+  and a projection taken at acceptance would be stale by the time the reply had been spoken.
 - The agent's client to Go keeps connections alive through one pooled async session.
 
 **3. A semantic end-of-turn signal, alongside silence, in automatic mode only.** A classifier reads

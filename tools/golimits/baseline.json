@@ -63,7 +63,7 @@
     {
       "key": "cmd/api.interviewAdapter.SubmitProposal",
       "metric": "lines",
-      "value": 112,
+      "value": 111,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
@@ -160,12 +160,6 @@
       "key": "internal/api.(*interviews).GetTranscript",
       "metric": "lines",
       "value": 63,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "internal/api.(*interviews).SubmitActionProposal",
-      "metric": "lines",
-      "value": 100,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {

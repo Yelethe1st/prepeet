@@ -499,19 +499,31 @@ Four sequential calls per turn become two, over kept-alive connections. The appr
 single-winner claim are unchanged.
 
 **Done when**
-- [ ] `ingestServiceEvents` with `return_context: true` answers the projection after the batch folds,
+- [x] `ingestServiceEvents` with `return_context: true` answers the projection after the batch folds,
       identical to what `getControllerContext` would answer at that moment. Without the flag the
       response is byte-for-byte what it is today.
-- [ ] `submitActionProposal` with `claim_for_speech: true` accepts and claims in one transaction and
-      answers the directive as `speaking` plus the projection after the fold. Four concurrent
+- [x] `submitActionProposal` with `claim_for_speech: true` accepts and claims in one transaction and
+      answers the directive as `speaking`, with `claimed`. Four concurrent
       submissions of the same proposal still produce exactly one claim.
-- [ ] A crash between accept and the first audio leaves a `speaking` directive that the existing
+- [x] A crash between accept and the first audio leaves a `speaking` directive that the existing
       `AbandonStaleSpeech` and resume paths handle, proven by a test.
-- [ ] The agent uses both flags, no longer calls `context()` after a boundary or
+- [x] The agent uses both flags, no longer calls `context()` after a boundary or
       `report_speech("started")` after an accepted proposal, and its Go client reuses connections
       through one pooled async session closed when the conversation ends.
 - [ ] ICT-16's `context_ms` is gone from the critical path and `claim_ms` is zero on the
       happy path.
+
+**Built; the last box waits on real sessions.** `Store.AcceptAndClaim` shares one write with
+`AcceptDirective` and claims in the same transaction; four racing deliveries claim once, a
+redelivery is told it did not win, and `AbandonStaleSpeech` recovers a claim nobody spoke. The
+proposal does not also answer the projection, a deviation recorded in ADR-0023: the next read comes
+from the next answer's boundary, and a projection taken at acceptance is stale by the time the
+reply is spoken. The agent falls back to the separate calls whenever the platform answers neither
+way, which is also what every older test fake does, so the old path stays covered. Both handler
+changes moved code out of functions the ratchet held (`proposalFrom` from `SubmitActionProposal`,
+`acceptDirective` from the adapter's `SubmitProposal`). The fifth box is a measurement: in the test
+fakes the context and claim steps are absent from the reply's timings, and the same has to be seen
+in ICT-16's real-session numbers.
 
 **Implementation notes.** Add an `AcceptAndClaim` method on `Store` in `directive.go` that runs the
 existing accept and claim inside one transaction, rather than changing `AcceptDirective`, so the

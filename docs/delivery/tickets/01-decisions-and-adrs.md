@@ -1274,5 +1274,12 @@ Screening is excluded entirely. Nothing in this study runs under employer author
 - [ ] The study's consent wording and the exclusion from progression are implemented and tested.
 - [ ] The owner confirms or replaces this position.
 
+**Exclusion built, consent wording not, 2026-12-05.** Enrolment is an operator act that must
+name where the written consent is kept, and every study session, on either arm, is kept out of the
+competency history and personal requirements (ICT-21's enrolment note says how). Readiness, goals
+and practice cadence all read that history, so they follow. The first box stays open for the consent
+wording itself: what a participant reads and signs is not yet written, and nobody should be
+enrolled until it is.
+
 **Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
 [data-classification.md](../../security/data-classification.md)

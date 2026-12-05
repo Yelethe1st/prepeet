@@ -8,7 +8,7 @@
 // The web surface, when it comes, consumes the same operations context and
 // inherits the same guarantees; nothing here is a decision, only a way in.
 //
-// Fourteen subcommands, and no more:
+// Seventeen subcommands, and no more:
 //
 //	opsctl backlog                        how much work is waiting and how old
 //	opsctl failed [limit]                 what has failed and why
@@ -26,14 +26,19 @@
 //	opsctl privacy purge                  empty every copy of a person's data past its expiry
 //	opsctl privacy plan <request>         what erasing a person's practice would remove and keep
 //	opsctl privacy erase <request>        erase it, reviewed plan first, resumable, files shown gone
+//	opsctl study <user>                   where somebody stands in the engine comparison
+//	opsctl study enrol <user> <composed|native> <consent>
+//	                                      enrol them, after written consent (DEC-41)
+//	opsctl study withdraw <user> <how they asked>
+//	                                      take them out; their next session is ordinary practice
 //
 // The acting operator arrives by environment, as PREPEET_OPERATOR, because
 // every action here writes an audit row bound to a real account. There is no
 // flag to skip it: an action nobody can be named for is one that must not
 // happen, and the console refuses it.
 //
-// Implements part of OPS-03, OPS-05's quota control, and SEC-07's operator
-// half.
+// Implements part of OPS-03, OPS-05's quota control, SEC-07's operator
+// half, and ICT-21's study enrolment.
 package main
 
 import (
@@ -75,6 +80,9 @@ const usage = `usage:
   opsctl privacy purge
   opsctl privacy plan <request-id>
   opsctl privacy erase <request-id>
+  opsctl study <user-id>
+  opsctl study enrol <user-id> <composed|native> <where the written consent is kept>
+  opsctl study withdraw <user-id> <how they asked to stop>
 
 PREPEET_DATABASE_URL and PREPEET_OPERATOR must be set. PREPEET_OPERATOR is the
 user id every action here is audited against.`
@@ -108,6 +116,8 @@ func run(ctx context.Context, args []string) error {
 		return quota(ctx, pool, args[1:])
 	case "privacy":
 		return privacyCommand(ctx, pool, args[1:])
+	case "study":
+		return studyCommandRun(ctx, pool, args[1:])
 	case "coaching":
 		// A read, never a decision. It aggregates verdicts per artifact
 		// version so a drop in helpfulness is attributable to a version

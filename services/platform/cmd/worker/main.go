@@ -304,7 +304,7 @@ func serveTaskQueues(
 			served.deadline = startDeadlineTimer(workflows)
 			served.evaluationFailure = recordEvaluationFailure(interview.NewStore(pool))
 			transition := recordEvaluationCompleted(interview.NewStore(pool))
-			project := appendObservations(evaluation.NewStore(pool), progression.NewStore(pool))
+			project := outsideStudy(candidate.NewStore(pool), appendObservations(evaluation.NewStore(pool), progression.NewStore(pool)))
 			// Telling the candidate their results are ready (PRC-05).
 			// Composed here because it needs four contexts and none of
 			// them may see the others.
@@ -405,8 +405,8 @@ func serveTaskQueues(
 					sessions: interview.NewStore(pool), registry: content.NewStore(pool),
 				}
 				completer := interview.NewCompleter(interview.NewStore(pool))
-				judge = judgeRequirements(interview.NewStore(pool), completer, documents,
-					progression.NewStore(pool), time.Now)
+				judge = outsideStudy(candidate.NewStore(pool), judgeRequirements(interview.NewStore(pool), completer,
+					documents, progression.NewStore(pool), time.Now))
 				evidenceActivities := evaluation.NewActivities(
 					evaluation.NewStore(pool), outbox.New(pool),
 					newEvidence(conn, documents, completer, pinned), pinned).

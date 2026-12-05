@@ -706,6 +706,16 @@ session the native arm yet, so nothing reaches it. Still open: the runner and it
 Go's study enrolment and arm assignment under DEC-41, the progression exclusion, the browser
 probe, and the measurements.
 
+**Enrolment and arms, 2026-12-05.** Migration 0095 keeps two append-only, owner-scoped records in
+the candidate context: each enrolment or withdrawal, with where the written consent is kept and
+the operator who recorded it, and the arm each study session ran on. An operator enrols with
+`opsctl study enrol <user> <composed|native> <consent>`; there is no self-service path. The
+first brief read for an enrolled person's practice session assigns its arm, alternating from the
+enrolled first arm, serialised per person and kept on every later read; screening and retakes are
+never assigned. `outsideStudy` in the worker keeps every study session, on either arm, out of the
+competency history and personal requirements, and a failed read retries rather than counting the
+session. Still open: the native runner, the browser probe, and the measurements.
+
 **Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
 [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md) ·
 [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md)

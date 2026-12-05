@@ -370,6 +370,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
        turn_steps,
        semantic_close,
+       prompt_cache,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
@@ -409,6 +410,7 @@ type GetLoopMetricsRow struct {
 	ProposalsWithUnknownUsage int32
 	TurnSteps                 []byte
 	SemanticClose             []byte
+	PromptCache               []byte
 	MeasuredAt                time.Time
 }
 
@@ -451,6 +453,7 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.ProposalsWithUnknownUsage,
 		&i.TurnSteps,
 		&i.SemanticClose,
+		&i.PromptCache,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1698,6 +1701,24 @@ func (q *Queries) RecordLoopQuality(ctx context.Context, arg RecordLoopQualityPa
 		arg.ProposalsWithUnknownUsage,
 		arg.SessionID,
 	)
+	return err
+}
+
+const recordPromptCache = `-- name: RecordPromptCache :exec
+UPDATE interview.loop_metrics
+SET prompt_cache = $1::jsonb
+WHERE session_id = $2::uuid
+`
+
+type RecordPromptCacheParams struct {
+	PromptCache []byte
+	SessionID   string
+}
+
+// What the prompt cache served the interviewer (ICT-20), written only when a
+// reply reported a count, so every other session keeps a null.
+func (q *Queries) RecordPromptCache(ctx context.Context, arg RecordPromptCacheParams) error {
+	_, err := q.db.Exec(ctx, recordPromptCache, arg.PromptCache, arg.SessionID)
 	return err
 }
 

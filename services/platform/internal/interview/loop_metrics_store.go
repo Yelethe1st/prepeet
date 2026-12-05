@@ -17,6 +17,7 @@ import (
 func writeLoopMetrics(ctx context.Context, q *db.Queries, session Session, metrics LoopMetrics) error {
 	for _, write := range []func(context.Context, *db.Queries, Session, LoopMetrics) error{
 		insertLoopCounts, recordLoopQuality, recordLoopOutcomes, recordTurnSteps, recordSemanticClose,
+		recordPromptCache,
 	} {
 		if err := write(ctx, q, session, metrics); err != nil {
 			return err
@@ -116,4 +117,17 @@ func recordSemanticClose(ctx context.Context, q *db.Queries, session Session, me
 		return err
 	}
 	return q.RecordSemanticClose(ctx, db.RecordSemanticCloseParams{SessionID: session.ID, SemanticClose: counts})
+}
+
+// recordPromptCache writes what the prompt cache served (ICT-20). Nothing is
+// written for a session whose route reported no counts, so it stays null.
+func recordPromptCache(ctx context.Context, q *db.Queries, session Session, metrics LoopMetrics) error {
+	if metrics.PromptCache == nil {
+		return nil
+	}
+	counts, err := json.Marshal(metrics.PromptCache)
+	if err != nil {
+		return err
+	}
+	return q.RecordPromptCache(ctx, db.RecordPromptCacheParams{SessionID: session.ID, PromptCache: counts})
 }

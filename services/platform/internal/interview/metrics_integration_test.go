@@ -53,7 +53,8 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 					// With ICT-16's per-step timings, so the stored row carries
 					// where the reply's time went as well as how long it took.
 					Payload: json.RawMessage(`{"speaker":"interviewer","latency_ms":1200,"model_version":"anthropic:claude",
-						"closed_by":"silence","timings":{"model_ms":1200,"context_ms":25,"end_to_first_audio_ms":3400}}`),
+						"closed_by":"silence","timings":{"model_ms":1200,"context_ms":25,"end_to_first_audio_ms":3400},
+						"prompt_cache":{"read_tokens":1800,"write_tokens":0}}`),
 					OccurredAt: time.Now(),
 				},
 			}); err != nil {
@@ -86,6 +87,9 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 		}
 		if got := metrics.TurnSteps["end_to_first_audio_after_silence"]; got.P95MS != 3400 {
 			t.Fatalf("the per-closing split did not survive the round trip: %+v", metrics.TurnSteps)
+		}
+		if got := metrics.PromptCache; got == nil || got.ReadTokens != 1800 {
+			t.Fatalf("the prompt cache did not survive the round trip: %+v", got)
 		}
 		if got := metrics.SemanticClose; got == nil || got.Closed != 1 {
 			t.Fatalf("the semantic close did not survive the round trip: %+v", got)
@@ -137,6 +141,9 @@ func TestAnInterviewerEndThatDidNotSealIsVisibleAsItsOwnCondition(t *testing.T) 
 		}
 		if metrics.SemanticClose != nil {
 			t.Fatalf("a session the classifier never touched has a semantic line %+v", metrics.SemanticClose)
+		}
+		if metrics.PromptCache != nil {
+			t.Fatalf("a session with no cache counts has a cache line %+v", metrics.PromptCache)
 		}
 	})
 }

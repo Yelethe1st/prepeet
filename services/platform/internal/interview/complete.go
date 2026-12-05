@@ -789,20 +789,34 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 		OutputTokens:              tokensFrom(row.OutputTokens),
 		ProposalsWithUnknownUsage: int(row.ProposalsWithUnknownUsage),
 	}
-	// Null for a session measured before ICT-16 or whose agent recorded no
-	// timings, which leaves TurnSteps nil: unmeasured, not measured and empty.
-	if len(row.TurnSteps) > 0 {
-		if err := json.Unmarshal(row.TurnSteps, &metrics.TurnSteps); err != nil {
-			return LoopMetrics{}, false, fmt.Errorf("interview: reading the turn steps: %w", err)
-		}
-	}
-	if len(row.SemanticClose) > 0 {
-		metrics.SemanticClose = &SemanticCloseCounts{}
-		if err := json.Unmarshal(row.SemanticClose, metrics.SemanticClose); err != nil {
-			return LoopMetrics{}, false, fmt.Errorf("interview: reading the semantic close: %w", err)
-		}
+	if err := readOptionalLines(row.TurnSteps, row.SemanticClose, row.PromptCache, &metrics); err != nil {
+		return LoopMetrics{}, false, err
 	}
 	return metrics, true, nil
+}
+
+// readOptionalLines reads the measurement's optional jsonb lines. Each is null
+// for a session that predates it or never produced it, which leaves the field
+// nil: unmeasured, not measured and empty.
+func readOptionalLines(steps, semantic, cache []byte, metrics *LoopMetrics) error {
+	lines := []struct {
+		raw  []byte
+		into any
+		name string
+	}{
+		{steps, &metrics.TurnSteps, "turn steps"},
+		{semantic, &metrics.SemanticClose, "semantic close"},
+		{cache, &metrics.PromptCache, "prompt cache"},
+	}
+	for _, line := range lines {
+		if len(line.raw) == 0 {
+			continue
+		}
+		if err := json.Unmarshal(line.raw, line.into); err != nil {
+			return fmt.Errorf("interview: reading the %s: %w", line.name, err)
+		}
+	}
+	return nil
 }
 
 // nullableTokens renders a total for storage, keeping absence absent.

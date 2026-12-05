@@ -161,6 +161,10 @@ class Turn:
     # the fallback marker.
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # How much of the prompt the provider served from its cache, and wrote
+    # to it (ICT-20). Counts only, None where it said nothing.
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
     # For give_obliged_disclosure: which required disclosure this delivers.
     # The platform holds the text to that obligation's pinned words, so the
     # words come from the projection and never from a model.

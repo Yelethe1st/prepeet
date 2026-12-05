@@ -128,6 +128,10 @@ type LoopMetrics struct {
 	// session whose agent never closed or shadowed by it.
 	SemanticClose *SemanticCloseCounts `json:"semantic_close,omitempty"`
 
+	// PromptCache is what the provider's prompt cache served the interviewer
+	// (ICT-20). Nil for a session whose route reported no cache counts.
+	PromptCache *PromptCacheCounts `json:"prompt_cache,omitempty"`
+
 	// The controller's own quality, per session. A route whose proposals are
 	// refused a third of the time is one the rollout has to see before a
 	// candidate does, and the reason breakdown is what says whether it is
@@ -432,6 +436,7 @@ func (f *loopFold) observeBoundary(event ControlEvent) {
 		f.latencies = append(f.latencies, boundary.LatencyMS)
 	}
 	f.observeSteps(boundary)
+	f.observePromptCache(boundary)
 	// The version the agent recorded is what actually served this
 	// session, which is not always what was configured when somebody
 	// later asks. A fallback question is marked in the same field,
@@ -581,6 +586,8 @@ type boundary struct {
 	ResumedAfterSemanticClose bool   `json:"resumed_after_semantic_close"`
 	ShadowWouldClose          bool   `json:"shadow_would_close"`
 	ShadowResumed             bool   `json:"shadow_resumed"`
+	// What the prompt cache served this reply (ICT-20).
+	PromptCache *promptCacheCounts `json:"prompt_cache"`
 }
 
 // decodeBoundary reads a boundary payload, answering the zero value for one

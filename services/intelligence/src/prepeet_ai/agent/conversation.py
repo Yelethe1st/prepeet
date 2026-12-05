@@ -101,6 +101,14 @@ class _TurnTiming:
         return {f"{step}_ms": ms for step, ms in self.steps.items()}
 
 
+def _prompt_cache(turn: Turn) -> dict[str, object]:
+    """The turn's cache counts as the reply boundary carries them, if any."""
+    if turn.cache_read_tokens is None and turn.cache_write_tokens is None:
+        return {}
+    counts = {"read_tokens": turn.cache_read_tokens, "write_tokens": turn.cache_write_tokens}
+    return {"prompt_cache": {name: n for name, n in counts.items() if n is not None}}
+
+
 def _event(kind: str, payload: dict[str, object] | None = None) -> dict[str, object]:
     event: dict[str, object] = {
         "event_id": str(uuid.uuid4()),
@@ -720,6 +728,9 @@ class Conversation:
                             if timing is not None
                             else {}
                         ),
+                        # What the provider's prompt cache served for this
+                        # reply (ICT-20). Counts only, absent where unreported.
+                        **_prompt_cache(turn),
                     },
                 ),
             ]

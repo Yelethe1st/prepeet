@@ -637,15 +637,32 @@ The interviewer's prompt repeats the pinned bundle on every turn. Cache it, and 
 question route by measurement.
 
 **Done when**
-- [ ] The interviewer prompt is assembled with pinned bundle content first and per-turn state last,
+- [x] The interviewer prompt is assembled with pinned bundle content first and per-turn state last,
       and a test proves the prefix is byte-identical across turns of one session.
-- [ ] On Anthropic routes the stable prefix is marked for prompt caching, and the cache read and write
+- [x] On Anthropic routes the stable prefix is marked for prompt caching, and the cache read and write
       token counts are recorded as counts in the turn's metrics. On OpenAI-compatible routes the same
       prefix ordering is kept so automatic prefix caching can apply.
 - [ ] ICT-16's `model_ms` median and p95 are compared before and after on the same plan and route,
       and the result recorded here.
 - [ ] Any change of route for live question wording goes through ADR-0019's per-stage routing and
       passes the QUA evaluation suite before it is enabled.
+
+**Built; the measurement remains, and no route has changed.** `system_prompt` answers a
+`SystemPrompt`, a string that knows its two parts: persona, rules, grounding and the reply format
+first, then the controller's state and the citable segments. A test holds the first part
+byte-identical across turns. The Anthropic completer sends it as its own system block with one
+`cache_control` breakpoint, and the state as a second block. The OpenAI-compatible completer sends
+the same string, stable part first, and reports `cached_tokens`. The counts ride on the turn, then
+on the reply's boundary as `prompt_cache` beside ICT-16's timings, and `MeasureLoop` stores the
+session's totals as `interview.loop_metrics.prompt_cache` (migration 0097). That is null when no
+reply reported a count. The reply format used to say "the allowed actions above"; the actions are
+now below it and the wording says so.
+
+Whether the prefix is long enough to cache depends on the model. The minimum cacheable prefix is
+512 tokens on the current Claude models, and 1,024 to 4,096 on older ones. A prefix under the
+minimum is simply not cached, and `prompt_cache.write_tokens` staying at zero is how that shows.
+The third box needs real sessions on one plan and route, before and after. The fourth is a rule
+for any future route change, and none has been made.
 
 **Implementation notes.** The calls are in `_anthropic_completer` in `agent/model.py` and
 `AnthropicAdapter` in `gateway/adapters.py`. Check the current Anthropic documentation (or load the

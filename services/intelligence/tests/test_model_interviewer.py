@@ -758,7 +758,9 @@ class TestTheModelIsToldWhichTopicsItMayName:
             {"stage_id": "intro", "coverage": self.LEDGER, "allowed_actions": ["ask_question"]},
         )
 
-        line = [one for one in prompt.splitlines() if "coverage_targets" in one]
+        line = [
+            one for one in prompt.splitlines() if one.startswith("- ") and "coverage_targets" in one
+        ]
         assert line, "the model is not told what it may name"
         assert "name no topic" in line[0].lower() or "no coverage" in line[0].lower()
 
@@ -773,7 +775,9 @@ class TestTheModelIsToldWhichTopicsItMayName:
             },
         )
 
-        line = [one for one in prompt.splitlines() if "coverage_targets" in one]
+        line = [
+            one for one in prompt.splitlines() if one.startswith("- ") and "coverage_targets" in one
+        ]
         assert line, "the model is not told what it may name"
         assert "systems-design" in line[0]
         assert "collaboration" in line[0]

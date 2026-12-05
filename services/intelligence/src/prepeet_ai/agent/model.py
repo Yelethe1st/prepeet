@@ -124,6 +124,11 @@ class Completion:
     # a reasoning model can happen before a single character is written, and
     # that is indistinguishable from any other empty reply without this.
     finish_reason: str | None = None
+    # Prompt caching (ICT-20): tokens read from the provider's cache, and
+    # tokens written to it. None where the provider said nothing; OpenAI's
+    # automatic prefix cache reports reads and never writes.
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
 
 
 Complete = Callable[[str, list[dict[str, str]]], Awaitable["str | Completion"]]
@@ -441,9 +446,17 @@ shape and judged against another is being tested on something it was never
 given."""
 
 
-def _cognitive_lines(
+def _citable_lines(
     context: dict[str, object] | None, segments: list[str] | None
 ) -> tuple[str, ...]:
+    """Which segments may be cited, which grows every turn and so comes last."""
+    if not context:
+        return ()
+    citable = ", ".join(segments or []) or "none yet"
+    return (f"You may cite only these segments: {citable}.",)
+
+
+def _cognitive_lines(context: dict[str, object] | None) -> tuple[str, ...]:
     """Ask for the reading, and say exactly what may be cited.
 
     A model told to cite has to be told what citing means here, or it will
@@ -453,12 +466,11 @@ def _cognitive_lines(
     """
     if not context:
         return ()
-    citable = ", ".join(segments or []) or "none yet"
     return (
         "",
         "Answer with one JSON object and nothing else:",
         '  {"question": "<one question, or empty to say nothing>",',
-        '   "action": "<one of the allowed actions above>",',
+        '   "action": "<one of the actions you may take now, listed below>",',
         '   "reason_code": "<a short code, never prose>",',
         '   "source_segment_ids": ["<segments this follows up on>"],',
         '   "topic_id": "<coverage item id, or empty outside coverage>",',
@@ -481,7 +493,6 @@ def _cognitive_lines(
         '     "uncertainty": {"level": "well_supported|partially_supported|'
         'material_ambiguity|conflicted|unassessable"}}}',
         "",
-        f"You may cite only these segments: {citable}.",
         "Cite only actual candidate evidence. Before the first answer, use empty citations "
         "and null interpretation. Never invent an observation or a segment identifier.",
         "Interpret the candidate's intent before choosing an action. A clarification or repeat "
@@ -499,11 +510,64 @@ def _cognitive_lines(
     )
 
 
+class SystemPrompt(str):
+    """The interviewer's system prompt, knowing where its stable part ends.
+
+    ICT-20. A string, so every completer that takes one keeps working, and it
+    reads as stable then turn. The stable part (persona, rules, grounding,
+    reply format) is byte-identical across the turns of one session, so a
+    provider that caches prefixes can cache it; the turn part is the
+    controller's state, which changes every turn and comes last.
+    """
+
+    stable: str
+    turn: str
+
+    def __new__(cls, stable: str, turn: str = "") -> SystemPrompt:
+        """Join the two parts, the stable one first."""
+        prompt = super().__new__(cls, f"{stable}\n{turn}" if turn else stable)
+        prompt.stable = stable
+        prompt.turn = turn
+        return prompt
+
+
+def anthropic_system(system: str) -> str | list[dict[str, object]]:
+    """The system prompt as the Messages API takes it, cached where it can be.
+
+    One breakpoint after the stable part, so its cache entry survives every
+    change of state. A prefix shorter than the model's minimum cacheable
+    length is simply not cached; the counts on the reply say whether it was.
+    """
+    if not isinstance(system, SystemPrompt):
+        return system
+    blocks: list[dict[str, object]] = [
+        {"type": "text", "text": system.stable, "cache_control": {"type": "ephemeral"}}
+    ]
+    if system.turn:
+        blocks.append({"type": "text", "text": system.turn})
+    return blocks
+
+
+def cache_counts(usage: object) -> tuple[int | None, int | None]:
+    """Tokens read from and written to the provider's prompt cache.
+
+    Reads the Messages API's two fields, or the chat API's cached prompt
+    tokens, which report reads only. Unknown stays None: zero would claim a
+    measured miss.
+    """
+    read = _counted(getattr(usage, "cache_read_input_tokens", None))
+    written = _counted(getattr(usage, "cache_creation_input_tokens", None))
+    if read is None:
+        details = getattr(usage, "prompt_tokens_details", None)
+        read = _counted(getattr(details, "cached_tokens", None))
+    return read, written
+
+
 def system_prompt(
     brief: Brief,
     context: dict[str, object] | None = None,
     segments: list[str] | None = None,
-) -> str:
+) -> SystemPrompt:
     """The interviewer's standing instructions, from the brief and the state.
 
     With a controller context (ICT-13) the prompt carries what Go computed:
@@ -542,15 +606,13 @@ def system_prompt(
             "and nothing else."
         ),
     )
-    return "\n".join(
-        line
-        for line in (
-            *lines,
-            *_state_lines(context),
-            *_grounding_lines(context),
-            *_cognitive_lines(context, segments),
-        )
-        if line
+    # Stable first and state last (ICT-20): a prompt cache matches prefixes,
+    # so anything that changes per turn must come after everything that does
+    # not, or the session never hits its own cache.
+    stable = (*lines, *_grounding_lines(context), *_cognitive_lines(context))
+    turn = (*_state_lines(context), *_citable_lines(context, segments))
+    return SystemPrompt(
+        "\n".join(line for line in stable if line), "\n".join(line for line in turn if line)
     )
 
 
@@ -870,6 +932,8 @@ class ModelInterviewer:
         reply = spent.text.strip()
         input_tokens = _counted(spent.input_tokens)
         output_tokens = _counted(spent.output_tokens)
+        cache_read = _counted(spent.cache_read_tokens)
+        cache_write = _counted(spent.cache_write_tokens)
         latency_ms = int((time.monotonic() - started) * 1000)
         if not reply or spent.finish_reason == "length":
             # An empty completion is a provider that said nothing, which is
@@ -935,6 +999,8 @@ class ModelInterviewer:
                 interpretation=structured.interpretation,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
+                cache_read_tokens=cache_read,
+                cache_write_tokens=cache_write,
                 topic_id=structured.topic_id,
                 coverage_targets=structured.coverage_targets,
                 coverage_updates=structured.coverage_updates,
@@ -951,6 +1017,8 @@ class ModelInterviewer:
             route=route,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
         )
 
     async def _second_route(
@@ -1191,10 +1259,11 @@ def _anthropic_completer(config: ModelConfig) -> Complete:  # pragma: no cover -
         response = await client.messages.create(
             model=config.model,
             max_tokens=MAX_QUESTION_TOKENS,
-            system=system,
+            system=anthropic_system(system),  # type: ignore[arg-type]
             messages=messages,  # type: ignore[arg-type]
         )
         usage = getattr(response, "usage", None)
+        read, written = cache_counts(usage)
         return Completion(
             # Anthropic says "max_tokens" when it ran out, where OpenAI says
             # "length"; normalized so the caller has one word to test.
@@ -1207,6 +1276,8 @@ def _anthropic_completer(config: ModelConfig) -> Complete:  # pragma: no cover -
             # must not cost the candidate the first.
             input_tokens=getattr(usage, "input_tokens", None),
             output_tokens=getattr(usage, "output_tokens", None),
+            cache_read_tokens=read,
+            cache_write_tokens=written,
         )
 
     return complete
@@ -1248,6 +1319,9 @@ def _openai_compatible_completer(config: ModelConfig) -> Complete:  # pragma: no
             input_tokens=getattr(usage, "prompt_tokens", None),
             output_tokens=getattr(usage, "completion_tokens", None),
             finish_reason=stopped,
+            # The prompt's stable part comes first, so a server with
+            # automatic prefix caching can reuse it; this says whether it did.
+            cache_read_tokens=cache_counts(usage)[0],
         )
 
     return complete

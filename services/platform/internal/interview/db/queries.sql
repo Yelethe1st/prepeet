@@ -472,6 +472,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
        turn_steps,
        semantic_close,
+       prompt_cache,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = sqlc.arg(session_id)::uuid;
@@ -577,6 +578,13 @@ WHERE session_id = sqlc.arg(session_id)::uuid;
 -- acted, so every other session keeps a null rather than a row of zeroes.
 UPDATE interview.loop_metrics
 SET semantic_close = sqlc.arg(semantic_close)::jsonb
+WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RecordPromptCache :exec
+-- What the prompt cache served the interviewer (ICT-20), written only when a
+-- reply reported a count, so every other session keeps a null.
+UPDATE interview.loop_metrics
+SET prompt_cache = sqlc.arg(prompt_cache)::jsonb
 WHERE session_id = sqlc.arg(session_id)::uuid;
 
 -- name: LoopMetricsSince :many

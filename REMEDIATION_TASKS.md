@@ -87,7 +87,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
   - Acceptance: no file over 1,000 lines; code moved, not changed; every `internal/api` test passes.
   - Depends on: T-07
 
-- [ ] **T-10: Make the error-to-response mapping a table**
+- [x] **T-10: Make the error-to-response mapping a table** · Done: `failed` went from 251 lines to 59. The 29 domain refusals and four identity refusals are two ordered tables (`domainRefusals`, `identityRefusals`), each entry one cause and only what differs; the five whose words come from the error carry an `explain` function. Order is preserved, including the rate limit, cooldown and validation checks between the tables, and every explanatory comment moved with its entry. No test changed; `internal/api`, isolation and `cmd/api` pass.
   - Finding: R2 (`internal/api/auth.go:414 failed`, 251 lines)
   - Severity: Medium · Effort: M
   - Files: `services/platform/internal/api/auth.go`

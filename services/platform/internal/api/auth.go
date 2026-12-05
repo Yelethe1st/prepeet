@@ -410,9 +410,7 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 	base := failure{environment: a.environment, requestID: httpserver.RequestIDFrom(ctx)}
 
 	if status, code, message, ok := tokenFailure(err); ok {
-		base.status = status
-		base.code = code
-		base.message = message
+		base.status, base.code, base.message = status, code, message
 		return base
 	}
 
@@ -420,174 +418,17 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 	// action differs per code, which is the whole reason they are distinct.
 	var startRefused *StartRefusedError
 	if errors.As(err, &startRefused) {
-		base.status = http.StatusConflict
-		base.code = startRefused.Code
-		base.message = startRefused.Message
+		base.status, base.code, base.message = http.StatusConflict, startRefused.Code, startRefused.Message
 		return base
 	}
 
-	switch {
-	case errors.Is(err, ErrDocumentMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no document at that identifier."
-		return base
-	case errors.Is(err, ErrFactMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no fact at that identifier."
-		return base
-	case errors.Is(err, ErrOAuthProviderUnknown):
-		base.status = http.StatusNotFound
-		base.code = "OAUTH_PROVIDER_UNKNOWN"
-		base.message = "That sign-in provider is not available here."
-		return base
-	case errors.Is(err, ErrOAuthStateRejected):
-		base.status = http.StatusConflict
-		base.code = "OAUTH_STATE_INVALID"
-		base.message = "That sign-in could not be completed. Start again from the sign-in page."
-		return base
-	case errors.Is(err, ErrOAuthStateExpired):
-		base.status = http.StatusConflict
-		base.code = "OAUTH_STATE_EXPIRED"
-		base.message = "That sign-in took too long. Start again and it will work."
-		return base
-	case errors.Is(err, ErrOAuthAddressUnverified):
-		base.status = http.StatusConflict
-		base.code = "OAUTH_EMAIL_UNVERIFIED"
-		// Names what to do, and does not confirm that an account exists: it
-		// says what would be true either way.
-		base.message = "That provider has not verified the address, so it cannot be used to sign in here. " +
-			"Sign in with your email and password."
-		return base
-	case errors.Is(err, ErrFeedbackUnknownInsight):
-		base.status = http.StatusBadRequest
-		base.code = "FEEDBACK_INSIGHT_UNKNOWN"
-		base.message = "That is not one of the insights in this session's analysis."
-		return base
-	case errors.Is(err, ErrFeedbackPracticeOnly):
-		base.status = http.StatusConflict
-		base.code = "FEEDBACK_PRACTICE_ONLY"
-		base.message = "Feedback on coaching is part of practice. A screening interview does not carry it."
-		return base
-	case errors.Is(err, ErrFeedbackMissingBody):
-		base.status = http.StatusBadRequest
-		base.code = string(prepeetapi.VALIDATIONFAILED)
-		base.message = "Say which insight this is about and whether it described you."
-		return base
-	case errors.Is(err, ErrDeliveryOmitted):
-		base.status = http.StatusConflict
-		base.code = "DELIVERY_OMITTED"
-		base.message = "Delivery measurement was not run for this session. " +
-			"That is a decision about the session, not a result about you."
-		return base
-	case errors.Is(err, ErrDeliveryFailed):
-		base.status = http.StatusConflict
-		base.code = "DELIVERY_FAILED"
-		base.message = "Delivery measurement could not be produced for this session. " +
-			"Nothing about your evaluation is affected."
-		return base
-	case errors.Is(err, ErrDeliveryNotReady):
-		base.status = http.StatusConflict
-		base.code = "DELIVERY_NOT_READY"
-		base.message = "The delivery analysis has not finished for this session. Ask again shortly."
-		return base
-	case errors.Is(err, ErrResultNotReady):
-		base.status = http.StatusConflict
-		base.code = "RESULT_NOT_READY"
-		base.message = "Evaluation has not finished for this session. Ask again shortly."
-		return base
-	case errors.Is(err, ErrImprovementConsentMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no consent standing for that session to withdraw."
-		return base
-	case errors.Is(err, ErrEvidenceExampleMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no example at that identifier."
-		return base
-	case errors.Is(err, ErrEvidenceExampleInvalid):
-		base.status = http.StatusBadRequest
-		base.code = string(prepeetapi.VALIDATIONFAILED)
-		var refusal evidenceRefusal
-		if errors.As(err, &refusal) {
-			base.message = "That example could not be saved: " + refusal.reason + "."
-		} else {
-			base.message = "That example could not be saved."
-		}
-		return base
-	case errors.Is(err, ErrConfidenceInvalid):
-		base.status = http.StatusBadRequest
-		base.code = string(prepeetapi.VALIDATIONFAILED)
-		base.message = "A confidence rating is a whole number from 1 to 5, given before or after the session."
-		return base
-	case errors.Is(err, ErrSessionMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no session at that identifier."
-		return base
-	case errors.Is(err, ErrGoalMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no goal at that identifier."
-		return base
-	case errors.Is(err, ErrGoalRequestEmpty):
-		base.status = http.StatusBadRequest
-		base.code = "GOAL_REQUEST_EMPTY"
-		base.message = "The request carried no goal to act on."
-		return base
-	case errors.Is(err, ErrGoalIncoherent):
-		base.status = http.StatusBadRequest
-		base.code = "GOAL_INCOHERENT"
-		base.message = err.Error()
-		return base
-	case errors.Is(err, ErrPersonalRequirementMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no requirement at that identifier."
-		return base
-	case errors.Is(err, ErrRequirementProhibited):
-		base.status = http.StatusBadRequest
-		base.code = "REQUIREMENT_PROHIBITED"
-		base.message = requirementExplanation(err, "That cannot be observed and will not be inferred.")
-		return base
-	case errors.Is(err, ErrRequirementUnclear):
-		base.status = http.StatusBadRequest
-		base.code = "REQUIREMENT_UNCLEAR"
-		base.message = requirementExplanation(err, "That could not be turned into something a session can observe.")
-		return base
-	case errors.Is(err, ErrRequirementIncoherent):
-		base.status = http.StatusBadRequest
-		base.code = "REQUIREMENT_INCOHERENT"
-		base.message = requirementExplanation(err, "That change is not one this requirement allows.")
-		return base
-	case errors.Is(err, ErrRequirementRequestEmpty):
-		base.status = http.StatusBadRequest
-		base.code = "REQUIREMENT_REQUEST_EMPTY"
-		base.message = "The request carried no requirement to act on."
-		return base
-	case errors.Is(err, ErrMemberMissing):
-		base.status = http.StatusNotFound
-		base.code = string(prepeetapi.NOTFOUND)
-		base.message = "There is no membership at that identifier."
-		return base
-	case errors.Is(err, ErrMemberConflict):
-		base.status = http.StatusConflict
-		base.code = string(prepeetapi.FORBIDDEN)
-		base.message = "That membership is not in a state this operation applies to, or changed since it was read."
-		return base
-	case errors.Is(err, ErrDocumentConflict):
-		base.status = http.StatusConflict
-		base.code = string(prepeetapi.FORBIDDEN)
-		base.message = "That document is not in a state this operation applies to."
-		return base
+	if rule, ok := matchRefusal(domainRefusals, err); ok {
+		return rule.applyTo(base, err)
 	}
 
 	var limited *RateLimitedError
 	if errors.As(err, &limited) {
-		base.status = http.StatusTooManyRequests
-		base.code = string(prepeetapi.RATELIMITED)
+		base.status, base.code = http.StatusTooManyRequests, string(prepeetapi.RATELIMITED)
 		base.message = fmt.Sprintf(
 			"Too many attempts. Try again in %d seconds.", int(math.Ceil(limited.RetryAfter.Seconds())))
 		base.retryAfter = limited.RetryAfter
@@ -596,8 +437,7 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 
 	var cooldown *CooldownError
 	if errors.As(err, &cooldown) {
-		base.status = http.StatusTooManyRequests
-		base.code = string(prepeetapi.RESENDCOOLINGDOWN)
+		base.status, base.code = http.StatusTooManyRequests, string(prepeetapi.RESENDCOOLINGDOWN)
 		base.message = fmt.Sprintf("Another email was sent moments ago. You can request a new one in %d seconds.",
 			int(cooldown.RetryAfter.Seconds()))
 		base.retryAfter = cooldown.RetryAfter
@@ -605,57 +445,172 @@ func (a *authentication) failed(ctx context.Context, err error) failure {
 	}
 
 	var invalid *ValidationError
-	switch {
-	case errors.As(err, &invalid):
-		base.status = http.StatusBadRequest
-		base.code = string(prepeetapi.VALIDATIONFAILED)
+	if errors.As(err, &invalid) {
+		base.status, base.code = http.StatusBadRequest, string(prepeetapi.VALIDATIONFAILED)
 		base.message = "Some of the details were not accepted."
 		base.fields = invalid.Fields
-
-	case errors.Is(err, ErrCredentialsRejected):
-		// No detail, deliberately. A message distinguishing an unknown address
-		// from a wrong password would undo the dummy verification that makes
-		// the two take the same time.
-		base.status = http.StatusUnauthorized
-		base.code = string(prepeetapi.UNAUTHENTICATED)
-		base.message = "Those details did not sign you in."
-
-	case errors.Is(err, ErrStepUpRequired):
-		// 403 with its own code. Not 401: the session is valid and answering
-		// otherwise would sign somebody out of the thing they were part way
-		// through. The code is what lets an interface offer a password prompt
-		// instead of a dead end.
-		base.status = http.StatusForbidden
-		base.code = "STEP_UP_REQUIRED"
-		base.message = "Confirm your password to continue."
-
-	case errors.Is(err, ErrForbidden):
-		// Not 404. The workspace may well exist, and answering "no such thing"
-		// to somebody who cannot use it would be a way to test which
-		// identifiers are real. Not 401 either: the session is fine, and
-		// answering that would sign somebody out for clicking a workspace that
-		// is not theirs.
-		base.status = http.StatusForbidden
-		base.code = string(prepeetapi.FORBIDDEN)
-		base.message = "You do not have access to that workspace."
-
-	case errors.Is(err, ErrSessionRejected):
-		base.status = http.StatusUnauthorized
-		base.code = string(prepeetapi.UNAUTHENTICATED)
-		base.message = "Please sign in again."
-		base.clearCookies = true
-
-	default:
-		// The error's own text never reaches the client. A driver error carries
-		// a connection string and a provider error can carry a prompt, and this
-		// is the boundary where either would leave the system.
-		a.record(ctx, err)
-		base.status = http.StatusInternalServerError
-		base.code = string(prepeetapi.INTERNAL)
-		base.message = "Something went wrong on our side. Please try again."
-		base.retryable = true
+		return base
 	}
+
+	if rule, ok := matchRefusal(identityRefusals, err); ok {
+		return rule.applyTo(base, err)
+	}
+
+	// The error's own text never reaches the client. A driver error carries a
+	// connection string and a provider error can carry a prompt, and this is
+	// the boundary where either would leave the system.
+	a.record(ctx, err)
+	base.status, base.code = http.StatusInternalServerError, string(prepeetapi.INTERNAL)
+	base.message = "Something went wrong on our side. Please try again."
+	base.retryable = true
 	return base
+}
+
+// refusal is one known error and the response it becomes (T-10).
+//
+// The mapping used to be a 251-line switch in which every case wrote the same
+// three fields. As data, each cause is one line that says only what differs,
+// and the order of a table is the order of the switch it replaced, which
+// matters: errors.Is is asked of each in turn and the first match answers.
+type refusal struct {
+	err     error
+	status  int
+	code    string
+	message string
+	// explain, when set, words the message from the error itself, for the
+	// refusals that carry the reason a person should read.
+	explain func(error) string
+	// clearCookies signs the browser out with the answer.
+	clearCookies bool
+}
+
+// applyTo writes the refusal onto the base response.
+func (r refusal) applyTo(base failure, err error) failure {
+	base.status, base.code, base.message = r.status, r.code, r.message
+	if r.explain != nil {
+		base.message = r.explain(err)
+	}
+	base.clearCookies = r.clearCookies
+	return base
+}
+
+// matchRefusal answers the first refusal in the table the error is.
+func matchRefusal(table []refusal, err error) (refusal, bool) {
+	for _, rule := range table {
+		if errors.Is(err, rule.err) {
+			return rule, true
+		}
+	}
+	return refusal{}, false
+}
+
+var (
+	notFound         = string(prepeetapi.NOTFOUND)
+	validationFailed = string(prepeetapi.VALIDATIONFAILED)
+)
+
+// domainRefusals are the product's own refusals, asked before the rate
+// limits and the identity errors, as they were in the switch.
+var domainRefusals = []refusal{
+	{err: ErrDocumentMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no document at that identifier."},
+	{err: ErrFactMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no fact at that identifier."},
+	{err: ErrOAuthProviderUnknown, status: http.StatusNotFound, code: "OAUTH_PROVIDER_UNKNOWN",
+		message: "That sign-in provider is not available here."},
+	{err: ErrOAuthStateRejected, status: http.StatusConflict, code: "OAUTH_STATE_INVALID",
+		message: "That sign-in could not be completed. Start again from the sign-in page."},
+	{err: ErrOAuthStateExpired, status: http.StatusConflict, code: "OAUTH_STATE_EXPIRED",
+		message: "That sign-in took too long. Start again and it will work."},
+	// Names what to do, and does not confirm that an account exists: it says
+	// what would be true either way.
+	{err: ErrOAuthAddressUnverified, status: http.StatusConflict, code: "OAUTH_EMAIL_UNVERIFIED",
+		message: "That provider has not verified the address, so it cannot be used to sign in here. " +
+			"Sign in with your email and password."},
+	{err: ErrFeedbackUnknownInsight, status: http.StatusBadRequest, code: "FEEDBACK_INSIGHT_UNKNOWN",
+		message: "That is not one of the insights in this session's analysis."},
+	{err: ErrFeedbackPracticeOnly, status: http.StatusConflict, code: "FEEDBACK_PRACTICE_ONLY",
+		message: "Feedback on coaching is part of practice. A screening interview does not carry it."},
+	{err: ErrFeedbackMissingBody, status: http.StatusBadRequest, code: validationFailed,
+		message: "Say which insight this is about and whether it described you."},
+	{err: ErrDeliveryOmitted, status: http.StatusConflict, code: "DELIVERY_OMITTED",
+		message: "Delivery measurement was not run for this session. " +
+			"That is a decision about the session, not a result about you."},
+	{err: ErrDeliveryFailed, status: http.StatusConflict, code: "DELIVERY_FAILED",
+		message: "Delivery measurement could not be produced for this session. " +
+			"Nothing about your evaluation is affected."},
+	{err: ErrDeliveryNotReady, status: http.StatusConflict, code: "DELIVERY_NOT_READY",
+		message: "The delivery analysis has not finished for this session. Ask again shortly."},
+	{err: ErrResultNotReady, status: http.StatusConflict, code: "RESULT_NOT_READY",
+		message: "Evaluation has not finished for this session. Ask again shortly."},
+	{err: ErrImprovementConsentMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no consent standing for that session to withdraw."},
+	{err: ErrEvidenceExampleMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no example at that identifier."},
+	{err: ErrEvidenceExampleInvalid, status: http.StatusBadRequest, code: validationFailed,
+		explain: func(err error) string {
+			var refused evidenceRefusal
+			if errors.As(err, &refused) {
+				return "That example could not be saved: " + refused.reason + "."
+			}
+			return "That example could not be saved."
+		}},
+	{err: ErrConfidenceInvalid, status: http.StatusBadRequest, code: validationFailed,
+		message: "A confidence rating is a whole number from 1 to 5, given before or after the session."},
+	{err: ErrSessionMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no session at that identifier."},
+	{err: ErrGoalMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no goal at that identifier."},
+	{err: ErrGoalRequestEmpty, status: http.StatusBadRequest, code: "GOAL_REQUEST_EMPTY",
+		message: "The request carried no goal to act on."},
+	{err: ErrGoalIncoherent, status: http.StatusBadRequest, code: "GOAL_INCOHERENT",
+		explain: func(err error) string { return err.Error() }},
+	{err: ErrPersonalRequirementMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no requirement at that identifier."},
+	{err: ErrRequirementProhibited, status: http.StatusBadRequest, code: "REQUIREMENT_PROHIBITED",
+		explain: func(err error) string {
+			return requirementExplanation(err, "That cannot be observed and will not be inferred.")
+		}},
+	{err: ErrRequirementUnclear, status: http.StatusBadRequest, code: "REQUIREMENT_UNCLEAR",
+		explain: func(err error) string {
+			return requirementExplanation(err, "That could not be turned into something a session can observe.")
+		}},
+	{err: ErrRequirementIncoherent, status: http.StatusBadRequest, code: "REQUIREMENT_INCOHERENT",
+		explain: func(err error) string {
+			return requirementExplanation(err, "That change is not one this requirement allows.")
+		}},
+	{err: ErrRequirementRequestEmpty, status: http.StatusBadRequest, code: "REQUIREMENT_REQUEST_EMPTY",
+		message: "The request carried no requirement to act on."},
+	{err: ErrMemberMissing, status: http.StatusNotFound, code: notFound,
+		message: "There is no membership at that identifier."},
+	{err: ErrMemberConflict, status: http.StatusConflict, code: string(prepeetapi.FORBIDDEN),
+		message: "That membership is not in a state this operation applies to, or changed since it was read."},
+	{err: ErrDocumentConflict, status: http.StatusConflict, code: string(prepeetapi.FORBIDDEN),
+		message: "That document is not in a state this operation applies to."},
+}
+
+// identityRefusals are asked after the rate limits and validation, as they
+// were in the switch.
+var identityRefusals = []refusal{
+	// No detail, deliberately. A message distinguishing an unknown address
+	// from a wrong password would undo the dummy verification that makes the
+	// two take the same time.
+	{err: ErrCredentialsRejected, status: http.StatusUnauthorized, code: string(prepeetapi.UNAUTHENTICATED),
+		message: "Those details did not sign you in."},
+	// 403 with its own code. Not 401: the session is valid and answering
+	// otherwise would sign somebody out of the thing they were part way
+	// through. The code is what lets an interface offer a password prompt
+	// instead of a dead end.
+	{err: ErrStepUpRequired, status: http.StatusForbidden, code: "STEP_UP_REQUIRED",
+		message: "Confirm your password to continue."},
+	// Not 404. The workspace may well exist, and answering "no such thing" to
+	// somebody who cannot use it would be a way to test which identifiers are
+	// real. Not 401 either: the session is fine, and answering that would sign
+	// somebody out for clicking a workspace that is not theirs.
+	{err: ErrForbidden, status: http.StatusForbidden, code: string(prepeetapi.FORBIDDEN),
+		message: "You do not have access to that workspace."},
+	{err: ErrSessionRejected, status: http.StatusUnauthorized, code: string(prepeetapi.UNAUTHENTICATED),
+		message: "Please sign in again.", clearCookies: true},
 }
 
 // rejectedSession is the answer to a request whose session is missing or dead.

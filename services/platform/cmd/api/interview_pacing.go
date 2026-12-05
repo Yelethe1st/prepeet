@@ -124,6 +124,22 @@ func (a interviewAdapter) adjustmentsFor(ctx context.Context, session interview.
 	return adjustments
 }
 
+// The unadjusted pacing every session starts from (T-16), before a persona's
+// patience or an accommodation scales it. Named so the numbers are found in
+// one place rather than read out of a struct literal.
+const (
+	// defaultSilenceToleranceMS is how long the interviewer waits through a
+	// silence before taking an answer as finished. Extra time and captions
+	// scale it; push-to-talk and an explicit turn mode end answers without it.
+	defaultSilenceToleranceMS = 2_000
+	// defaultMaximumAnswerMS is the longest one answer may run.
+	defaultMaximumAnswerMS = 180_000
+	// defaultFlushAfterDoneMS is how long the interviewer waits after the
+	// candidate says they are done, so the last words are transcribed before
+	// the turn is assembled.
+	defaultFlushAfterDoneMS = 1_500
+)
+
 // captionsRate is how much slower the interviewer speaks for somebody reading
 // captions alongside. Slow enough that the caption line and the voice arrive
 // together, fast enough that it is still a person talking.
@@ -156,9 +172,9 @@ func (a interviewAdapter) interactionPolicies(
 ) (interview.PacingPolicy, interview.BargeInPolicy, interview.SpeechPolicy) {
 	pacing := interview.PacingPolicy{
 		Version:              interview.PacingPolicyVersion,
-		SilenceToleranceMS:   2_000,
-		MaximumAnswerMS:      180_000,
-		FlushAfterDoneMS:     1_500,
+		SilenceToleranceMS:   defaultSilenceToleranceMS,
+		MaximumAnswerMS:      defaultMaximumAnswerMS,
+		FlushAfterDoneMS:     defaultFlushAfterDoneMS,
 		AccommodationFactor:  1,
 		PersonaPatienceScale: 1,
 	}

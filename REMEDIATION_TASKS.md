@@ -139,7 +139,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     passes unedited, browser suite passes); coverage unchanged or higher.
   - Depends on: T-03
 
-- [ ] **T-16: Name the pacing defaults**
+- [x] **T-16: Name the pacing defaults** · Done: the silence tolerance, maximum answer length and flush window are `defaultSilenceToleranceMS`, `defaultMaximumAnswerMS` and `defaultFlushAfterDoneMS` in `cmd/api/interview_pacing.go`, each with what it governs, worded to agree with the domain's own field docs. Values unchanged; lint and `cmd/api` tests pass.
   - Finding: S6
   - Severity: Low · Effort: S
   - Files: `services/platform/cmd/api/interview_adapter.go` (or its split successor)

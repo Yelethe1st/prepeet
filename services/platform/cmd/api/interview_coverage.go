@@ -609,7 +609,7 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 			// flush, so it speaks for any press still held rather than
 			// closing the answer a second time.
 			held = nil
-			signals = append(signals, boundarySignal(boundary.CompletionKind, lastSpeechMS, pacing))
+			signals = append(signals, boundarySignals(boundary.CompletionKind, signals, lastSpeechMS, pacing)...)
 			haveSpeech = false
 
 		case "connection.lost":
@@ -715,24 +715,50 @@ func (a interviewAdapter) foldedState(
 	return events, state, nil
 }
 
-// boundarySignal is the speech signal an assembled boundary stands for.
+// boundarySignals are the speech signals an assembled boundary stands for.
 //
 // A silence timeout is placed one tolerance after the last speech, which is
 // where the agent's assembler saw it; an explicit ending is placed at the
 // last speech, which is when the candidate acted. A boundary that names no
 // kind is from an agent that predates the field, and is read as the explicit
 // ending it always was.
-func boundarySignal(kind string, lastSpeechMS int64, pacing interview.PacingPolicy) interview.SpeechSignal {
+//
+// A semantic close (ICT-18) is the agent's classifier judging the answer
+// finished and silence passing the floor. The server has no classifier, so it
+// replays the verdict as a full-confidence reading of the last words folded so
+// far, then the silence at the floor, and its assembler closes the answer by
+// the same rule the agent's did. Read as anything else, an answer the
+// candidate resumed inside the tolerance would merge into the next one, and
+// the record would hold fewer answers than the interviewer replied to.
+func boundarySignals(
+	kind string, folded []interview.SpeechSignal, lastSpeechMS int64, pacing interview.PacingPolicy,
+) []interview.SpeechSignal {
 	switch interview.CompletionKind(kind) {
 	case interview.CompletedBySilence, interview.CompletedByMaximumLength, interview.CompletedByEndOfStream:
-		return interview.SpeechSignal{
+		return []interview.SpeechSignal{{
 			Kind: interview.SignalSilence, AtMS: lastSpeechMS + pacing.EffectiveSilenceMS(),
+		}}
+	case interview.CompletedBySemantic:
+		return []interview.SpeechSignal{
+			{Kind: interview.SignalEndOfTurnEstimate, SegmentID: lastSegmentID(folded), Confidence: 1},
+			{Kind: interview.SignalSilence, AtMS: lastSpeechMS + pacing.EffectiveSemanticFloorMS()},
 		}
 	case interview.CompletedByPushToTalk:
-		return interview.SpeechSignal{Kind: interview.SignalPushToTalkReleased, AtMS: lastSpeechMS}
+		return []interview.SpeechSignal{{Kind: interview.SignalPushToTalkReleased, AtMS: lastSpeechMS}}
 	default:
-		return interview.SpeechSignal{Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS}
+		return []interview.SpeechSignal{{Kind: interview.SignalDoneAnswering, AtMS: lastSpeechMS}}
 	}
+}
+
+// lastSegmentID is the id of the last recognized final among the signals, or
+// empty when there is none, which no reading can match.
+func lastSegmentID(signals []interview.SpeechSignal) string {
+	for i := len(signals) - 1; i >= 0; i-- {
+		if signals[i].Kind == interview.SignalFinalSegment {
+			return signals[i].SegmentID
+		}
+	}
+	return ""
 }
 
 // criterionFindings translates the evaluation context's per-criterion

@@ -796,6 +796,12 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 			return LoopMetrics{}, false, fmt.Errorf("interview: reading the turn steps: %w", err)
 		}
 	}
+	if len(row.SemanticClose) > 0 {
+		metrics.SemanticClose = &SemanticCloseCounts{}
+		if err := json.Unmarshal(row.SemanticClose, metrics.SemanticClose); err != nil {
+			return LoopMetrics{}, false, fmt.Errorf("interview: reading the semantic close: %w", err)
+		}
+	}
 	return metrics, true, nil
 }
 

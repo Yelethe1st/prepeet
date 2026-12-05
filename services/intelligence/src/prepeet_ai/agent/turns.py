@@ -41,6 +41,11 @@ CONNECTION_RESUMED = "connection_resumed"
 # the record, where every utterance is final, and never sees one. It moves the
 # moment silence is measured from and nothing else.
 SPEECH_ACTIVITY = "speech_activity"
+# A reading of how likely the open answer is to be finished (ICT-18). The
+# segment id names the last words the classifier read, and the confidence is
+# its probability. A reading of earlier words is stale and ignored: the answer
+# it judged has since grown.
+END_OF_TURN_ESTIMATE = "end_of_turn_estimate"
 
 # Why a turn ended, which is a fact a reviewer needs and not a detail.
 BY_SILENCE = "silence_timeout"
@@ -48,6 +53,9 @@ BY_PUSH_TO_TALK = "push_to_talk_release"
 BY_EXPLICIT_DONE = "explicit_done"
 BY_MAXIMUM_LENGTH = "maximum_length"
 BY_END_OF_STREAM = "end_of_stream"
+# Silence passed the semantic floor after a confident reading that the
+# answer was finished (ICT-18, ADR-0023).
+BY_SEMANTIC = "semantic_close"
 
 # What ends an answer, spelled as Go spells it.
 MODE_AUTOMATIC = "automatic"
@@ -82,11 +90,37 @@ class PacingPolicy:
     # thinks in silences or speaks through a device. A mode rather than a
     # longer tolerance, because no tolerance is long enough for every pause.
     turn_mode: str = MODE_AUTOMATIC
+    # The semantic close (ICT-18, ADR-0023): with a reading at or above the
+    # threshold that the answer is finished, silence closes it at the floor
+    # rather than the tolerance. Absent, either one, means off. Shadow reads
+    # and records what it would have closed, and closes nothing, which is how
+    # the threshold is chosen before anybody is cut off by it.
+    semantic_close_floor_ms: int = 0
+    semantic_close_threshold: float = 0.0
+    semantic_close_shadow: bool = False
 
     @property
     def closes_on_silence(self) -> bool:
         """Whether silence may end an answer under this policy."""
         return self.turn_mode != MODE_EXPLICIT
+
+    @property
+    def reads_end_of_turn(self) -> bool:
+        """Whether the classifier is consulted at all, closing or in shadow.
+
+        Never in explicit mode: there only the candidate ends an answer, and
+        a reading that it sounded finished is not them saying so.
+        """
+        return (
+            self.closes_on_silence
+            and self.semantic_close_floor_ms > 0
+            and 0 < self.semantic_close_threshold <= 1
+        )
+
+    @property
+    def closes_semantically(self) -> bool:
+        """Whether a confident reading may actually close an answer."""
+        return self.reads_end_of_turn and not self.semantic_close_shadow
 
     @classmethod
     def from_context(cls, context: dict[str, object]) -> PacingPolicy:
@@ -109,6 +143,9 @@ class PacingPolicy:
             accommodation_factor=_as_number(carried.get("accommodation_factor"), 1.0),
             persona_patience_scale=_as_number(carried.get("persona_patience_scale"), 1.0),
             turn_mode=str(carried.get("turn_mode") or MODE_AUTOMATIC),
+            semantic_close_floor_ms=int(_as_number(carried.get("semantic_close_floor_ms"), 0)),
+            semantic_close_threshold=_as_number(carried.get("semantic_close_threshold"), 0.0),
+            semantic_close_shadow=carried.get("semantic_close_shadow") is True,
         )
 
     @property
@@ -122,6 +159,19 @@ class PacingPolicy:
         tolerance *= _or_one(self.accommodation_factor)
         tolerance *= _or_one(self.persona_patience_scale)
         return int(tolerance)
+
+    @property
+    def effective_semantic_floor_ms(self) -> int:
+        """How long silence must run after a confident reading.
+
+        Scaled by the same accommodation and persona as the tolerance, so
+        somebody given more room is given it here too, and never longer than
+        the tolerance, because this rule may only shorten the wait.
+        """
+        floor = float(self.semantic_close_floor_ms)
+        floor *= _or_one(self.accommodation_factor)
+        floor *= _or_one(self.persona_patience_scale)
+        return min(int(floor), self.effective_silence_ms)
 
 
 def _or_one(scale: float) -> float:
@@ -178,6 +228,12 @@ class CandidateTurn:
     # different pacing are distinguishable rather than silently incomparable.
     pacing_version: str = ""
     effective_silence_ms: int = 0
+    # Shadow only (ICT-18): the semantic rule would have closed this answer,
+    # and, worse, the candidate went on speaking after it would have. The
+    # second over the first is the early-close-then-resumed rate the policy
+    # is enabled by. Live-loop facts, not part of the shared table.
+    shadow_would_close: bool = False
+    shadow_resumed: bool = False
 
 
 class TurnAssembler:
@@ -193,6 +249,11 @@ class TurnAssembler:
         """Assemble under one policy for the life of one session."""
         self._policy = policy
         self._tolerance = policy.effective_silence_ms
+        self._floor = policy.effective_semantic_floor_ms
+        # Whether the classifier is confident the words as they stand are a
+        # finished answer. Withdrawn by any new words, because its verdict was
+        # about an answer that has since grown.
+        self._confident = False
         self._open = False
         self._turn = CandidateTurn()
         # When the candidate was last heard, which silence is measured from.
@@ -210,12 +271,14 @@ class TurnAssembler:
         if signal.kind == SILENCE:
             if not self._open or self._suspended or not self._policy.closes_on_silence:
                 return None
-            if signal.at_ms - self._last_speech_ms >= self._tolerance:
-                return self._close(BY_SILENCE)
-            return None
+            return self._silent_for(signal.at_ms - self._last_speech_ms)
 
         if signal.kind == SPEECH_ACTIVITY:
             self._last_speech_ms = max(self._last_speech_ms, signal.at_ms)
+            return None
+
+        if signal.kind == END_OF_TURN_ESTIMATE:
+            self._judged(signal)
             return None
 
         if signal.kind == PUSH_TO_TALK_RELEASED:
@@ -252,6 +315,47 @@ class TurnAssembler:
     def close(self, kind: str = BY_END_OF_STREAM) -> CandidateTurn | None:
         """Finish the turn in progress, if there is one."""
         return self._close(kind)
+
+    @property
+    def open_answer(self) -> tuple[str, str] | None:
+        """The last segment id and the whole text of the open answer.
+
+        What the classifier reads, and the id its reading is bound to.
+        """
+        if not self._open or not self._turn.segment_ids:
+            return None
+        return self._turn.segment_ids[-1], self._turn.text
+
+    @property
+    def quiet_deadline_ms(self) -> int:
+        """When, on the room clock, silence could next close the open answer.
+
+        The floor after a confident reading, the tolerance otherwise. The loop
+        waits until then rather than a fixed tolerance, or a reading that
+        arrived mid-pause would be noticed only when the tolerance ran out.
+        """
+        wait = (
+            self._floor if self._confident and self._policy.reads_end_of_turn else self._tolerance
+        )
+        return self._last_speech_ms + wait
+
+    def _silent_for(self, quiet_ms: int) -> CandidateTurn | None:
+        """Apply the silence rules to a pause of this length."""
+        if quiet_ms >= self._tolerance:
+            return self._close(BY_SILENCE)
+        if not (self._confident and self._policy.reads_end_of_turn) or quiet_ms < self._floor:
+            return None
+        if self._policy.closes_semantically:
+            return self._close(BY_SEMANTIC)
+        self._turn.shadow_would_close = True
+        return None
+
+    def _judged(self, signal: SpeechSignal) -> None:
+        """Take a reading, if it is of the words the open answer now ends with."""
+        current = self.open_answer
+        if current is None or current[0] != signal.segment_id:
+            return
+        self._confident = signal.confidence >= self._policy.semantic_close_threshold
 
     def resume(self, segment_ids: list[str], text: str, start_ms: int, now_ms: int) -> None:
         """Reopen an answer another worker was assembling when it stopped.
@@ -295,6 +399,9 @@ class TurnAssembler:
                 pacing_version=self._policy.version,
                 effective_silence_ms=self._tolerance,
             )
+        if self._turn.shadow_would_close:
+            self._turn.shadow_resumed = True
+        self._confident = False
         self._turn.segment_ids.append(signal.segment_id)
         self._turn.text = text if not self._turn.text else f"{self._turn.text} {text}"
         self._turn.end_ms = max(self._turn.end_ms, signal.end_ms)
@@ -322,6 +429,7 @@ class TurnAssembler:
         nothing has not given an answer, and an empty turn would hand the model
         something to follow up on.
         """
+        self._confident = False
         if not self._open or not self._turn.text:
             self._open = False
             self._turn = CandidateTurn()

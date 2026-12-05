@@ -544,6 +544,296 @@
       ]
     },
     {
+      "name": "a confident reading closes a finished answer at the floor",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1,
+        "semantic_close_floor_ms": 600,
+        "semantic_close_threshold": 0.8
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "I would ship it behind a flag",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "end_of_turn_estimate",
+          "segment_id": "s1",
+          "confidence": 0.9
+        },
+        {
+          "kind": "silence",
+          "at_ms": 3600
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "and the next answer starts here",
+          "start_ms": 4000,
+          "end_ms": 5000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 7500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1"
+          ],
+          "text": "I would ship it behind a flag",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "completion_kind": "semantic_close",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        },
+        {
+          "segment_ids": [
+            "s2"
+          ],
+          "text": "and the next answer starts here",
+          "start_ms": 4000,
+          "end_ms": 5000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "a doubtful reading waits the whole tolerance",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1,
+        "semantic_close_floor_ms": 600,
+        "semantic_close_threshold": 0.8
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "the first thing I",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "end_of_turn_estimate",
+          "segment_id": "s1",
+          "confidence": 0.5
+        },
+        {
+          "kind": "silence",
+          "at_ms": 3600
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "would do is measure",
+          "start_ms": 4000,
+          "end_ms": 5000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 7500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1",
+            "s2"
+          ],
+          "text": "the first thing I would do is measure",
+          "start_ms": 1000,
+          "end_ms": 5000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "a reading of earlier words closes nothing",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1,
+        "semantic_close_floor_ms": 600,
+        "semantic_close_threshold": 0.8
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "I led the migration",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "final_segment",
+          "segment_id": "s2",
+          "text": "and then we",
+          "start_ms": 3200,
+          "end_ms": 4000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "end_of_turn_estimate",
+          "segment_id": "s1",
+          "confidence": 0.99
+        },
+        {
+          "kind": "silence",
+          "at_ms": 4600
+        },
+        {
+          "kind": "silence",
+          "at_ms": 6500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1",
+            "s2"
+          ],
+          "text": "I led the migration and then we",
+          "start_ms": 1000,
+          "end_ms": 4000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "in explicit mode a confident reading closes nothing",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1,
+        "turn_mode": "explicit",
+        "semantic_close_floor_ms": 600,
+        "semantic_close_threshold": 0.8
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "and that is the whole story",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "end_of_turn_estimate",
+          "segment_id": "s1",
+          "confidence": 1
+        },
+        {
+          "kind": "silence",
+          "at_ms": 60000
+        },
+        {
+          "kind": "done_answering",
+          "at_ms": 60500
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1"
+          ],
+          "text": "and that is the whole story",
+          "start_ms": 1000,
+          "end_ms": 60500,
+          "completion_kind": "explicit_done",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
+      "name": "in shadow a confident reading closes nothing",
+      "policy": {
+        "version": "turn-pacing-1",
+        "silence_tolerance_ms": 2000,
+        "maximum_answer_ms": 180000,
+        "flush_after_done_ms": 1500,
+        "accommodation_factor": 1,
+        "persona_patience_scale": 1,
+        "semantic_close_floor_ms": 600,
+        "semantic_close_threshold": 0.8,
+        "semantic_close_shadow": true
+      },
+      "signals": [
+        {
+          "kind": "final_segment",
+          "segment_id": "s1",
+          "text": "that is all",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "confidence": 0.95
+        },
+        {
+          "kind": "end_of_turn_estimate",
+          "segment_id": "s1",
+          "confidence": 0.95
+        },
+        {
+          "kind": "silence",
+          "at_ms": 3600
+        },
+        {
+          "kind": "silence",
+          "at_ms": 5000
+        }
+      ],
+      "expect": [
+        {
+          "segment_ids": [
+            "s1"
+          ],
+          "text": "that is all",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "completion_kind": "silence_timeout",
+          "input_quality": {},
+          "pacing_version": "turn-pacing-1",
+          "effective_silence_ms": 2000
+        }
+      ]
+    },
+    {
       "name": "in explicit mode saying done still ends the answer",
       "policy": {
         "version": "turn-pacing-1",

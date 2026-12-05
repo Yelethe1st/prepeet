@@ -123,6 +123,11 @@ type LoopMetrics struct {
 	// for a session whose agent recorded no timings.
 	TurnSteps map[string]StepTiming `json:"turn_steps,omitempty"`
 
+	// SemanticClose is how the semantic close behaved (ICT-18): answers it
+	// ended, answers resumed after it, and the same in shadow. Nil for a
+	// session whose agent never closed or shadowed by it.
+	SemanticClose *SemanticCloseCounts `json:"semantic_close,omitempty"`
+
 	// The controller's own quality, per session. A route whose proposals are
 	// refused a third of the time is one the rollout has to see before a
 	// candidate does, and the reason breakdown is what says whether it is
@@ -415,6 +420,7 @@ func (f *loopFold) observeBoundary(event ControlEvent) {
 	boundary := decodeBoundary(event.Payload)
 	if boundary.Speaker == "candidate" {
 		metrics.CandidateTurns++
+		f.observeAnswerClose(boundary)
 		return
 	}
 	if boundary.Interrupted {
@@ -468,10 +474,10 @@ func (f *loopFold) finish(inputs LoopInputs) {
 		metrics.SlowestDecisionMS = latencies[len(latencies)-1]
 	}
 
-	// Every answer that did not end explicitly ended on silence. Derived
-	// rather than counted, so the two always sum to the turns taken and the
-	// ratio between them is readable.
-	if silent := metrics.CandidateTurns - metrics.TurnsClosedByExplicitEnd; silent > 0 {
+	// Every answer that did not end explicitly or by the semantic close
+	// ended on silence. Derived rather than counted, so the split always sums
+	// to the turns taken and the ratio between them is readable.
+	if silent := metrics.CandidateTurns - metrics.TurnsClosedByExplicitEnd - metrics.semanticClosed(); silent > 0 {
 		metrics.TurnsClosedBySilence = silent
 	}
 
@@ -570,6 +576,11 @@ type boundary struct {
 	// answer it follows closed (ICT-16).
 	Timings  map[string]int64 `json:"timings"`
 	ClosedBy string           `json:"closed_by"`
+	// What a candidate boundary says about the semantic close (ICT-18).
+	CompletionKind            string `json:"completion_kind"`
+	ResumedAfterSemanticClose bool   `json:"resumed_after_semantic_close"`
+	ShadowWouldClose          bool   `json:"shadow_would_close"`
+	ShadowResumed             bool   `json:"shadow_resumed"`
 }
 
 // decodeBoundary reads a boundary payload, answering the zero value for one

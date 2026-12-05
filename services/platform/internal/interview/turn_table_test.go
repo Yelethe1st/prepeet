@@ -107,6 +107,34 @@ func turnMoment(kind interview.SignalKind, at int64) turnSignal {
 	return turnSignal{Kind: string(kind), AtMS: at}
 }
 
+// turnEstimate is the classifier's reading that the answer ending at segment
+// is finished, with the given probability (ICT-18).
+func turnEstimate(segment string, probability float64) turnSignal {
+	return turnSignal{
+		Kind: string(interview.SignalEndOfTurnEstimate), SegmentID: segment, Confidence: probability,
+	}
+}
+
+// semanticTablePacing switches the semantic close on over the standard policy.
+func semanticTablePacing() interview.PacingPolicy {
+	policy := standardPacing()
+	policy.SemanticCloseFloorMS = 600
+	policy.SemanticCloseThreshold = 0.8
+	return policy
+}
+
+func semanticExplicitPacing() interview.PacingPolicy {
+	policy := semanticTablePacing()
+	policy.TurnMode = interview.TurnModeExplicit
+	return policy
+}
+
+func semanticShadowPacing() interview.PacingPolicy {
+	policy := semanticTablePacing()
+	policy.SemanticCloseShadow = true
+	return policy
+}
+
 func turnCases() []turnCase {
 	build := func(name string, policy interview.PacingPolicy, signals []turnSignal) turnCase {
 		real := make([]interview.SpeechSignal, 0, len(signals))
@@ -207,6 +235,49 @@ func turnCases() []turnCase {
 				turnMoment(interview.SignalSilence, 60_000),
 				turnFinal("s2", "and it took four months", 61_000, 62_000, 0.95),
 				turnMoment(interview.SignalSilence, 120_000),
+			}),
+
+		build("a confident reading closes a finished answer at the floor", semanticTablePacing(),
+			[]turnSignal{
+				turnFinal("s1", "I would ship it behind a flag", 1_000, 3_000, 0.95),
+				turnEstimate("s1", 0.9),
+				turnMoment(interview.SignalSilence, 3_600),
+				turnFinal("s2", "and the next answer starts here", 4_000, 5_000, 0.95),
+				turnMoment(interview.SignalSilence, 7_500),
+			}),
+
+		build("a doubtful reading waits the whole tolerance", semanticTablePacing(),
+			[]turnSignal{
+				turnFinal("s1", "the first thing I", 1_000, 3_000, 0.95),
+				turnEstimate("s1", 0.5),
+				turnMoment(interview.SignalSilence, 3_600),
+				turnFinal("s2", "would do is measure", 4_000, 5_000, 0.95),
+				turnMoment(interview.SignalSilence, 7_500),
+			}),
+
+		build("a reading of earlier words closes nothing", semanticTablePacing(),
+			[]turnSignal{
+				turnFinal("s1", "I led the migration", 1_000, 3_000, 0.95),
+				turnFinal("s2", "and then we", 3_200, 4_000, 0.95),
+				turnEstimate("s1", 0.99),
+				turnMoment(interview.SignalSilence, 4_600),
+				turnMoment(interview.SignalSilence, 6_500),
+			}),
+
+		build("in explicit mode a confident reading closes nothing", semanticExplicitPacing(),
+			[]turnSignal{
+				turnFinal("s1", "and that is the whole story", 1_000, 3_000, 0.95),
+				turnEstimate("s1", 1),
+				turnMoment(interview.SignalSilence, 60_000),
+				turnMoment(interview.SignalDoneAnswering, 60_500),
+			}),
+
+		build("in shadow a confident reading closes nothing", semanticShadowPacing(),
+			[]turnSignal{
+				turnFinal("s1", "that is all", 1_000, 3_000, 0.95),
+				turnEstimate("s1", 0.95),
+				turnMoment(interview.SignalSilence, 3_600),
+				turnMoment(interview.SignalSilence, 5_000),
 			}),
 
 		build("in explicit mode saying done still ends the answer", explicitPacing(),

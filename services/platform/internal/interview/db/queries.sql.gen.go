@@ -369,6 +369,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        input_tokens, output_tokens,
        coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
        turn_steps,
+       semantic_close,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
@@ -407,6 +408,7 @@ type GetLoopMetricsRow struct {
 	OutputTokens              pgtype.Int4
 	ProposalsWithUnknownUsage int32
 	TurnSteps                 []byte
+	SemanticClose             []byte
 	MeasuredAt                time.Time
 }
 
@@ -448,6 +450,7 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.OutputTokens,
 		&i.ProposalsWithUnknownUsage,
 		&i.TurnSteps,
+		&i.SemanticClose,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1742,6 +1745,24 @@ func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalO
 		arg.InputTokens,
 		arg.OutputTokens,
 	)
+	return err
+}
+
+const recordSemanticClose = `-- name: RecordSemanticClose :exec
+UPDATE interview.loop_metrics
+SET semantic_close = $1::jsonb
+WHERE session_id = $2::uuid
+`
+
+type RecordSemanticCloseParams struct {
+	SemanticClose []byte
+	SessionID     string
+}
+
+// How the semantic close behaved (ICT-18), written only when the classifier
+// acted, so every other session keeps a null rather than a row of zeroes.
+func (q *Queries) RecordSemanticClose(ctx context.Context, arg RecordSemanticCloseParams) error {
+	_, err := q.db.Exec(ctx, recordSemanticClose, arg.SemanticClose, arg.SessionID)
 	return err
 }
 

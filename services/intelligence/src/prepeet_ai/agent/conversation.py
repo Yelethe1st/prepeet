@@ -26,6 +26,7 @@ from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.ports import (
     ACTION_GIVE_DISCLOSURE,
     ControllerTimeline,
+    EndOfTurn,
     Interviewer,
     InterviewerUnavailableError,
     SpeechActivity,
@@ -42,8 +43,10 @@ from prepeet_ai.agent.turns import (
     BY_EXPLICIT_DONE,
     BY_MAXIMUM_LENGTH,
     BY_PUSH_TO_TALK,
+    BY_SEMANTIC,
     BY_SILENCE,
     DONE_ANSWERING,
+    END_OF_TURN_ESTIMATE,
     FINAL_SEGMENT,
     PUSH_TO_TALK_RELEASED,
     SILENCE,
@@ -60,6 +63,7 @@ from prepeet_ai.agent.turns import (
 # were done, and the two explicit controls are the same answer to it.
 _CLOSED_BY = {
     BY_SILENCE: "silence",
+    BY_SEMANTIC: "semantic",
     BY_PUSH_TO_TALK: "explicit",
     BY_EXPLICIT_DONE: "explicit",
     BY_MAXIMUM_LENGTH: "length",
@@ -165,6 +169,11 @@ _EXPLICIT_ENDINGS = frozenset({DONE_ANSWERING, PUSH_TO_TALK_RELEASED})
 None rather than a marker object because a queue of optional segments already
 has the shape, and the one place it is compared is by identity against this
 name so the intent survives the reading."""
+
+# The shortest wait for quiet while a classifier is consulted. Once the
+# deadline has passed without closing (a suspended connection, say), waiting
+# zero would spin the loop.
+_QUIET_POLL_MS = 50
 
 REASON_PAST_HARD_DEADLINE = "PAST_HARD_DEADLINE"
 """The refusal that means the interview is over whatever is proposed next."""
@@ -277,6 +286,7 @@ class Conversation:
         clock: RoomClock,
         context: dict[str, object] | None = None,
         ending: str = "interviewer",
+        end_of_turn: EndOfTurn | None = None,
     ) -> None:
         """Wire the ports for one room.
 
@@ -285,6 +295,10 @@ class Conversation:
         finished, "retake" for a redo session whose one answer has landed.
         The record reads it back as what happened, so a retake sealed as an
         interviewer ending is a retake nobody can find afterwards.
+
+        end_of_turn is the deployment's classifier, when it has one (ICT-18).
+        It is consulted only where the pacing policy reads it, so a session
+        whose policy leaves the semantic close off runs exactly as before.
         """
         # The controller's projection, when the platform served one. Without
         # it nothing is proposed and the loop runs as it did, because the
@@ -309,6 +323,16 @@ class Conversation:
         # somebody draws breath.
         pacing = PacingPolicy.from_context(self._context)
         self._turns = TurnAssembler(pacing)
+        # The classifier, only where the policy reads it: never in explicit
+        # mode, and never when the semantic close is off.
+        self._end_of_turn = end_of_turn if pacing.reads_end_of_turn else None
+        # The reading in flight, cancelled when new words make it stale.
+        self._reading: asyncio.Task[None] | None = None
+        # When the reply to an answer closed early finished, until the next
+        # answer starts. A candidate already speaking again by then had not
+        # finished, and that is the rate the semantic close is judged by.
+        self._replied_until: int | None = None
+        self._resumed = False
         # The end of the last recognition, which silence is measured from.
         # None before the candidate has said anything at all, which is a
         # different state from "they finished speaking at zero".
@@ -786,7 +810,7 @@ class Conversation:
         flushed_by = 0.0
         try:
             while True:
-                wait = self._quiet_after_s if held is None else max(0.0, flushed_by - loop.time())
+                wait = self._quiet_wait_s() if held is None else max(0.0, flushed_by - loop.time())
                 try:
                     heard = await asyncio.wait_for(queue.get(), wait)
                 except TimeoutError:
@@ -815,6 +839,8 @@ class Conversation:
         finally:
             self._signals = None
             pumping.cancel()
+            if self._reading is not None:
+                self._reading.cancel()
 
     async def _told(self, signal: SpeechSignal) -> list[CandidateTurn]:
         """Fold a deliberate signal from the candidate, answering what it closed."""
@@ -902,10 +928,79 @@ class Conversation:
         self._heard_until = heard.end_ms
         if truncated is not None:
             closed.append(truncated)
+        self._note_resumption(heard.start_ms)
+        self._read_answer()
 
         for turn in closed:
             await self._boundary(turn)
         return closed
+
+    def _quiet_wait_s(self) -> float:
+        """How long to wait for a recognition before reporting quiet.
+
+        With a classifier, until the moment silence could next close the
+        open answer, which a confident reading brings forward to the floor.
+        Without one, or with nothing open, the tolerance as it always was.
+        """
+        if self._end_of_turn is None or self._turns.open_answer is None:
+            return self._quiet_after_s
+        remaining = self._turns.quiet_deadline_ms - self._clock.now_ms()
+        return max(remaining, _QUIET_POLL_MS) / 1_000
+
+    def _read_answer(self) -> None:
+        """Ask the classifier about the open answer as it now stands.
+
+        In the background, because the loop must keep listening: the reading
+        is about the pause that follows, and arrives through the same queue
+        as everything else heard. A reading still in flight is of words that
+        have since grown, so it is cancelled rather than awaited.
+        """
+        current = self._turns.open_answer
+        if self._end_of_turn is None or self._signals is None or current is None:
+            return
+        if self._reading is not None:
+            self._reading.cancel()
+        self._reading = asyncio.create_task(self._judge(*current, self._signals))
+
+    async def _judge(self, segment_id: str, text: str, queue: asyncio.Queue[Heard]) -> None:
+        """One reading, delivered as a signal. A failure only loses the early close."""
+        assert self._end_of_turn is not None
+        try:
+            probability = await self._end_of_turn.completion(text)
+        except Exception:
+            logger.warning("the end-of-turn classifier failed; silence closes this answer")
+            return
+        await queue.put(
+            SpeechSignal(kind=END_OF_TURN_ESTIMATE, segment_id=segment_id, confidence=probability)
+        )
+
+    def _note_resumption(self, started_ms: int) -> None:
+        """Mark an answer that began before the reply to an early close ended."""
+        if self._replied_until is None:
+            return
+        self._resumed = started_ms < self._replied_until
+        self._replied_until = None
+
+    def _replied(self, answer: CandidateTurn) -> None:
+        """Note when the reply to an answer closed early finished."""
+        if answer.completion_kind == BY_SEMANTIC:
+            self._replied_until = self._clock.now_ms()
+
+    def _semantic_facts(self, turn: CandidateTurn) -> dict[str, object]:
+        """What the semantic close did to this answer, present only when true.
+
+        Absent rather than false, so a session without the classifier posts
+        exactly the boundary it always did.
+        """
+        facts: dict[str, object] = {}
+        if self._resumed:
+            facts["resumed_after_semantic_close"] = True
+            self._resumed = False
+        if turn.shadow_would_close:
+            facts["shadow_would_close"] = True
+        if turn.shadow_resumed:
+            facts["shadow_resumed"] = True
+        return facts
 
     async def _boundary(self, turn: CandidateTurn) -> None:
         """Record that the candidate's answer ended, and why.
@@ -932,6 +1027,7 @@ class Conversation:
                         "segment_ids": list(turn.segment_ids),
                         "pacing_version": turn.pacing_version,
                         "effective_silence_ms": turn.effective_silence_ms,
+                        **self._semantic_facts(turn),
                     },
                 )
             ],
@@ -1063,6 +1159,7 @@ class Conversation:
                 if turn is None:
                     return
                 await self._offer(self._bound(turn))
+                self._replied(answer)
                 if self._ended or self._ran_out_of_time():
                     return
 

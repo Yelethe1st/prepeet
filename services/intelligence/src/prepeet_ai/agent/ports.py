@@ -103,6 +103,25 @@ class TextToSpeech(Protocol):
         ...
 
 
+class EndOfTurn(Protocol):
+    """How likely the open answer is to be finished, read from its words alone.
+
+    ICT-18 and ADR-0023. A confident reading lets silence close the answer at
+    a short floor instead of the whole tolerance; it can never lengthen the
+    wait or close an answer in explicit mode.
+
+    Text in, probability out, and nothing else. The classifier never hears the
+    candidate, so it cannot score an accent, a pace or a manner of speaking,
+    which responsible-hiring.md forbids. That is why the signature takes a
+    string rather than audio or a segment carrying timing: the restriction is
+    a property of the port, not a promise of each adapter.
+    """
+
+    async def completion(self, answer: str) -> float:
+        """The probability, from 0 to 1, that this answer is complete."""
+        ...
+
+
 @dataclass(frozen=True)
 class Turn:
     """What the interviewer decided to say, and how long deciding took.

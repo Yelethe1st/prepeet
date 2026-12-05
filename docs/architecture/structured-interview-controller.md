@@ -661,6 +661,21 @@ The effective silence tolerance is computed deterministically from the plan,
 persona, interaction mode, and accommodation. It is not inferred from accent,
 speech rate, hesitation, or any candidate trait.
 
+**Semantic close (ICT-18, ADR-0023).** In automatic mode only, a text-only
+classifier may read the open answer's words and give a probability that it is
+finished. When the pacing policy carries `semantic_close_floor_ms` and
+`semantic_close_threshold`, and the latest reading of the answer as it now
+stands meets the threshold, silence closes the turn at the floor instead of the
+tolerance, with `completion_kind: "semantic_close"`. The floor is scaled by the
+same accommodation and persona factors as the tolerance and never exceeds it.
+Any new words withdraw the reading; a reading of earlier words is ignored.
+Either field absent means off; `semantic_close_shadow` reads and records what it
+would have closed and closes nothing. The agent posts the reading's effect on
+the boundary (`resumed_after_semantic_close`, `shadow_would_close`,
+`shadow_resumed`), and the server replays a semantic boundary as a
+full-confidence reading plus silence at the floor, so both assemblers close the
+same answer. The rule is in `turn-assembly.json`.
+
 ### Candidate turn record
 
 ```json

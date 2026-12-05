@@ -68,6 +68,9 @@ def policy_from(document: dict[str, object]) -> PacingPolicy:
         accommodation_factor=float(document["accommodation_factor"]),
         persona_patience_scale=float(document["persona_patience_scale"]),
         turn_mode=str(document.get("turn_mode") or "automatic"),
+        semantic_close_floor_ms=int(document.get("semantic_close_floor_ms", 0) or 0),
+        semantic_close_threshold=float(document.get("semantic_close_threshold", 0.0) or 0.0),
+        semantic_close_shadow=document.get("semantic_close_shadow") is True,
     )
 
 

@@ -159,6 +159,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     from prepeet_ai.agent.barge_in import BargeInPolicy
     from prepeet_ai.agent.clock import RoomClock
     from prepeet_ai.agent.conversation import Conversation
+    from prepeet_ai.agent.end_of_turn import end_of_turn_from_env
     from prepeet_ai.agent.model import ModelConfig, ModelInterviewer, completer_from_config
     from prepeet_ai.agent.ports import Interviewer
     from prepeet_ai.agent.providers import ProviderConfig
@@ -304,6 +305,10 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         # per-boundary switch rather than a flag day.
         context=outcome.context,
         ending=outcome.ending,
+        # The deployment's end-of-turn classifier, if it configured one
+        # (ICT-18). Consulted only where the pacing policy turns the semantic
+        # close on; otherwise silence closes every answer as it always has.
+        end_of_turn=end_of_turn_from_env(os.environ),
     )
 
     @room.on("data_received")

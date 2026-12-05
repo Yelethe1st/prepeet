@@ -471,6 +471,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        input_tokens, output_tokens,
        coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
        turn_steps,
+       semantic_close,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = sqlc.arg(session_id)::uuid;
@@ -569,6 +570,13 @@ WHERE session_id = sqlc.arg(session_id)::uuid;
 -- empty object that would read as measured.
 UPDATE interview.loop_metrics
 SET turn_steps = sqlc.arg(turn_steps)::jsonb
+WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RecordSemanticClose :exec
+-- How the semantic close behaved (ICT-18), written only when the classifier
+-- acted, so every other session keeps a null rather than a row of zeroes.
+UPDATE interview.loop_metrics
+SET semantic_close = sqlc.arg(semantic_close)::jsonb
 WHERE session_id = sqlc.arg(session_id)::uuid;
 
 -- name: LoopMetricsSince :many

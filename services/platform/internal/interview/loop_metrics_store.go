@@ -16,7 +16,7 @@ import (
 // writeLoopMetrics writes every part of one session's measurement.
 func writeLoopMetrics(ctx context.Context, q *db.Queries, session Session, metrics LoopMetrics) error {
 	for _, write := range []func(context.Context, *db.Queries, Session, LoopMetrics) error{
-		insertLoopCounts, recordLoopQuality, recordLoopOutcomes, recordTurnSteps,
+		insertLoopCounts, recordLoopQuality, recordLoopOutcomes, recordTurnSteps, recordSemanticClose,
 	} {
 		if err := write(ctx, q, session, metrics); err != nil {
 			return err
@@ -103,4 +103,17 @@ func recordTurnSteps(ctx context.Context, q *db.Queries, session Session, metric
 		return err
 	}
 	return q.RecordTurnSteps(ctx, db.RecordTurnStepsParams{SessionID: session.ID, TurnSteps: steps})
+}
+
+// recordSemanticClose writes how the semantic close behaved (ICT-18). Nothing
+// is written for a session the classifier never acted in, so it stays null.
+func recordSemanticClose(ctx context.Context, q *db.Queries, session Session, metrics LoopMetrics) error {
+	if metrics.SemanticClose == nil {
+		return nil
+	}
+	counts, err := json.Marshal(metrics.SemanticClose)
+	if err != nil {
+		return err
+	}
+	return q.RecordSemanticClose(ctx, db.RecordSemanticCloseParams{SessionID: session.ID, SemanticClose: counts})
 }

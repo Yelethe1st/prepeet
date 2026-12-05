@@ -68,6 +68,15 @@ type PacingPolicy struct {
 	// is not an answer ending, and that is a mode rather than a longer
 	// tolerance because no tolerance is long enough for every pause.
 	TurnMode TurnMode `json:"turn_mode,omitempty"`
+
+	// The semantic close (ICT-18, ADR-0023). With a reading at or above the
+	// threshold that the answer is finished, silence closes it at the floor
+	// rather than the tolerance. Either absent means off. Shadow lets the
+	// agent read and record what it would have closed while closing nothing,
+	// which is how the threshold is chosen before anybody is cut off by it.
+	SemanticCloseFloorMS   int64   `json:"semantic_close_floor_ms,omitempty"`
+	SemanticCloseThreshold float64 `json:"semantic_close_threshold,omitempty"`
+	SemanticCloseShadow    bool    `json:"semantic_close_shadow,omitempty"`
 }
 
 // TurnMode is what ends a candidate's answer.
@@ -100,6 +109,30 @@ func (p PacingPolicy) EffectiveSilenceMS() int64 {
 	return int64(tolerance)
 }
 
+// readsEndOfTurn answers whether a reading of the answer counts at all, in
+// shadow or for real. Never in explicit mode: there only the candidate ends
+// an answer, and a reading that it sounded finished is not them saying so.
+func (p PacingPolicy) readsEndOfTurn() bool {
+	return p.closesOnSilence() && p.SemanticCloseFloorMS > 0 &&
+		p.SemanticCloseThreshold > 0 && p.SemanticCloseThreshold <= 1
+}
+
+// closesSemantically answers whether a confident reading may close an answer.
+func (p PacingPolicy) closesSemantically() bool {
+	return p.readsEndOfTurn() && !p.SemanticCloseShadow
+}
+
+// EffectiveSemanticFloorMS is how long silence must run after a confident
+// reading. Scaled as the tolerance is, so somebody given more room is given it
+// here too, and never longer than the tolerance, because this rule may only
+// shorten the wait.
+func (p PacingPolicy) EffectiveSemanticFloorMS() int64 {
+	floor := float64(p.SemanticCloseFloorMS)
+	floor *= orOne(p.AccommodationFactor)
+	floor *= orOne(p.PersonaPatienceScale)
+	return min(int64(floor), p.EffectiveSilenceMS())
+}
+
 func orOne(scale float64) float64 {
 	if scale <= 0 {
 		return 1
@@ -124,6 +157,10 @@ const (
 	SignalConnectionLost SignalKind = "connection_lost"
 	// SignalConnectionResumed continues the same answer.
 	SignalConnectionResumed SignalKind = "connection_resumed"
+	// SignalEndOfTurnEstimate is a reading of how likely the open answer is
+	// to be finished (ICT-18): SegmentID names the last words read and
+	// Confidence is the probability. A reading of earlier words is stale.
+	SignalEndOfTurnEstimate SignalKind = "end_of_turn_estimate"
 )
 
 // SpeechSignal is one input to assembly.
@@ -155,6 +192,9 @@ const (
 	CompletedByMaximumLength CompletionKind = "maximum_length"
 	// CompletedByEndOfStream ended because the signals did.
 	CompletedByEndOfStream CompletionKind = "end_of_stream"
+	// CompletedBySemantic ended because silence passed the semantic floor
+	// after a confident reading that the answer was finished (ICT-18).
+	CompletedBySemantic CompletionKind = "semantic_close"
 )
 
 // InputQuality is what was doubtful about a turn, carried with it rather than
@@ -196,7 +236,9 @@ type CandidateTurn struct {
 // the same turns, which is what lets a resumed session assemble the same
 // answer a replay would.
 func AssembleTurns(signals []SpeechSignal, policy PacingPolicy) []CandidateTurn {
-	assembler := &turnAssembler{policy: policy, tolerance: policy.EffectiveSilenceMS()}
+	assembler := &turnAssembler{
+		policy: policy, tolerance: policy.EffectiveSilenceMS(), floor: policy.EffectiveSemanticFloorMS(),
+	}
 	for _, signal := range signals {
 		assembler.consume(signal)
 	}
@@ -208,6 +250,10 @@ func AssembleTurns(signals []SpeechSignal, policy PacingPolicy) []CandidateTurn 
 type turnAssembler struct {
 	policy    PacingPolicy
 	tolerance int64
+	floor     int64
+	// confident is a reading at or above the threshold of the words the open
+	// answer now ends with. Any new words withdraw it.
+	confident bool
 
 	turns []CandidateTurn
 	open  bool
@@ -230,9 +276,10 @@ func (a *turnAssembler) consume(signal SpeechSignal) {
 		if !a.open || a.suspended || !a.policy.closesOnSilence() {
 			return
 		}
-		if signal.AtMS-a.lastSpeechMS >= a.tolerance {
-			a.closeOpen(CompletedBySilence)
-		}
+		a.silentFor(signal.AtMS - a.lastSpeechMS)
+
+	case SignalEndOfTurnEstimate:
+		a.judged(signal)
 
 	case SignalPushToTalkReleased:
 		if a.open {
@@ -264,6 +311,26 @@ func (a *turnAssembler) consume(signal SpeechSignal) {
 	}
 }
 
+// silentFor applies the silence rules to a pause of this length: the
+// tolerance always, the floor only after a confident reading.
+func (a *turnAssembler) silentFor(quietMS int64) {
+	switch {
+	case quietMS >= a.tolerance:
+		a.closeOpen(CompletedBySilence)
+	case a.confident && a.policy.closesSemantically() && quietMS >= a.floor:
+		a.closeOpen(CompletedBySemantic)
+	}
+}
+
+// judged takes a reading if it is of the words the open answer ends with.
+func (a *turnAssembler) judged(signal SpeechSignal) {
+	ids := a.turn.SegmentIDs
+	if !a.open || len(ids) == 0 || ids[len(ids)-1] != signal.SegmentID {
+		return
+	}
+	a.confident = a.policy.readsEndOfTurn() && signal.Confidence >= a.policy.SemanticCloseThreshold
+}
+
 // appendSegment adds one recognized final to the open turn, opening one if
 // the candidate has just started speaking.
 func (a *turnAssembler) appendSegment(signal SpeechSignal) {
@@ -278,6 +345,7 @@ func (a *turnAssembler) appendSegment(signal SpeechSignal) {
 			EffectiveSilenceMS: a.tolerance,
 		}
 	}
+	a.confident = false
 	a.turn.SegmentIDs = append(a.turn.SegmentIDs, signal.SegmentID)
 	if a.turn.Text == "" {
 		a.turn.Text = strings.TrimSpace(signal.Text)
@@ -308,6 +376,7 @@ func (a *turnAssembler) appendSegment(signal SpeechSignal) {
 // nothing has not given an answer, and an empty turn would hand the model
 // something to follow up on.
 func (a *turnAssembler) closeOpen(kind CompletionKind) {
+	a.confident = false
 	if !a.open || a.turn.Text == "" {
 		a.open = false
 		a.turn = CandidateTurn{}

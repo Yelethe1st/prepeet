@@ -35,6 +35,13 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 		if _, err := events.IngestAsService(ctx, session.ID, session.Mode, candidateID, session.TenantID,
 			[]interview.ControlEvent{
 				{
+					// The answer closed early by ICT-18's semantic rule, so the
+					// row carries that line too.
+					EventID: id.New().String(), Type: "turn.boundary",
+					Payload:    json.RawMessage(`{"speaker":"candidate","completion_kind":"semantic_close"}`),
+					OccurredAt: time.Now(),
+				},
+				{
 					EventID: id.New().String(), Type: "transcript.segment.final",
 					Payload: json.RawMessage(`{"speaker":"interviewer","text":"What did you trade off?",
 						"start_ms":3000,"end_ms":4800,"confidence":0.99,
@@ -80,6 +87,9 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 		if got := metrics.TurnSteps["end_to_first_audio_after_silence"]; got.P95MS != 3400 {
 			t.Fatalf("the per-closing split did not survive the round trip: %+v", metrics.TurnSteps)
 		}
+		if got := metrics.SemanticClose; got == nil || got.Closed != 1 {
+			t.Fatalf("the semantic close did not survive the round trip: %+v", got)
+		}
 	})
 }
 
@@ -124,6 +134,9 @@ func TestAnInterviewerEndThatDidNotSealIsVisibleAsItsOwnCondition(t *testing.T) 
 		// than being stored as an empty, measured-looking object.
 		if metrics.TurnSteps != nil {
 			t.Fatalf("a session with no timings has steps %+v", metrics.TurnSteps)
+		}
+		if metrics.SemanticClose != nil {
+			t.Fatalf("a session the classifier never touched has a semantic line %+v", metrics.SemanticClose)
 		}
 	})
 }

@@ -543,22 +543,44 @@ In automatic mode, a confident end-of-turn reading lets a finished answer close 
 instead of the full silence window. Silence alone still closes everything else exactly as today.
 
 **Done when**
-- [ ] An `EndOfTurn` port in `agent/ports.py` takes the open answer's text and returns a probability
+- [x] An `EndOfTurn` port in `agent/ports.py` takes the open answer's text and returns a probability
       that it is complete. Tests use a fake; the real adapter is built only from deployment
       configuration.
-- [ ] `TurnPolicy` gains `semantic_close_floor_ms` and `semantic_close_threshold`, read from the pinned
+- [x] `TurnPolicy` gains `semantic_close_floor_ms` and `semantic_close_threshold`, read from the pinned
       bundle like `silence_tolerance_ms`, scaled by accommodations the same way, and absent means the
       feature is off.
-- [ ] The turn closes at the floor only when the probability meets the threshold, at the tolerance
+- [x] The turn closes at the floor only when the probability meets the threshold, at the tolerance
       otherwise, and never by this rule in explicit mode. Each rule has its own test, including a
       threshold met in explicit mode that must not close.
-- [ ] Every closed turn records `closed_by`: `semantic`, `silence` or `explicit`, carried to Go and
+- [x] Every closed turn records `closed_by`: `semantic`, `silence` or `explicit`, carried to Go and
       reported by `MeasureLoop` as a split, along with the rate of answers that resumed after a
       semantic close.
-- [ ] The adapter reads text only. A test asserts the port's signature takes no audio.
+- [x] The adapter reads text only. A test asserts the port's signature takes no audio.
 - [ ] The DEC-13 language and accent matrix is run in shadow (classifier reports, does not close)
       before the policy is enabled for anyone, and the resumed-after-close threshold for enabling is
       recorded here.
+
+**Built; the shadow run remains.** The pacing policy is `PacingPolicy` in both languages (the
+ticket's `TurnPolicy`), and the three fields, including `semantic_close_shadow`, come through the
+projection beside `silence_tolerance_ms`. They are unset by default in `interactionPolicies`, so
+the feature is off for every session until a reviewed change sets them. The rule lives in both
+assemblers and is pinned by five new cases in `turn-assembly.json`. The classifier's reading
+reaches the assembler as an `end_of_turn_estimate` signal naming the last segment it read, so a
+reading of words that have since grown is ignored. The agent asks for a reading in the background
+after each final and times its wait for quiet to the floor once one is confident. The server
+replays a `semantic_close` boundary as a full-confidence reading plus silence at the floor;
+before this, any unknown kind was read as an explicit done. `MeasureLoop` already split
+end-to-first-audio by `closed_by`. It now also stores `semantic_close` (migration 0096): closed,
+resumed before the reply ended, and the shadow equivalents, null when the classifier never acted.
+
+The real adapter is `agent/end_of_turn.py`, a short model prompt on its own route
+(`PREPEET_END_OF_TURN_*`), not LiveKit's detector. livekit-agents 1.9 ships an audio detector,
+which this ticket forbids, and the older text plugin runs only inside LiveKit's job inference
+process, which this loop does not use. Any reply that is not a probability reads as 0, so a
+failure costs only the early close. Which model serves that route is for ADR-0019's measurement.
+
+The sixth box needs people: the DEC-13 matrix run in shadow, then the enabling threshold
+recorded here.
 
 **Implementation notes.** Evaluate `livekit-plugins-turn-detector` first. The conversation loop does
 not use LiveKit's `AgentSession`, so if the plugin's model cannot be called standalone, wrap another

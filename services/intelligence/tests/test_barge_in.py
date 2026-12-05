@@ -693,3 +693,38 @@ class TestMeasuringTheCandidatesAudio:
         # nothing at all.
         disabled = platform_default().with_mode("disabled", from_accommodation=True)
         assert decide(disabled, meter.observation()).interrupt is False
+
+
+class TestFirstAudio:
+    """When the candidate first hears the reply (ICT-16)."""
+
+    @staticmethod
+    def _speaker(first_chunk_after_s: float, chunks: list[int]) -> InterviewerSpeech:
+        """A speaker whose synthesis takes a known time to produce its first chunk."""
+        now = [10.0]
+
+        async def synthesize(text: str):
+            now[0] += first_chunk_after_s
+            for duration in chunks:
+                yield Chunk(duration)
+                # Later chunks arrive while earlier ones play; that time is
+                # not first audio and must not be counted as if it were.
+                now[0] += 5.0
+
+        return InterviewerSpeech(
+            synthesize=synthesize,
+            play=Player(),
+            policy=platform_default(),
+            attenuate=quieter,
+            monotonic=lambda: now[0],
+        )
+
+    def test_first_audio_is_how_long_synthesis_took_to_produce_something_to_play(self) -> None:
+        """Measured from the call to the first chunk handed to playback."""
+        spoken = asyncio.run(self._speaker(0.25, [300, 300]).speak("hello there"))
+        assert spoken.first_audio_ms == 250
+
+    def test_an_utterance_that_produced_nothing_has_no_first_audio(self) -> None:
+        """Unknown, not zero: nothing was heard, so nothing was heard quickly."""
+        spoken = asyncio.run(self._speaker(0.25, []).speak(""))
+        assert spoken.first_audio_ms is None

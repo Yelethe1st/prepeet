@@ -18,7 +18,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import cast
 
@@ -38,6 +38,11 @@ from prepeet_ai.agent.ports import (
     Turn,
 )
 from prepeet_ai.agent.turns import (
+    BY_END_OF_STREAM,
+    BY_EXPLICIT_DONE,
+    BY_MAXIMUM_LENGTH,
+    BY_PUSH_TO_TALK,
+    BY_SILENCE,
     DONE_ANSWERING,
     FINAL_SEGMENT,
     PUSH_TO_TALK_RELEASED,
@@ -48,6 +53,48 @@ from prepeet_ai.agent.turns import (
     SpeechSignal,
     TurnAssembler,
 )
+
+# How an answer was closed, in the vocabulary the turn timings report
+# (ICT-16). Coarser than completion_kind on purpose: the question the timings
+# answer is whether the candidate waited on a silence window or told us they
+# were done, and the two explicit controls are the same answer to it.
+_CLOSED_BY = {
+    BY_SILENCE: "silence",
+    BY_PUSH_TO_TALK: "explicit",
+    BY_EXPLICIT_DONE: "explicit",
+    BY_MAXIMUM_LENGTH: "length",
+    BY_END_OF_STREAM: "end_of_stream",
+}
+
+
+@dataclass
+class _TurnTiming:
+    """Where the time went between an answer closing and the reply being heard.
+
+    ICT-16 and ADR-0023. Durations only, on the room clock, summed per step
+    because a step can run more than once in a turn (a stale proposal is
+    proposed again). A step that never ran is absent rather than zero, and so
+    is one that could not be measured: an unknown must not read as instant.
+    """
+
+    closed_at_ms: int
+    speech_end_ms: int
+    closed_by: str
+    steps: dict[str, int] = field(default_factory=dict)
+
+    def add(self, step: str, ms: int) -> None:
+        """Add a measured duration to one step."""
+        self.steps[step] = self.steps.get(step, 0) + max(ms, 0)
+
+    def heard_at(self, first_audio_at_ms: int) -> None:
+        """Close the turn's clock at the moment the reply was first heard."""
+        if self.speech_end_ms > 0:
+            self.steps["silence_wait"] = max(self.closed_at_ms - self.speech_end_ms, 0)
+            self.steps["end_to_first_audio"] = max(first_audio_at_ms - self.speech_end_ms, 0)
+
+    def payload(self) -> dict[str, int]:
+        """The steps as the boundary carries them, each named with its unit."""
+        return {f"{step}_ms": ms for step, ms in self.steps.items()}
 
 
 def _event(kind: str, payload: dict[str, object] | None = None) -> dict[str, object]:
@@ -249,6 +296,10 @@ class Conversation:
         self._tts = tts
         self._timeline = timeline
         self._clock = clock
+        # The answer the next interviewer turn replies to, timed from the
+        # moment it closed (ICT-16). None before the first answer and after
+        # each reply has been heard.
+        self._timing: _TurnTiming | None = None
         # Assembly runs under the projection's pacing, or the platform's
         # defaults where there is none. Unlike interruption there is no safe
         # "off": an assembler with no tolerance closes the answer the instant
@@ -336,7 +387,9 @@ class Conversation:
         authorized. A stale projection costs a refused proposal; an absent one
         costs the guarantee the controller exists for.
         """
+        started = self._clock.now_ms()
         fetched = await self._controller.context()
+        self._lap("context", started)
         if fetched:
             self._context = dict(fetched)
             # Told, rather than left to share a dictionary. This used to
@@ -477,7 +530,7 @@ class Conversation:
         """
         if turn.binding is None:
             await self._refresh_context()
-        outcome = await self._controller.propose(self._proposal(turn))
+        outcome = await self._propose(turn)
         directive = outcome.get("directive")
         if isinstance(directive, dict):
             return turn, directive
@@ -485,17 +538,19 @@ class Conversation:
         if turn.binding is None:
             if outcome.get("result") == RESULT_STALE:
                 await self._refresh_context()
-                outcome = await self._controller.propose(self._proposal(turn))
+                outcome = await self._propose(turn)
                 directive = outcome.get("directive")
                 if isinstance(directive, dict):
                     return turn, directive
         elif _recomputable(outcome):
             await self._refresh_context()
             reason = str(outcome.get("reason_code") or outcome.get("result") or "")
+            started = self._clock.now_ms()
             again = await self._interviewer.reconsider(reason)
+            self._lap("model", started)
             if again is not None:
                 turn = self._bound(again)
-                outcome = await self._controller.propose(self._proposal(turn))
+                outcome = await self._propose(turn)
                 directive = outcome.get("directive")
                 if isinstance(directive, dict):
                     return turn, directive
@@ -515,7 +570,7 @@ class Conversation:
         if blocked and await self._give_owed_disclosures():
             turn = replace(turn, binding=None)
             await self._refresh_context()
-            outcome = await self._controller.propose(self._proposal(turn))
+            outcome = await self._propose(turn)
             directive = outcome.get("directive")
             if isinstance(directive, dict):
                 return turn, directive
@@ -563,7 +618,9 @@ class Conversation:
             turn = replace(turn, text=authorized)
         directive_id = str(directive.get("directive_id")) if directive else ""
         if directive_id:
+            started = self._clock.now_ms()
             claim = await self._controller.report_speech(directive_id, "started")
+            self._lap("claim", started)
             if claim.get("claimed") is False:
                 # Another worker has it. Speaking anyway is how a candidate
                 # hears the same question twice.
@@ -581,6 +638,10 @@ class Conversation:
 
         start_ms = self._clock.now_ms()
         spoken = await self._tts.speak(turn.text)
+        timing, self._timing = self._timing, None
+        if timing is not None and isinstance(spoken, Spoken) and spoken.first_audio_ms is not None:
+            timing.add("first_audio", spoken.first_audio_ms)
+            timing.heard_at(start_ms + spoken.first_audio_ms)
         # ICT-11: the transcript carries what the candidate heard, not what
         # the interviewer was authorized to say. An adapter that cannot be
         # interrupted answers a duration and everything below is unchanged.
@@ -613,6 +674,14 @@ class Conversation:
                         # than inferring one from a short question.
                         "interrupted": interrupted,
                         "authorized_text": turn.text if interrupted else "",
+                        # Where the time went since the answer this replies
+                        # to closed (ICT-16). Absent on the opening, which
+                        # replies to nothing.
+                        **(
+                            {"timings": timing.payload(), "closed_by": timing.closed_by}
+                            if timing is not None
+                            else {}
+                        ),
                     },
                 ),
             ]
@@ -832,7 +901,10 @@ class Conversation:
         collapsed its assembler as thoroughly as it collapsed this one: the
         chunking-invariance the fold is tested for held only for event streams
         the agent never actually produced.
+
+        The answer closed now, so this is where its reply's timing starts.
         """
+        closed_at = self._clock.now_ms()
         await self._timeline.post(
             [
                 _event(
@@ -850,6 +922,32 @@ class Conversation:
                 )
             ]
         )
+        timing = _TurnTiming(
+            closed_at_ms=closed_at,
+            speech_end_ms=turn.end_ms,
+            closed_by=_CLOSED_BY.get(turn.completion_kind, turn.completion_kind),
+        )
+        timing.add("answer_closed_to_boundary", self._clock.now_ms() - closed_at)
+        self._timing = timing
+
+    def _lap(self, step: str, started_ms: int) -> None:
+        """Charge the time since started_ms to one step of the pending reply."""
+        if self._timing is not None:
+            self._timing.add(step, self._clock.now_ms() - started_ms)
+
+    async def _propose(self, turn: Turn) -> dict[str, object]:
+        """Submit a proposal, timing the round trip to Go (ICT-16)."""
+        started = self._clock.now_ms()
+        outcome = await self._controller.propose(self._proposal(turn))
+        self._lap("propose", started)
+        return outcome
+
+    async def _decide(self, candidate_said: str) -> Turn | None:
+        """Ask the interviewer for the next turn, timing the model (ICT-16)."""
+        started = self._clock.now_ms()
+        decided = await self._interviewer.next_question(candidate_said)
+        self._lap("model", started)
+        return decided
 
     async def run(self) -> None:
         """Speak the opening, then alternate: hear an answer, ask the next question.
@@ -905,7 +1003,7 @@ class Conversation:
                 # against the session as it stands, rather than after
                 # they say something more to prompt it.
                 await self._refresh_context()
-                turn = await self._interviewer.next_question(answered)
+                turn = await self._decide(answered)
                 if turn is None:
                     return
                 await self._offer(self._bound(turn))
@@ -928,7 +1026,7 @@ class Conversation:
             for answer in answers:
                 if self._controlled:
                     await self._refresh_context()
-                turn = await self._interviewer.next_question(answer.text)
+                turn = await self._decide(answer.text)
                 if turn is None:
                     return
                 await self._offer(self._bound(turn))

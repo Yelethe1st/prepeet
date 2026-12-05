@@ -21,6 +21,7 @@ the answer as a response to the whole thing.
 
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -375,8 +376,14 @@ class InterviewerSpeech:
         play: Play,
         policy: BargeInPolicy,
         attenuate: Attenuate,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        """Wire synthesis, playback, the policy and the way to lower a voice."""
+        """Wire synthesis, playback, the policy and the way to lower a voice.
+
+        monotonic is injectable so a test can say exactly when first audio
+        went out; production uses the process's monotonic clock.
+        """
+        self._monotonic = monotonic
         self._synthesize = synthesize
         self._play = play
         self._policy = policy
@@ -470,6 +477,10 @@ class InterviewerSpeech:
         self.decisions = []
 
         whole_ms = 0
+        started = self._monotonic()
+        # When the first chunk went to playback: synthesis latency, the part
+        # of the turn the candidate hears as silence after the decision.
+        first_audio_ms: int | None = None
         async for chunk in self._synthesize(text):
             duration = int(getattr(chunk, "duration_ms", 0))
             whole_ms += duration
@@ -483,7 +494,9 @@ class InterviewerSpeech:
                 # volume on its own.
                 chunk = self._attenuate(chunk, DUCK_GAIN)
                 self._ducked_ms += duration
+            if first_audio_ms is None:
+                first_audio_ms = int((self._monotonic() - started) * 1000)
             await self._play(chunk)
             self._played_ms += duration
 
-        return Spoken(played_ms=self._played_ms, whole_ms=whole_ms)
+        return Spoken(played_ms=self._played_ms, whole_ms=whole_ms, first_audio_ms=first_audio_ms)

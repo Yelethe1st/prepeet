@@ -78,6 +78,10 @@ class Spoken:
 
     played_ms: int
     whole_ms: int
+    # How long after speak() was called the first audio went to playback,
+    # when the adapter can tell (ICT-16). None is unknown, never zero: a
+    # speaker that cannot say must not look like one that answered instantly.
+    first_audio_ms: int | None = None
 
     @property
     def interrupted(self) -> bool:

@@ -95,7 +95,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     `internal/api` test passes unchanged, including the per-code tests.
   - Depends on: T-09
 
-- [ ] **T-11: Name the long parameter lists**
+- [x] **T-11: Name the long parameter lists** · Done: `directiveFrom` takes one `directiveRow` instead of 15 positional values; the four sqlc row types it is built from have identical columns, so each converts directly (`directiveFrom(directiveRow(row))`). Interview unit and directive integration tests pass. The other long lists (`seal` and `decisionFrom` at 10) are left: each is a single internal call site, and a struct there would only rename the arguments.
   - Finding: R2, smell "long parameter lists" (`internal/interview/directive.go:262 directiveFrom`, 15)
   - Severity: Low · Effort: S
   - Files: `services/platform/internal/interview/directive.go`

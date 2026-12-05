@@ -143,9 +143,7 @@ func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal A
 	if err := tx.Commit(ctx); err != nil {
 		return Directive{}, err
 	}
-	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
-		row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
-		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), nil
+	return directiveFrom(directiveRow(row)), nil
 }
 
 // DirectiveInFlight answers what a resuming worker owes: the one directive
@@ -170,9 +168,7 @@ func (s *Store) DirectiveInFlight(ctx context.Context, session Session) (Directi
 	if err != nil {
 		return Directive{}, false, fmt.Errorf("interview: reading the directive: %w", err)
 	}
-	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
-		row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
-		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), true, nil
+	return directiveFrom(directiveRow(row)), true, nil
 }
 
 // ClaimForSpeech takes exclusive responsibility for speaking a directive.
@@ -201,9 +197,7 @@ func (s *Store) ClaimForSpeech(ctx context.Context, session Session, directiveID
 	if err := tx.Commit(ctx); err != nil {
 		return Directive{}, false, err
 	}
-	return directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch, row.BasedOnCursor,
-		row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content, row.ReasonCode,
-		row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt, row.SpeechEndedAt), true, nil
+	return directiveFrom(directiveRow(row)), true, nil
 }
 
 // FinishSpeech records how an utterance ended and what was actually heard.
@@ -257,20 +251,23 @@ func (s *Store) updateDirective(ctx context.Context, session Session, run func(*
 	return tx.Commit(ctx)
 }
 
+// directiveRow is a directive as the queries return it. sqlc generates one row
+// type per query, and every directive query selects the same columns, so each
+// of those types converts to this one rather than being unpacked into fifteen
+// positional arguments (T-11).
+type directiveRow db.InsertDirectiveRow
+
 // directiveFrom assembles the domain value from a row's columns, which the
-// three queries return in the same order and shape.
-func directiveFrom(id, sessionID string, epoch, cursor int32,
-	actedOnDigest, action, stageID, topicID, content, reasonCode, status, spokenText string,
-	acceptedAt time.Time, startedAt, endedAt *time.Time,
-) Directive {
+// directive queries return in the same order and shape.
+func directiveFrom(row directiveRow) Directive {
 	return Directive{
-		ID: id, SessionID: sessionID,
-		ConnectionEpoch: int(epoch), BasedOnCursor: int(cursor),
-		ActedOnDigest: actedOnDigest,
-		Action:        ActionKind(action), StageID: stageID, TopicID: topicID,
-		Content: content, ReasonCode: reasonCode,
-		Status: DirectiveStatus(status), SpokenText: spokenText,
-		AcceptedAt: acceptedAt, SpeechStartedAt: startedAt, SpeechEndedAt: endedAt,
+		ID: row.ID, SessionID: row.SessionID,
+		ConnectionEpoch: int(row.ConnectionEpoch), BasedOnCursor: int(row.BasedOnCursor),
+		ActedOnDigest: row.ActedOnDigest,
+		Action:        ActionKind(row.Action), StageID: row.StageID, TopicID: row.TopicID,
+		Content: row.Content, ReasonCode: row.ReasonCode,
+		Status: DirectiveStatus(row.Status), SpokenText: row.SpokenText,
+		AcceptedAt: row.AcceptedAt, SpeechStartedAt: row.SpeechStartedAt, SpeechEndedAt: row.SpeechEndedAt,
 	}
 }
 
@@ -326,10 +323,7 @@ func (s *Store) DirectivesFor(ctx context.Context, session Session) ([]Directive
 	}
 	directives := make([]Directive, 0, len(rows))
 	for _, row := range rows {
-		directives = append(directives, directiveFrom(row.ID, row.SessionID, row.ConnectionEpoch,
-			row.BasedOnCursor, row.ActedOnDigest, row.Action, row.StageID, row.TopicID, row.Content,
-			row.ReasonCode, row.Status, row.SpokenText, row.AcceptedAt, row.SpeechStartedAt,
-			row.SpeechEndedAt))
+		directives = append(directives, directiveFrom(directiveRow(row)))
 	}
 	return directives, nil
 }

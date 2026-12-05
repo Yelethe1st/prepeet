@@ -415,3 +415,194 @@ disclosure, reviewer-visible coverage provenance, and fairness monitoring with a
       against a controller-run interview has been exercised end to end.
 
 **Spec** [responsible-hiring.md](../../security/responsible-hiring.md) · [screen-mode.md](../../product/screen-mode.md)
+
+---
+
+## Voice loop latency (ADR-0023)
+
+ICT-16 to ICT-20 implement
+[ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md): meet
+ADR-0012's budget (end of speech to first audio, p50 at or under 900ms, p95 at or under 1.5s) without
+weakening the rule that nothing is spoken before Go commits the directive.
+
+### How an agent should work these tickets
+
+1. **Read first:** ADR-0023 in full, then the "Control-loop sequence" and "Structured action proposal"
+   sections of [structured-interview-controller.md](../../architecture/structured-interview-controller.md).
+   The code to read is `services/intelligence/src/prepeet_ai/agent/conversation.py` (`_converse`,
+   `_authorize`, `_say`, `_refresh_context`), `agent/timeline.py`, `agent/turns.py`, and in Go
+   `internal/interview/proposal.go` (staleness checks near `case proposal.BasedOnCursor`),
+   `internal/interview/directive.go` (`AcceptDirective`, `ClaimForSpeech`), `internal/interview/metrics.go`
+   and the handlers in `internal/api/interviews.go`.
+2. **Order:** ICT-16, then ICT-17 and ICT-20 in either order, then ICT-18, then ICT-19. Do not start
+   ICT-19 until ADR-0023 is Accepted.
+3. **Test first, one test at a time.** Go: `make watch-go RUN=TestName`, then
+   `go test -tags integration -run TestName ./internal/interview/`. Python:
+   `cd services/intelligence && uv run pytest -k name`. Write the failing test, watch it fail for the
+   right reason, then implement.
+4. **Contract changes** go in `packages/contracts/api/openapi.yaml` first, then `make generate`, then
+   `make check-api` and `make check-generated`. New fields are optional; nothing existing changes shape.
+5. **Before calling a ticket done:** `make lint`, `make check-boundaries`, `make check-docs`, `make cover`,
+   and `make test-integration` across every Go package, not only the ones touched. Update the
+   controller spec where a ticket changes behaviour it describes.
+6. **Rules that do not bend:** no model output is spoken before the directive commits; timings are
+   durations and counts only, never transcript text; the end-of-turn classifier never reads audio;
+   explicit turn mode is never changed by any of this work.
+7. **Commit** each ticket separately with a message that says what was wrong or missing. Do not push.
+
+---
+
+### ICT-16 · Break decision latency down by step
+
+**Depends on** ICT-03 · **Blocks** ICT-17, ICT-18, ICT-19, ICT-20
+
+`MeasureLoop` reports one decision latency. To know where the time goes, each turn needs the time each
+step took, from the moment the answer closed to the first audio frame played.
+
+**Done when**
+- [ ] The boundary event for each interviewer turn carries `answer_closed_to_boundary_ms`,
+      `context_ms`, `model_ms`, `propose_ms`, `claim_ms` and `first_audio_ms`, measured on the agent's
+      clock, plus `closed_by` (`silence` or `explicit` today).
+- [ ] `MeasureLoop` writes median and p95 for each step and for end-of-speech to first audio, under
+      the same boundary (mode, shape, plan digest, model version) as the existing metrics.
+- [ ] A test encodes the derived document and proves it holds no transcript text.
+- [ ] A short note in this ticket records the baseline numbers from at least ten local practice
+      sessions, so ICT-17 to ICT-20 have something to beat.
+
+**Implementation notes.** Time each `await` in `_converse` and `_say` with the conversation's injected
+clock so tests can drive it with a fake. "First audio" is when `tts.speak` reports its first frame
+played, not when it was called; if the TTS port cannot report that, add it to the port and its fake.
+
+**Spec** [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md)
+
+---
+
+### ICT-17 · Halve the calls to Go on every turn
+
+**Depends on** ICT-08, ICT-16 · **Blocks** ICT-19
+
+Four sequential calls per turn become two, over kept-alive connections. The approval and the
+single-winner claim are unchanged.
+
+**Done when**
+- [ ] `ingestServiceEvents` with `return_context: true` answers the projection after the batch folds,
+      identical to what `getControllerContext` would answer at that moment. Without the flag the
+      response is byte-for-byte what it is today.
+- [ ] `submitActionProposal` with `claim_for_speech: true` accepts and claims in one transaction and
+      answers the directive as `speaking` plus the projection after the fold. Four concurrent
+      submissions of the same proposal still produce exactly one claim.
+- [ ] A crash between accept and the first audio leaves a `speaking` directive that the existing
+      `AbandonStaleSpeech` and resume paths handle, proven by a test.
+- [ ] The agent uses both flags, no longer calls `context()` after a boundary or
+      `report_speech("started")` after an accepted proposal, and its Go client reuses connections
+      through one pooled async session closed when the conversation ends.
+- [ ] ICT-16's `context_ms` is gone from the critical path and `claim_ms` is zero on the
+      happy path.
+
+**Implementation notes.** Add an `AcceptAndClaim` method on `Store` in `directive.go` that runs the
+existing accept and claim inside one transaction, rather than changing `AcceptDirective`, so the
+non-claiming path stays as it is. `aiohttp` already arrives with livekit-agents; use it rather than
+adding a dependency. Keep `PlatformTimeline`'s public methods, change only its transport.
+
+**Spec** [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md) ·
+[realtime-protocol.md](../../architecture/realtime-protocol.md)
+
+---
+
+### ICT-18 · Close finished answers early, never unfinished ones late
+
+**Depends on** ICT-04, ICT-16 · **Blocks** ICT-19
+
+In automatic mode, a confident end-of-turn reading lets a finished answer close after a short floor
+instead of the full silence window. Silence alone still closes everything else exactly as today.
+
+**Done when**
+- [ ] An `EndOfTurn` port in `agent/ports.py` takes the open answer's text and returns a probability
+      that it is complete. Tests use a fake; the real adapter is built only from deployment
+      configuration.
+- [ ] `TurnPolicy` gains `semantic_close_floor_ms` and `semantic_close_threshold`, read from the pinned
+      bundle like `silence_tolerance_ms`, scaled by accommodations the same way, and absent means the
+      feature is off.
+- [ ] The turn closes at the floor only when the probability meets the threshold, at the tolerance
+      otherwise, and never by this rule in explicit mode. Each rule has its own test, including a
+      threshold met in explicit mode that must not close.
+- [ ] Every closed turn records `closed_by`: `semantic`, `silence` or `explicit`, carried to Go and
+      reported by `MeasureLoop` as a split, along with the rate of answers that resumed after a
+      semantic close.
+- [ ] The adapter reads text only. A test asserts the port's signature takes no audio.
+- [ ] The DEC-13 language and accent matrix is run in shadow (classifier reports, does not close)
+      before the policy is enabled for anyone, and the resumed-after-close threshold for enabling is
+      recorded here.
+
+**Implementation notes.** Evaluate `livekit-plugins-turn-detector` first. The conversation loop does
+not use LiveKit's `AgentSession`, so if the plugin's model cannot be called standalone, wrap another
+text classifier behind the same port. The close decision belongs in `TurnAssembler` in `turns.py`, next
+to the existing `BY_SILENCE` rule; add `BY_SEMANTIC` beside it.
+
+**Spec** [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md) ·
+[responsible-hiring.md](../../security/responsible-hiring.md)
+
+---
+
+### ICT-19 · Generate during the pause, and admit it only if nothing changed
+
+**Depends on** ICT-17, ICT-18, ADR-0023 accepted · **Blocks** nothing
+
+Start the next question at the first pause in an answer. If the candidate speaks again, cancel it. If
+the answer closes with exactly the words the model saw, Go admits the question under the
+compatible-advance rule instead of refusing it as stale.
+
+**Done when**
+- [ ] The controller spec carries ADR-0023's compatible-advance rule word for word, in the section on
+      proposal validation.
+- [ ] `ActionProposal` gains `answers_turn_digest`; the outcome gains `admitted_by`
+      (`exact_cursor` or `compatible_advance`). Both are optional in the contract.
+- [ ] Go admits a proposal behind the current cursor only when every event in between is on an
+      explicit allowlist of candidate-turn event types, the epoch matches, and the finalized turn's
+      digest equals `answers_turn_digest`. All other validation runs against the current state.
+- [ ] Property tests generate event sequences between N and M and prove that any non-allowlisted
+      event, any epoch change, or any digest mismatch refuses as `refused_stale_recompute`.
+- [ ] The turn digest is the SHA-256 of the finalized turn text exactly as Go stores it, implemented
+      once in Go and once in Python, both checked against one shared test vector in
+      `packages/test-fixtures`.
+- [ ] The agent starts at most one speculative generation per turn, cancels it when new speech
+      arrives, respects a pinned per-turn cap, and falls back to today's path when speculation was
+      cancelled or refused.
+- [ ] `MeasureLoop` reports the speculative hit, discard and refusal rates.
+
+**Implementation notes.** Build the allowlist from what the agent actually posts during a candidate
+turn: read `_hear` and `_boundary` in `conversation.py` and list the event types, then make the Go list
+an exported, documented constant with a test that fails if a new agent event type appears without a
+decision. The relaxation belongs in the staleness branch of `Validation` in `proposal.go`; every check
+after it stays as it is.
+
+**Spec** [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md) ·
+[structured-interview-controller.md](../../architecture/structured-interview-controller.md)
+
+---
+
+### ICT-20 · Make the interviewer's model call cheaper and faster
+
+**Depends on** ICT-16 · **Blocks** nothing
+
+The interviewer's prompt repeats the pinned bundle on every turn. Cache it, and choose the live
+question route by measurement.
+
+**Done when**
+- [ ] The interviewer prompt is assembled with pinned bundle content first and per-turn state last,
+      and a test proves the prefix is byte-identical across turns of one session.
+- [ ] On Anthropic routes the stable prefix is marked for prompt caching, and the cache read and write
+      token counts are recorded as counts in the turn's metrics. On OpenAI-compatible routes the same
+      prefix ordering is kept so automatic prefix caching can apply.
+- [ ] ICT-16's `model_ms` median and p95 are compared before and after on the same plan and route,
+      and the result recorded here.
+- [ ] Any change of route for live question wording goes through ADR-0019's per-stage routing and
+      passes the QUA evaluation suite before it is enabled.
+
+**Implementation notes.** The calls are in `_anthropic_completer` in `agent/model.py` and
+`AnthropicAdapter` in `gateway/adapters.py`. Check the current Anthropic documentation (or load the
+`claude-api` skill) for the cache-control syntax and the minimum cacheable prompt length for the
+configured model before writing the test, rather than relying on remembered values.
+
+**Spec** [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md) ·
+[ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md)

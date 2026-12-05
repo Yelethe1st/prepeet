@@ -78,9 +78,9 @@ satisfies its checklist but not these is not finished.
 | [A11Y](20-accessibility.md) | Accessibility and inclusive content | 1–4, continuous | 7 |
 | [QUA](21-ai-quality.md) | AI quality, datasets and monitoring | 2–6, continuous | 6 |
 | [REL](22-release-readiness.md) | Release readiness and operational proof | 3, 5 and 6 gates | 7 |
-| [ICT](23-interview-controller.md) | Durable, plan-aware interview controller | 3–6 | 15 |
+| [ICT](23-interview-controller.md) | Durable, plan-aware interview controller | 3–6 | 20 |
 
-**181 tickets** in total.
+**186 tickets** in total.
 
 ## Suggested order
 

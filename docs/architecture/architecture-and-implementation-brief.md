@@ -34,7 +34,6 @@ flowchart LR
     Python <-->|activities| Temporal
     Go --> DB[(PostgreSQL)]
     Go --> S3[(S3 object storage)]
-    Go --> Redis[(Redis ephemeral)]
     Python --> Models[Model providers]
 ```
 
@@ -85,7 +84,7 @@ Reconsider plain React/Vite only if the product becomes an entirely authenticate
 4. Every tenant-owned path carries and enforces tenant context.
 5. Session configuration is immutable after start.
 6. Model output cannot directly mutate product state.
-7. Redis is never the only copy of important state.
+7. No cache is ever the only copy of important state. Redis is not provisioned ([ADR-0006](decisions/0006-postgresql-serves-cache-coordination-and-rate-limiting.md)).
 8. Long-running work does not execute as synchronous handler chains.
 9. All retryable writes are idempotent.
 10. New services require an independent scaling, security, availability, ownership, or release need.
@@ -129,7 +128,7 @@ The live interview, evaluation, review, replay, and audit use the same bundle. A
 | Python | `uv`, Pydantic, Ruff, Pyright, gRPC |
 | Contracts | OpenAPI, Protobuf, Buf |
 | Workflow | Temporal |
-| Data | Managed PostgreSQL, S3-compatible storage, Redis for ephemeral uses |
+| Data | PostgreSQL and S3-compatible storage; no Redis ([ADR-0006](decisions/0006-postgresql-serves-cache-coordination-and-rate-limiting.md)) |
 | Telemetry | OpenTelemetry, metrics/logs/traces, Sentry |
 | Infrastructure | Terraform, managed containers, Docker Compose locally |
 

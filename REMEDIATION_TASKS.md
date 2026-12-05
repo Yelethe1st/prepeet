@@ -80,7 +80,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     moves plus imports); every `cmd/api` suite passes.
   - Depends on: T-05
 
-- [ ] **T-09: Split `internal/api/interviews.go` by concern**
+- [x] **T-09: Split `internal/api/interviews.go` by concern** · Done: 132 declarations moved into four files (core 638 lines, views 695, timeline 497, results 555), each declaration's text present exactly once; the only difference is gofmt re-aligning a block of one-line methods. The file's own description comment is kept at the top of `interviews.go`. No test changed; `internal/api` and isolation suites pass.
   - Finding: S2
   - Severity: High · Effort: M
   - Files: `services/platform/internal/api/interviews.go` and new files in the same package

@@ -1,6 +1,6 @@
 module github.com/Yelethe1st/prepeet/services/platform
 
-go 1.26.0
+go 1.26.11
 
 require (
 	github.com/Yelethe1st/prepeet/packages/generated/go v0.0.0-00010101000000-000000000000

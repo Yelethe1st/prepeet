@@ -29,7 +29,7 @@ from prepeet_ai.gateway.contract import (
     ModelResponse,
 )
 from prepeet_ai.gateway.routes import RouteConfig
-from prepeet_ai.gateway.structured import parse_object
+from prepeet_ai.gateway.structured import parse_object, provider_schema
 
 __all__ = ["AnthropicAdapter", "OpenAICompatibleAdapter", "classify", "client_for", "sanitize"]
 
@@ -163,6 +163,33 @@ def _structured(text: str, finish_reason: str) -> dict[str, Any]:
     return parsed
 
 
+def _enforced(route: RouteConfig, request: ModelRequest) -> dict[str, Any] | None:
+    """The schema to send the provider, or None on a route that prompts.
+
+    ADR-0029. A native route whose provider cannot take this schema is refused
+    rather than quietly prompted, because the startup check should have said
+    so and a silent downgrade would hide that it did not.
+    """
+    if route.capabilities.structured_output != "native":
+        return None
+    sent, problems = provider_schema(dict(request.response_schema), route.provider)
+    if problems:
+        raise GatewayError(
+            FailureClass.POLICY_REFUSAL,
+            f"route {route.name} cannot enforce the {request.stage} schema: {problems[0]}",
+        )
+    return sent
+
+
+def _version(route: RouteConfig, schema: dict[str, Any] | None) -> str:
+    """The route version, marked when the provider enforced the schema.
+
+    So the record of every call says which mode produced it, and quality can
+    be split by it without a new column.
+    """
+    return route.version + ("+native" if schema is not None else "")
+
+
 class AnthropicAdapter:
     """Anthropic's messages API behind the gateway contract."""
 
@@ -175,6 +202,12 @@ class AnthropicAdapter:
 
     async def generate(self, request: ModelRequest) -> ModelResponse:
         """One bounded structured completion."""
+        schema = _enforced(self._route, request)
+        native: dict[str, Any] = (
+            {"output_config": {"format": {"type": "json_schema", "schema": schema}}}
+            if schema is not None
+            else {}
+        )
         started = time.monotonic()
         try:
             response = await _bounded(
@@ -183,6 +216,7 @@ class AnthropicAdapter:
                     max_tokens=request.max_output_tokens,
                     system=request.system,
                     messages=[{"role": m.role, "content": m.content} for m in request.messages],
+                    **native,
                 ),
                 request.timeout_seconds,
             )
@@ -206,7 +240,7 @@ class AnthropicAdapter:
             provider=self.provider,
             model=self._route.model,
             model_revision=getattr(response, "model", None) or None,
-            route_version=self._route.version,
+            route_version=_version(self._route, schema),
             latency_ms=latency_ms,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
@@ -227,6 +261,17 @@ class OpenAICompatibleAdapter:
 
     async def generate(self, request: ModelRequest) -> ModelResponse:
         """One bounded structured completion."""
+        schema = _enforced(self._route, request)
+        native: dict[str, Any] = (
+            {
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {"name": request.stage, "schema": schema, "strict": True},
+                }
+            }
+            if schema is not None
+            else {}
+        )
         started = time.monotonic()
         try:
             response = await _bounded(
@@ -237,6 +282,7 @@ class OpenAICompatibleAdapter:
                         *({"role": m.role, "content": m.content} for m in request.messages),
                     ],
                     **output_cap(self._route.provider, request.max_output_tokens),
+                    **native,
                 ),
                 request.timeout_seconds,
             )
@@ -265,7 +311,7 @@ class OpenAICompatibleAdapter:
             model_revision=revision
             if self._route.capabilities.model_revision != "opaque"
             else None,
-            route_version=self._route.version,
+            route_version=_version(self._route, schema),
             latency_ms=latency_ms,
             input_tokens=input_tokens,
             output_tokens=output_tokens,

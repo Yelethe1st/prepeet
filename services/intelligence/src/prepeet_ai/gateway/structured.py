@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-__all__ = ["parse_object", "schema_problems"]
+__all__ = ["parse_object", "provider_schema", "schema_problems"]
 
 
 def parse_object(text: str) -> dict[str, Any] | None:
@@ -111,3 +111,77 @@ def schema_problems(schema: dict[str, Any], value: Any, path: str = "$") -> list
             for index, child in enumerate(value):
                 problems.extend(schema_problems(items, child, f"{path}[{index}]"))
     return problems
+
+
+# Constraints the stages write that the providers' constrained decoders do not
+# accept (Anthropic rejects numeric, string-length and array-count bounds;
+# OpenAI's strict mode varies by model). Removed from what the provider is
+# sent and nothing else: schema_problems still reads them from the stage's own
+# schema on every reply, so the bound is enforced here rather than there.
+_LOCALLY_ENFORCED = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "minItems",
+        "maxItems",
+    }
+)
+
+# Outside prepeet-structured-1: the local validator does not read them, so a
+# schema using them would be enforced by the provider alone.
+_OUTSIDE_THE_SUBSET = ("$ref", "$defs", "definitions")
+
+
+def provider_schema(schema: dict[str, Any], provider: str) -> tuple[dict[str, Any], list[str]]:
+    """The schema a provider is sent for native enforcement, and why it cannot be.
+
+    ADR-0029. Answers a translated copy and the problems that stop the
+    provider enforcing it, empty when it can. The stage's schema is not
+    changed. Problems are what translation cannot fix: an object left open,
+    a keyword the subset does not have, and for OpenAI's strict mode an
+    optional property, which strict mode cannot express.
+    """
+    problems: list[str] = []
+    translated = _translate(schema, provider, "$", problems)
+    return translated, problems
+
+
+def _translate(node: Any, provider: str, path: str, problems: list[str]) -> Any:
+    if not isinstance(node, dict):
+        return node
+    for keyword in _OUTSIDE_THE_SUBSET:
+        if keyword in node:
+            problems.append(f"{path}: {keyword} is outside prepeet-structured-1")
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        if key in _LOCALLY_ENFORCED:
+            continue
+        if key == "properties" and isinstance(value, dict):
+            out[key] = {
+                name: _translate(child, provider, f"{path}.{name}", problems)
+                for name, child in value.items()
+            }
+        elif key == "items":
+            out[key] = _translate(value, provider, f"{path}[]", problems)
+        else:
+            out[key] = value
+    if node.get("type") == "object":
+        _check_object(node, provider, path, problems)
+    return out
+
+
+def _check_object(node: dict[str, Any], provider: str, path: str, problems: list[str]) -> None:
+    """The rules both providers hold an object to, and OpenAI's extra one."""
+    if node.get("additionalProperties") is not False:
+        problems.append(f"{path}: an object must set additionalProperties to false")
+    if provider != "anthropic":
+        required = set(node.get("required", []))
+        for name in node.get("properties", {}):
+            if name not in required:
+                problems.append(f"{path}.{name}: openai strict mode requires every property")

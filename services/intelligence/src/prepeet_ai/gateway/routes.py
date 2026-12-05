@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from prepeet_ai.agent.model import ModelConfig, ModelConfigError, validate
 from prepeet_ai.gateway.contract import FailureClass, GatewayError
+from prepeet_ai.gateway.structured import provider_schema
 
 __all__ = [
     "DEPLOYMENT_DEFAULT_ROUTE",
@@ -75,10 +76,17 @@ def _family_capabilities(provider: str) -> Capabilities:
     if provider == "anthropic":
         return Capabilities(model_revision="discoverable", cancellation=True)
     if provider == "openai":
-        return Capabilities(structured_output="native", model_revision="discoverable")
+        # Prompted, not native, until the QUA suite has run each structured
+        # stage both ways (ADR-0029). This said native for a long time while
+        # the adapter sent no schema at all; the flag now means what it says,
+        # and a deployment turns it on per route with STRUCTURED_OUTPUT.
+        return Capabilities(model_revision="discoverable")
     # Hugging Face routers and local servers: the chat API, best-effort JSON,
     # and a revision nobody can read from the wire.
     return Capabilities(model_revision="opaque", max_context_tokens=32_000)
+
+
+_STRUCTURED_MODES = ("native", "prompted", "unsupported")
 
 
 @dataclass(frozen=True)
@@ -119,6 +127,15 @@ class RouteConfig:
         region = env.get(f"{route_prefix(name)}REGION", "").strip()
         if region:
             capabilities = Capabilities(**{**capabilities.__dict__, "regional_processing": region})
+        mode = env.get(f"{route_prefix(name)}STRUCTURED_OUTPUT", "").strip().lower()
+        if mode:
+            if mode not in _STRUCTURED_MODES:
+                # A typo must not quietly mean prompted.
+                raise GatewayError(
+                    FailureClass.ROUTE_NOT_CONFIGURED,
+                    f"route {name}: structured output {mode!r} is not one of {_STRUCTURED_MODES}",
+                )
+            capabilities = Capabilities(**{**capabilities.__dict__, "structured_output": mode})
         return cls(
             name=name,
             provider=config.provider,
@@ -167,6 +184,26 @@ class RouteRegistry:
                 f"route {name} is not configured in this deployment",
             )
         return route
+
+    def check_structured(self, schemas: Mapping[str, dict[str, object]]) -> None:
+        """Refuse, at startup, a native route that cannot enforce a stage's schema.
+
+        ADR-0029. Otherwise the first live evaluation would be the one to
+        find out. A prompted route sends no schema and is not checked.
+        """
+        refused: list[str] = []
+        for route in self._routes.values():
+            if route.capabilities.structured_output != "native":
+                continue
+            for stage, schema in schemas.items():
+                _, problems = provider_schema(dict(schema), route.provider)
+                if problems:
+                    refused.append(f"route {route.name}, stage {stage}: {problems[0]}")
+        if refused:
+            raise GatewayError(
+                FailureClass.ROUTE_NOT_CONFIGURED,
+                "native structured output cannot be enforced: " + "; ".join(refused),
+            )
 
     def names(self) -> tuple[str, ...]:
         """The configured names, for a startup log line."""

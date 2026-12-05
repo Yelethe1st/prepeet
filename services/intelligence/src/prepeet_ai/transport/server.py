@@ -35,6 +35,7 @@ from prepeet_ai.coaching import rewrite as coaching
 from prepeet_ai.composition import composer
 from prepeet_ai.evaluation import assessment as cognitive
 from prepeet_ai.evaluation import service as evidence
+from prepeet_ai.evaluation.model_evidence import observation_schema
 from prepeet_ai.evaluation.pins import read_pins
 from prepeet_ai.extraction import service as extraction
 from prepeet_ai.extraction.service import fetch_verified
@@ -668,6 +669,20 @@ def serve(
     return server, bound
 
 
+def structured_stage_schemas() -> dict[str, dict[str, object]]:
+    """Every structured stage's response schema, built by the stage itself.
+
+    The allowlists are placeholders: their values change per session and the
+    keywords a provider might reject do not. Built here, the composition root,
+    because the gateway may not import the stages that use it.
+    """
+    return {
+        "evidence": observation_schema(["competency"], ["criterion"]),
+        "assessment": cognitive.assessment_schema(["competency"], ["criterion"], ["band"], ["e"]),
+        "coaching": coaching.rewrite_schema([1]),
+    }
+
+
 def main() -> None:
     """Serve until interrupted."""
     logging.basicConfig(level=logging.INFO)
@@ -679,6 +694,9 @@ def main() -> None:
     # not an error: every model-backed stage then runs its floor, and the
     # log line says so rather than leaving it to be discovered per session.
     registry = RouteRegistry.from_env(os.environ)
+    # A native route that cannot enforce a stage's schema stops startup here
+    # rather than failing the first evaluation (ADR-0029).
+    registry.check_structured(structured_stage_schemas())
     logger.info("model routes configured", extra={"routes": list(registry.names())})
     server, _ = serve(arguments.port, TLSConfig.from_env(os.environ), Gateway(registry))
     server.wait_for_termination()

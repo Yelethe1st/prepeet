@@ -1,6 +1,6 @@
 # ADR-0029: Providers that can enforce a stage's schema are asked to, and the gateway still validates
 
-**Status:** Proposed  
+**Status:** Accepted, except decision 2 (native by default), which waits on the QUA suite  
 **Owner:** olabode omoyele  
 **Decision date:** 2026-12-05  
 **Review date:** 2027-06-05  
@@ -42,6 +42,29 @@ That stays true.
    a stage schema routed to it, rather than failing on the first live request.
 5. **The record shows which mode ran.** The model-call record already carries the route version; it
    also carries `structured_mode: native | prompted`, so evaluation regressions can be split by it.
+
+## Implementation notes
+
+Built as decided, with three readings recorded here because the decision text alone would mislead.
+
+- **Decision 2 waits on the QUA suite.** The risk table says the suite runs each structured stage
+  native and prompted before the default changes, and that needs paid model runs. Until then every
+  hosted family defaults to `prompted`, including OpenAI, whose flag claimed `native` while sending
+  no schema. A deployment makes a route native with `<route prefix>STRUCTURED_OUTPUT=native`; an
+  unknown value refuses startup.
+- **Decision 4 translates before it checks.** Every stage schema uses `maxLength`, `minimum`,
+  `minLength` or `maxItems`, which Anthropic's constrained decoding rejects. Checked literally,
+  every native Anthropic route would be refused. `provider_schema` in `gateway/structured.py` sends
+  the provider a copy without those bounds, as the SDK's own `parse()` helper does, and
+  `schema_problems` still enforces them on every reply from the stage's unchanged schema. What
+  cannot be translated is refused: an object not closed with `additionalProperties: false`,
+  `$ref`/`$defs` (outside `prepeet-structured-1`), and for OpenAI strict mode an optional property.
+  The assessment schema has optional bands, so an OpenAI route cannot be native for it, and
+  `RouteRegistry.check_structured` says so at startup. A schema that fails the check at request
+  time is refused (`POLICY_REFUSAL`), never sent prompted.
+- **Decision 5 is carried in the route version.** A native call's `route_version` ends in `+native`.
+  Every stage already stores it as the outcome's `model_version`, so evaluation can be split by mode
+  without a new column.
 
 ## Alternatives considered
 

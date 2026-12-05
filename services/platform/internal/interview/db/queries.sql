@@ -470,6 +470,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        coalesce(corrections_after_action, 0)::int AS corrections_after_action,
        input_tokens, output_tokens,
        coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
+       turn_steps,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = sqlc.arg(session_id)::uuid;
@@ -559,6 +560,15 @@ SET required_items = sqlc.arg(required_items)::int,
     duplicate_spoken_questions = sqlc.arg(duplicate_spoken_questions)::int,
     unapproved_spoken_questions = sqlc.arg(unapproved_spoken_questions)::int,
     objective_breaches = sqlc.arg(objective_breaches)::jsonb
+WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RecordTurnSteps :exec
+-- Where each reply's time went (ICT-16), written beside the other measures by
+-- the same completion. Separate, and only when there is something to write,
+-- so a session whose agent recorded no timings keeps a null rather than an
+-- empty object that would read as measured.
+UPDATE interview.loop_metrics
+SET turn_steps = sqlc.arg(turn_steps)::jsonb
 WHERE session_id = sqlc.arg(session_id)::uuid;
 
 -- name: LoopMetricsSince :many

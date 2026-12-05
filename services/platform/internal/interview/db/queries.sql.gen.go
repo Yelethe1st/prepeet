@@ -368,6 +368,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        coalesce(corrections_after_action, 0)::int AS corrections_after_action,
        input_tokens, output_tokens,
        coalesce(proposals_with_unknown_usage, 0)::int AS proposals_with_unknown_usage,
+       turn_steps,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
@@ -405,6 +406,7 @@ type GetLoopMetricsRow struct {
 	InputTokens               pgtype.Int4
 	OutputTokens              pgtype.Int4
 	ProposalsWithUnknownUsage int32
+	TurnSteps                 []byte
 	MeasuredAt                time.Time
 }
 
@@ -445,6 +447,7 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.InputTokens,
 		&i.OutputTokens,
 		&i.ProposalsWithUnknownUsage,
+		&i.TurnSteps,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1766,6 +1769,26 @@ func (q *Queries) RecordTrackEgress(ctx context.Context, arg RecordTrackEgressPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const recordTurnSteps = `-- name: RecordTurnSteps :exec
+UPDATE interview.loop_metrics
+SET turn_steps = $1::jsonb
+WHERE session_id = $2::uuid
+`
+
+type RecordTurnStepsParams struct {
+	TurnSteps []byte
+	SessionID string
+}
+
+// Where each reply's time went (ICT-16), written beside the other measures by
+// the same completion. Separate, and only when there is something to write,
+// so a session whose agent recorded no timings keeps a null rather than an
+// empty object that would read as measured.
+func (q *Queries) RecordTurnSteps(ctx context.Context, arg RecordTurnStepsParams) error {
+	_, err := q.db.Exec(ctx, recordTurnSteps, arg.TurnSteps, arg.SessionID)
+	return err
 }
 
 const releaseMediaClaim = `-- name: ReleaseMediaClaim :execrows

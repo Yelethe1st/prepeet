@@ -43,7 +43,10 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 				},
 				{
 					EventID: id.New().String(), Type: "turn.boundary",
-					Payload:    json.RawMessage(`{"speaker":"interviewer","latency_ms":1200,"model_version":"anthropic:claude"}`),
+					// With ICT-16's per-step timings, so the stored row carries
+					// where the reply's time went as well as how long it took.
+					Payload: json.RawMessage(`{"speaker":"interviewer","latency_ms":1200,"model_version":"anthropic:claude",
+						"closed_by":"silence","timings":{"model_ms":1200,"context_ms":25,"end_to_first_audio_ms":3400}}`),
 					OccurredAt: time.Now(),
 				},
 			}); err != nil {
@@ -70,6 +73,12 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 		}
 		if metrics.SealedBy != interview.SealByCandidate || metrics.Mode != session.Mode {
 			t.Fatalf("boundary = %+v", metrics)
+		}
+		if got := metrics.TurnSteps["model"]; got.Measured != 1 || got.MedianMS != 1200 {
+			t.Fatalf("the model step did not survive the round trip: %+v", metrics.TurnSteps)
+		}
+		if got := metrics.TurnSteps["end_to_first_audio_after_silence"]; got.P95MS != 3400 {
+			t.Fatalf("the per-closing split did not survive the round trip: %+v", metrics.TurnSteps)
 		}
 	})
 }
@@ -110,6 +119,11 @@ func TestAnInterviewerEndThatDidNotSealIsVisibleAsItsOwnCondition(t *testing.T) 
 		}
 		if !metrics.ModelEndDidNotSeal {
 			t.Fatal("an interviewer ending that a grace expiry beat is invisible")
+		}
+		// No reply carried timings here, so the steps stay unmeasured rather
+		// than being stored as an empty, measured-looking object.
+		if metrics.TurnSteps != nil {
+			t.Fatalf("a session with no timings has steps %+v", metrics.TurnSteps)
 		}
 	})
 }

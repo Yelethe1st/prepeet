@@ -117,6 +117,12 @@ type LoopMetrics struct {
 	// eight seconds, which is the one the candidate noticed.
 	SlowestDecisionMS int64 `json:"slowest_decision_ms"`
 
+	// TurnSteps is where each reply's time went, step by step (ICT-16): the
+	// silence the answer waited, the calls to Go, the model and the voice,
+	// plus end of speech to first audio split by how the answer closed. Nil
+	// for a session whose agent recorded no timings.
+	TurnSteps map[string]StepTiming `json:"turn_steps,omitempty"`
+
 	// The controller's own quality, per session. A route whose proposals are
 	// refused a third of the time is one the rollout has to see before a
 	// candidate does, and the reason breakdown is what says whether it is
@@ -231,7 +237,7 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 		PlanDigest: inputs.PlanDigest, SealedBy: inputs.SealedBy,
 	}
 	metrics.RefusalsByReason = map[string]int{}
-	fold := loopFold{metrics: &metrics, given: map[string]bool{}, spoken: map[string]int{}, authorized: map[string]bool{}}
+	fold := loopFold{metrics: &metrics, given: map[string]bool{}, spoken: map[string]int{}, authorized: map[string]bool{}, steps: map[string][]int64{}}
 	if inputs.Plan != nil {
 		fold.ledger = NewCoverage(*inputs.Plan)
 	}
@@ -263,6 +269,7 @@ type loopFold struct {
 	spoken     map[string]int
 	authorized map[string]bool
 	latencies  []int64
+	steps      map[string][]int64
 
 	endRequested, actedAtLeastOnce              bool
 	firstMS, lastMS, pausedAtMS, disconnectedMS int64
@@ -418,6 +425,7 @@ func (f *loopFold) observeBoundary(event ControlEvent) {
 	if boundary.LatencyMS > 0 {
 		f.latencies = append(f.latencies, boundary.LatencyMS)
 	}
+	f.observeSteps(boundary)
 	// The version the agent recorded is what actually served this
 	// session, which is not always what was configured when somebody
 	// later asks. A fallback question is marked in the same field,
@@ -451,6 +459,7 @@ func (f *loopFold) finish(inputs LoopInputs) {
 		metrics.ActiveSeconds = int(active / 1000)
 	}
 
+	metrics.TurnSteps = summariseSteps(f.steps)
 	metrics.DecisionsMeasured = len(f.latencies)
 	if len(f.latencies) > 0 {
 		latencies := f.latencies
@@ -557,6 +566,10 @@ type boundary struct {
 	ModelVersion string `json:"model_version"`
 	Route        string `json:"route"`
 	Interrupted  bool   `json:"interrupted"`
+	// Timings and ClosedBy are where this reply's time went and how the
+	// answer it follows closed (ICT-16).
+	Timings  map[string]int64 `json:"timings"`
+	ClosedBy string           `json:"closed_by"`
 }
 
 // decodeBoundary reads a boundary payload, answering the zero value for one

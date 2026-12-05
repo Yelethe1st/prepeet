@@ -737,64 +737,7 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
 		return
 	}
-	if err := db.New(tx).InsertLoopMetrics(ctx, db.InsertLoopMetricsParams{
-		SessionID: session.ID, CandidateID: session.CandidateID, TenantID: session.TenantID,
-		Mode: metrics.Mode, Shape: metrics.Shape,
-		PlanReference: metrics.PlanReference, PlanDigest: metrics.PlanDigest,
-		ModelVersion: metrics.ModelVersion, SealedBy: string(metrics.SealedBy),
-		QuestionsAsked:         int32(metrics.QuestionsAsked),
-		CandidateTurns:         int32(metrics.CandidateTurns),
-		CandidateFinalSegments: int32(metrics.CandidateFinalSegments),
-		FallbackQuestions:      int32(metrics.FallbackQuestions),
-		Interruptions:          int32(metrics.Interruptions),
-		ActiveSeconds:          int32(metrics.ActiveSeconds),
-		DecisionsMeasured:      int32(metrics.DecisionsMeasured),
-		MedianDecisionMs:       metrics.MedianDecisionMS,
-		SlowestDecisionMs:      metrics.SlowestDecisionMS,
-		ModelEndDidNotSeal:     metrics.ModelEndDidNotSeal,
-	}); err != nil {
-		return
-	}
-	// The quality line, written separately so a session measured before it
-	// existed keeps its counts and simply has no quality: back-filling
-	// zeroes would read as a perfect run.
-	if err := db.New(tx).RecordLoopQuality(ctx, db.RecordLoopQualityParams{
-		SessionID:                session.ID,
-		ProposalsJudged:          int32(metrics.ProposalsJudged),
-		ProposalsAccepted:        int32(metrics.ProposalsAccepted),
-		ProposalsStale:           int32(metrics.ProposalsStale),
-		ProposalsRefused:         int32(metrics.ProposalsRefused),
-		TurnsClosedBySilence:     int32(metrics.TurnsClosedBySilence),
-		TurnsClosedByExplicitEnd: int32(metrics.TurnsClosedByExplicitEnd),
-		BargeIns:                 int32(metrics.BargeIns),
-		Reconnections:            int32(metrics.Reconnections),
-		OverranTargetSeconds:     int32(metrics.OverranTargetSeconds),
-		ClosingReserveBreach:     metrics.ClosingReserveBreach,
-		CorrectionsAfterAction:   int32(metrics.CorrectionsAfterAction),
-		InputTokens:              nullableTokens(metrics.InputTokens),
-		OutputTokens:             nullableTokens(metrics.OutputTokens),
-		// The count travels with the totals, because a total without it
-		// cannot be told from a floor under one.
-		ProposalsWithUnknownUsage: int32(metrics.ProposalsWithUnknownUsage),
-	}); err != nil {
-		return
-	}
-	breaches, err := json.Marshal(metrics.ObjectiveBreaches)
-	if err != nil {
-		return
-	}
-	if err := db.New(tx).RecordLoopOutcomes(ctx, db.RecordLoopOutcomesParams{
-		SessionID:                 session.ID,
-		RequiredItems:             int32(metrics.RequiredItems),
-		RequiredReached:           int32(metrics.RequiredReached),
-		ClosedByTime:              int32(metrics.ClosedByTime),
-		Reconstructions:           int32(metrics.Reconstructions),
-		RouteFallbacks:            int32(metrics.RouteFallbacks),
-		SkippedDisclosures:        int32(metrics.SkippedDisclosures),
-		DuplicateSpokenQuestions:  int32(metrics.DuplicateSpokenQuestions),
-		UnapprovedSpokenQuestions: int32(metrics.UnapprovedSpokenQuestions),
-		ObjectiveBreaches:         breaches,
-	}); err != nil {
+	if err := writeLoopMetrics(ctx, db.New(tx), session, metrics); err != nil {
 		return
 	}
 	_ = tx.Commit(ctx)
@@ -817,7 +760,7 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 	if err != nil {
 		return LoopMetrics{}, false, fmt.Errorf("interview: reading the metrics: %w", err)
 	}
-	return LoopMetrics{
+	metrics := LoopMetrics{
 		SessionID: row.SessionID, Mode: row.Mode, Shape: row.Shape,
 		PlanReference: row.PlanReference, PlanDigest: row.PlanDigest,
 		ModelVersion: row.ModelVersion, SealedBy: SealOrigin(row.SealedBy),
@@ -845,7 +788,15 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 		InputTokens:               tokensFrom(row.InputTokens),
 		OutputTokens:              tokensFrom(row.OutputTokens),
 		ProposalsWithUnknownUsage: int(row.ProposalsWithUnknownUsage),
-	}, true, nil
+	}
+	// Null for a session measured before ICT-16 or whose agent recorded no
+	// timings, which leaves TurnSteps nil: unmeasured, not measured and empty.
+	if len(row.TurnSteps) > 0 {
+		if err := json.Unmarshal(row.TurnSteps, &metrics.TurnSteps); err != nil {
+			return LoopMetrics{}, false, fmt.Errorf("interview: reading the turn steps: %w", err)
+		}
+	}
+	return metrics, true, nil
 }
 
 // nullableTokens renders a total for storage, keeping absence absent.

@@ -319,12 +319,6 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
-      "key": "internal/interview.(*Completer).measure",
-      "metric": "lines",
-      "value": 97,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
       "key": "internal/interview.(*Completer).seal",
       "metric": "params",
       "value": 10,

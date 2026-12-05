@@ -1347,6 +1347,23 @@ func (q *Queries) ListSessions(ctx context.Context) ([]ListSessionsRow, error) {
 	return items, nil
 }
 
+const lockDirectiveWrites = `-- name: LockDirectiveWrites :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 66))
+`
+
+// Serialises directive writes for one session until the transaction ends.
+// InsertDirective's ON CONFLICT arbitrates on the id alone, and the table has
+// a second unique index, directive_one_in_flight; two transactions inserting
+// the same proposal can each wait on the other's entry in the other index, and
+// PostgreSQL resolves that as a deadlock rather than as a conflict. One
+// interviewer writes to a session at a time, so the lock costs nothing in the
+// ordinary case. 66 is this lock's own seed, after migration 0066, so it
+// cannot share a key with another advisory lock on the same id.
+func (q *Queries) LockDirectiveWrites(ctx context.Context, sessionID string) error {
+	_, err := q.db.Exec(ctx, lockDirectiveWrites, sessionID)
+	return err
+}
+
 const loopMetricsSince = `-- name: LoopMetricsSince :many
 SELECT session_id::text AS session_id, mode, shape, model_version, sealed_by,
        questions_asked, candidate_turns, fallback_questions, interruptions, active_seconds,

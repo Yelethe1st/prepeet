@@ -366,6 +366,17 @@ SELECT session_id::text AS session_id, schema_version, bundle_digest,
 FROM interview.runtime_snapshot
 WHERE session_id = sqlc.arg(session_id)::uuid;
 
+-- name: LockDirectiveWrites :exec
+-- Serialises directive writes for one session until the transaction ends.
+-- InsertDirective's ON CONFLICT arbitrates on the id alone, and the table has
+-- a second unique index, directive_one_in_flight; two transactions inserting
+-- the same proposal can each wait on the other's entry in the other index, and
+-- PostgreSQL resolves that as a deadlock rather than as a conflict. One
+-- interviewer writes to a session at a time, so the lock costs nothing in the
+-- ordinary case. 66 is this lock's own seed, after migration 0066, so it
+-- cannot share a key with another advisory lock on the same id.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(session_id)::text, 66));
+
 -- name: InsertDirective :one
 -- Committed before synthesis begins. The proposal id is the key, so a
 -- redelivered proposal lands on the row it already wrote rather than

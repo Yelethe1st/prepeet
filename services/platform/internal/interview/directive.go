@@ -122,6 +122,11 @@ func (s *Store) accept(ctx context.Context, session Session, proposal ActionProp
 	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
 		return Directive{}, false, err
 	}
+	// Deliveries racing on one session wait their turn here instead of
+	// deadlocking across the table's two unique indexes (LockDirectiveWrites).
+	if err := db.New(tx).LockDirectiveWrites(ctx, session.ID); err != nil {
+		return Directive{}, false, fmt.Errorf("interview: waiting to write the directive: %w", err)
+	}
 	row, err := db.New(tx).InsertDirective(ctx, db.InsertDirectiveParams{
 		ID: proposal.ProposalID, SessionID: session.ID,
 		CandidateID: session.CandidateID, TenantID: session.TenantID,

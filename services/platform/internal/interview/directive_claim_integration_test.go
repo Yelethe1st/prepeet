@@ -5,6 +5,7 @@ package interview_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -109,6 +110,42 @@ func TestAWorkerThatDiesAfterClaimingLeavesWhatTheAbandonPathRecovers(t *testing
 		// And the interview can move on: the next question is admissible.
 		if _, claimed, err := store.AcceptAndClaim(ctx, session, directiveFor(session, "And then?"), "sha256:heard"); err != nil || !claimed {
 			t.Fatalf("the next directive was refused after recovery: %v claimed=%v", err, claimed)
+		}
+	})
+}
+
+func TestRacingProposalsForOneSessionAdmitOneQuestion(t *testing.T) {
+	eachMode(t, func(t *testing.T, session interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+
+		// Four different proposals race for the session's one in-flight slot:
+		// two interviewer processes after a takeover, say. One is spoken and
+		// the rest are told a question is already in flight; none may fail
+		// any other way, a deadlock least of all.
+		var claims int
+		var mutex sync.Mutex
+		var waiting sync.WaitGroup
+		for n := range 4 {
+			waiting.Add(1)
+			go func() {
+				defer waiting.Done()
+				_, claimed, err := store.AcceptAndClaim(ctx, session,
+					directiveFor(session, fmt.Sprintf("Question %d?", n)), "sha256:heard")
+				if err != nil && !errors.Is(err, interview.ErrDirectiveInFlight) {
+					t.Errorf("delivering: %v", err)
+					return
+				}
+				if claimed {
+					mutex.Lock()
+					claims++
+					mutex.Unlock()
+				}
+			}()
+		}
+		waiting.Wait()
+		if claims != 1 {
+			t.Fatalf("%d questions claimed the one slot", claims)
 		}
 	})
 }

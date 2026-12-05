@@ -43,7 +43,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     with a reason in the code if it is deliberate.
   - Depends on: T-01
 
-- [ ] **T-05: Log the best-effort writes that fail**
+- [x] **T-05: Log the best-effort writes that fail** · Done: `bestEffort` logs a skipped write at warning level by operation name (tested both ways); the four silent sites in the API adapters use it, and the worker now logs its email sender stopping. Also found and fixed: neither `main` set its scrubbing, trace-correlated logger as slog's default, so package-level slog calls (the privacy adapter's already) wrote unscrubbed text; both now do. This changes log output only. A stale comment that said a failure was "logged" when it was discarded is corrected.
   - Finding: C1, M3
   - Severity: Medium · Effort: S
   - Files: `cmd/api/interview_adapter.go`, `cmd/api/screening_adapter.go`, `cmd/worker/main.go`

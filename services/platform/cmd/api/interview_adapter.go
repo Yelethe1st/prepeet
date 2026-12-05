@@ -1587,7 +1587,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	//
 	// Not fatal. A refusal rate is worth having and is worth less than the
 	// interview it describes.
-	_ = a.sessions.RecordOutcome(ctx, session, proposal, outcome)
+	bestEffort(ctx, "recording a proposal outcome", a.sessions.RecordOutcome(ctx, session, proposal, outcome))
 
 	view := api.ProposalOutcomeView{
 		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode, Detail: outcome.Detail,
@@ -2303,8 +2303,9 @@ func (a interviewAdapter) recordCoverage(ctx context.Context, session interview.
 	if len(batch) == 0 {
 		return
 	}
-	_, _ = a.events.IngestAsService(ctx, session.ID, session.Mode,
+	_, err := a.events.IngestAsService(ctx, session.ID, session.Mode,
 		session.CandidateID, session.TenantID, batch)
+	bestEffort(ctx, "recording coverage", err)
 }
 
 // coverageFrom folds the ledger out of the accepted events.
@@ -2921,18 +2922,19 @@ func (a interviewAdapter) EndAsService(ctx context.Context, sessionID, candidate
 	// The ask is recorded before the seal is attempted, so a request that
 	// never became a seal is visible as its own condition (ICT-03) rather
 	// than inferred from a session that expired with an interviewer nearby.
-	// A refusal here is logged by not being fatal: failing the ending
-	// because its own measurement could not be written would trade a real
-	// interview for a number.
+	// A failure here is logged and is not fatal: failing the ending because
+	// its own measurement could not be written would trade a real interview
+	// for a number.
 	payload, err := json.Marshal(map[string]string{"reason": reason})
 	if err != nil {
 		return api.CompletionReceiptView{}, err
 	}
-	_, _ = a.events.IngestAsService(ctx, sessionID, session.Mode, candidateID, session.TenantID,
+	_, err = a.events.IngestAsService(ctx, sessionID, session.Mode, candidateID, session.TenantID,
 		[]interview.ControlEvent{{
 			EventID: id.New().String(), Type: "interviewer.end_requested",
 			Payload: payload, OccurredAt: time.Now().UTC(),
 		}})
+	bestEffort(ctx, "recording the interviewer's request to end", err)
 
 	receipt, err := a.completer.Seal(ctx, interview.SealRequest{
 		SessionID: sessionID, Mode: session.Mode,

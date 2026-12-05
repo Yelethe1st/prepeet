@@ -76,6 +76,11 @@ func main() {
 
 	// From here on every log line is scrubbed and carries its trace.
 	log = telemetry.NewLogger(telemetryConfig, os.Stdout)
+	// The default too, so a package-level slog call is scrubbed and carries
+	// its trace like every other line. Without this the promise above held
+	// only for lines written through log, and an adapter logging through
+	// slog directly wrote unscrubbed text to stderr (T-05).
+	slog.SetDefault(log)
 
 	shutdownTelemetry, err := telemetry.Setup(context.Background(), telemetryConfig)
 	if err != nil {

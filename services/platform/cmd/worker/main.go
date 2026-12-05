@@ -73,6 +73,11 @@ func main() {
 		LogColour: telemetry.Colour(cfg.LogColour),
 	}
 	log = telemetry.NewLogger(telemetryConfig, os.Stdout)
+	// The default too, so a package-level slog call is scrubbed and carries
+	// its trace like every other line. Without this the promise above held
+	// only for lines written through log, and an adapter logging through
+	// slog directly wrote unscrubbed text to stderr (T-05).
+	slog.SetDefault(log)
 
 	if cfg.DatabaseURL == "" {
 		log.Error("PREPEET_DATABASE_URL is required: the worker's only job so far is to drain the outbox")
@@ -443,7 +448,12 @@ func main() {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			_ = sender.Run(ctx)
+			// Run returns when the context ends or the queue cannot be read.
+			// The second is the email sender stopping while the worker runs
+			// on, so it is said rather than discarded.
+			if err := sender.Run(ctx); err != nil && ctx.Err() == nil {
+				log.Error("the email sender stopped", slog.String("error", err.Error()))
+			}
 		}()
 		log.Info("email sender started", slog.String("smtp", cfg.SMTPAddress))
 	}

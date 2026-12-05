@@ -387,7 +387,8 @@ func (a screeningAdapter) fulfilGrantedAccommodations(ctx context.Context, tenan
 		if view.State != recruiting.RequestStateGranted {
 			continue
 		}
-		_, _ = a.store.FulfilAccommodation(ctx, tenantID, view.Request.ID, sessionID)
+		_, err := a.store.FulfilAccommodation(ctx, tenantID, view.Request.ID, sessionID)
+		bestEffort(ctx, "fulfilling a granted accommodation", err)
 	}
 }
 

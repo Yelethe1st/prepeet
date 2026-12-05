@@ -55,7 +55,9 @@ func (s StoredAssessment) Assessment() (Assessment, error) {
 func EvidenceDigestOf(spans []StoredSpan) string {
 	hash := sha256.New()
 	for _, span := range spans {
-		fmt.Fprintf(hash, "%s\x00%s\x00%s\x00", span.ID, span.CompetencyID, span.Kind)
+		// Discarded on purpose: a hash.Hash never returns an error from Write
+		// (documented on the hash package's Hash interface).
+		_, _ = fmt.Fprintf(hash, "%s\x00%s\x00%s\x00", span.ID, span.CompetencyID, span.Kind)
 	}
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
 }

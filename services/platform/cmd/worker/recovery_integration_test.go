@@ -158,9 +158,8 @@ func TestRetryingFailedWorkTwiceEvaluatesOnce(t *testing.T) {
 	// The first retry. The dispatcher is the real one and the path is the real
 	// path: the console only moves the row, and delivery happens where it
 	// always happens.
-	firstRun, stopFirst := context.WithCancel(ctx)
-	go outbox.NewDispatcher(store, routes(nil, nil, route, nil, nil, nil, nil), nil,
-		outbox.DispatcherOptions{PollInterval: 50 * time.Millisecond, Logger: quiet}).Run(firstRun)
+	stopFirst := dispatch(t, ctx, outbox.NewDispatcher(store, routes(nil, nil, route, nil, nil, nil, nil), nil,
+		outbox.DispatcherOptions{PollInterval: 50 * time.Millisecond, Logger: quiet}))
 
 	if err := console.Retry(ctx, operator, eventID, "the evaluation worker is back"); err != nil {
 		stopFirst()
@@ -192,10 +191,9 @@ func TestRetryingFailedWorkTwiceEvaluatesOnce(t *testing.T) {
 	// It fails its way back to an operator, and the operator retries it again.
 	exhaust(t, eventID)
 
-	secondRun, stopSecond := context.WithCancel(ctx)
+	stopSecond := dispatch(t, ctx, outbox.NewDispatcher(store, routes(nil, nil, route, nil, nil, nil, nil), nil,
+		outbox.DispatcherOptions{PollInterval: 50 * time.Millisecond, Logger: quiet}))
 	defer stopSecond()
-	go outbox.NewDispatcher(store, routes(nil, nil, route, nil, nil, nil, nil), nil,
-		outbox.DispatcherOptions{PollInterval: 50 * time.Millisecond, Logger: quiet}).Run(secondRun)
 
 	if err := console.Retry(ctx, operator, eventID, "trying again after the follow-on step was fixed"); err != nil {
 		t.Fatalf("second Retry: %v", err)
@@ -256,5 +254,26 @@ func TestDeadLetteredWorkBreachesTheBacklogAssessment(t *testing.T) {
 	}
 	if !assessment.FailedBreached {
 		t.Errorf("work is dead lettered and the assessment reads healthy: %s", assessment.Summary())
+	}
+}
+
+// dispatch runs a dispatcher until the returned stop is called, and fails the
+// test if it stopped for any reason other than being stopped.
+//
+// Run answers nil on cancellation, so an error is a real failure: a store that
+// broke under it, or a handler it could not route. Starting it with a bare `go`
+// statement dropped that error, and the test could pass with a dispatcher that
+// had died before delivering anything. Stop waits for Run to return, so the
+// report lands while the test is still running.
+func dispatch(t *testing.T, ctx context.Context, dispatcher *outbox.Dispatcher) (stop func()) {
+	t.Helper()
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- dispatcher.Run(run) }()
+	return func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("the dispatcher stopped with an error rather than on request: %v", err)
+		}
 	}
 }

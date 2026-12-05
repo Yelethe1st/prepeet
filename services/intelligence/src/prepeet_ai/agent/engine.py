@@ -54,6 +54,9 @@ class NativeEngineConfig:
     # The vendor's own voice name. Voices cannot be matched across arms; the
     # comparison records that as a limit rather than pretending otherwise.
     voice: str = ""
+    # The vendor's regional endpoint, for an EU-residency project (OpenAI's
+    # eu.api.openai.com). Empty is the vendor's default endpoint.
+    base_url: str = ""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> NativeEngineConfig | None:
@@ -69,6 +72,7 @@ class NativeEngineConfig:
             model=env.get("PREPEET_NATIVE_MODEL", "").strip(),
             api_key=env.get("PREPEET_NATIVE_API_KEY", "").strip(),
             voice=env.get("PREPEET_NATIVE_VOICE", "").strip(),
+            base_url=env.get("PREPEET_NATIVE_BASE_URL", "").strip(),
         )
 
     @property

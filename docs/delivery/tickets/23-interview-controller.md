@@ -728,6 +728,43 @@ never assigned. `outsideStudy` in the worker keeps every study session, on eithe
 competency history and personal requirements, and a failed read retries rather than counting the
 session. Still open: the native runner, the browser probe, and the measurements.
 
+**Native runner, 2026-12-05.** `agent/native.py` holds the parts that can be tested without a room
+or a vendor, and `_run_native` in `agent/worker.py` is the LiveKit glue. The vendor's realtime
+model runs in an `AgentSession` through its plugin, which installs from the new optional `native`
+extra. The model is given the pinned plan as instructions: its stages and limits, the projection's
+coverage items by id, the owed disclosures in their pinned words, and the time. It is also given
+two tools:
+- `record_coverage` posts the same `runtime.coverage.updated` opportunity the composed arm records,
+  after checking the id against the plan, and an unknown id is refused back to the model.
+- `request_end` seals as the interviewer once the closing words have played.
+
+Each finished utterance lands as a final segment and a turn boundary, in order, by one writer:
+- Interviewer boundaries carry `model_version` `native:<engine>:<model>`, route `native`, and the
+  SDK's end-to-end latency, or no latency rather than zero.
+- Candidate boundaries carry the vendor's turn ending as `silence_timeout`, with the engine on
+  `pacing_version`.
+- Word timing is spread across each span and marked `estimated`, because neither vendor aligns
+  words.
+- A disclosure counts as one only when its words match the pinned text exactly.
+
+The plan's hard deadline is held locally as well as by Go. A vendor failure seals as
+`provider_failure`. Startup now also refuses a native session that is already under way, because
+the vendor model cannot take up a conversation it did not hear.
+
+From current documentation:
+- Gemini Live cuts audio sessions at about 15 minutes and connections at about 10 unless context
+  compression and session resumption are on, so both are on.
+- OpenAI Realtime allows 60 minutes, and the plugin renews the session at 20.
+- `PREPEET_NATIVE_BASE_URL` lets an EU-residency OpenAI project use `eu.api.openai.com`. Whether
+  that endpoint serves Realtime models today is not confirmed, and Gemini's EU processing needs
+  Vertex AI, which is not wired.
+- `livekit-plugins-google` 1.9 imports `httpx` without declaring it, so the extra pins `httpx`
+  until it does.
+
+Nothing here has run against a live vendor yet. Still open: a first live session per vendor; usage
+and cost per session; the browser probe; the measurements and transcript-fidelity comparison; and
+the questionnaire.
+
 **Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
 [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md) ·
 [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md)

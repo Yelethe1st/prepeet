@@ -154,6 +154,25 @@ class TestStartingANativeArmSession:
         assert isinstance(outcome, StartupFailure)
         assert "controller" in outcome.reason
 
+    def test_a_native_session_already_under_way_is_not_started_again(self) -> None:
+        """A restarted worker cannot hand the vendor a conversation it never heard.
+
+        The composed loop restores the history into its interviewer; a native
+        model would greet the candidate and ask everything again.
+        """
+        under_way = {"phase": "listening", "conversation": [{"speaker": "interviewer"}]}
+
+        outcome = start(env=NATIVE_ENV, brief=NATIVE_BRIEF, context=under_way)
+
+        assert isinstance(outcome, StartupFailure)
+        assert "under way" in outcome.reason
+
+    def test_a_native_session_awaiting_its_opening_starts(self) -> None:
+        """No conversation yet: nothing to take up."""
+        outcome = start(env=NATIVE_ENV, brief=NATIVE_BRIEF, context={"conversation": []})
+
+        assert isinstance(outcome, NativeReady)
+
 
 class TestReadingTheAssignedArm:
     """The brief carries the arm; a brief that does not say is the composed arm."""

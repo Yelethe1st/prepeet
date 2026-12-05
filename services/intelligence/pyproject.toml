@@ -47,6 +47,18 @@ voice = [
     "livekit-plugins-cartesia>=1.0",
     "livekit-plugins-deepgram>=1.0",
 ]
+# The engine comparison's native arm (ICT-21, DEC-41): one vendor realtime
+# model that hears and speaks for itself. Optional and separate from voice, so
+# a deployment that only runs the composed loop never installs a vendor's
+# speech-to-speech client, and the comparison can be removed by deleting this.
+native = [
+    "livekit-plugins-openai>=1.9",
+    "livekit-plugins-google>=1.9",
+    # livekit-plugins-google 1.9 declares httpx2 and then imports httpx, so it
+    # cannot be imported without this. Remove once the plugin imports what it
+    # declares, as its OpenAI sibling already does.
+    "httpx>=0.28",
+]
 
 [build-system]
 requires = ["hatchling"]

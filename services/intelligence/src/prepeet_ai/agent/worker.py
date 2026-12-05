@@ -272,14 +272,13 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         await timeline.end("provider_failure")
         return
     if isinstance(outcome, NativeReady):
-        # ICT-21's native runner is not built yet. Until it is, an assigned
-        # session says so and seals as what it is, rather than quietly running
-        # the composed arm and being counted in the comparison as native.
-        logger.error(
-            "the session is assigned to the native arm and this worker cannot run it yet",
+        # ICT-21's native arm: a second entry point rather than a branch in
+        # Conversation, so the composed loop grows no conditions for a study.
+        logger.info(
+            "running the engine comparison's native arm",
             extra={"model_version": outcome.config.version},
         )
-        await timeline.end("provider_failure")
+        await _run_native(room, clock, timeline, outcome, candidate_id)
         return
 
     barge_in = BargeInPolicy.from_context(context)
@@ -320,6 +319,118 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         await conversation.run()
     finally:
         # The conversation's kept-alive connection to the platform (ICT-17).
+        await timeline.aclose()
+
+
+async def _run_native(  # pragma: no cover - SDK glue; native.py is proven against fakes
+    room: Any, clock: Any, timeline: Any, outcome: Any, candidate_id: str
+) -> None:
+    """Run one native-arm session: the vendor's model in the room, recorded as it goes.
+
+    The model hears and speaks through LiveKit's AgentSession with nothing
+    between it and the candidate, which is what the comparison measures. What
+    this adds is the record: every finished utterance is written in order, by
+    one writer, so the timeline reads in the order things were said.
+
+    How it ends decides the seal. The model asking (request_end) seals as the
+    interviewer, after its closing words have played. The plan's hard deadline
+    seals as the deadline, the same instant Go's own deadline seal targets; the
+    two race by design and the server answers whichever lost with the seal that
+    won. A vendor failure seals as provider_failure. The candidate leaving
+    seals nothing here, exactly as in the composed loop: their own completion
+    or the grace window says what happened.
+    """
+    import asyncio
+    import time
+
+    from livekit.agents import Agent, AgentSession
+    from livekit.agents.voice import room_io
+
+    from prepeet_ai.agent.native import (
+        NativeRecord,
+        hard_deadline_seconds,
+        heard_from_message,
+        native_instructions,
+        native_tools,
+        realtime_model,
+    )
+
+    record = NativeRecord(
+        timeline=timeline, version=outcome.config.version, context=outcome.context
+    )
+    heard_queue: asyncio.Queue[Any] = asyncio.Queue()
+    closed = asyncio.Event()
+    vendor_failure: list[str] = []
+
+    async def write_in_order() -> None:
+        while True:
+            heard = await heard_queue.get()
+            try:
+                await record.heard(heard)
+            except Exception:
+                # One lost turn is logged and the session goes on: the
+                # comparison counts it as missing rather than ending a
+                # candidate's interview over a write.
+                logger.exception("a native turn could not be recorded")
+            finally:
+                heard_queue.task_done()
+
+    writer = asyncio.create_task(write_in_order())
+    session: Any = AgentSession(llm=realtime_model(outcome.config))
+
+    def _added(event: Any) -> None:
+        heard = heard_from_message(event.item, now_ms=clock.now_ms(), now_wall=time.time())
+        if heard is not None:
+            heard_queue.put_nowait(heard)
+
+    def _closed(event: Any) -> None:
+        if getattr(event, "error", None) is not None:
+            vendor_failure.append(str(event.error))
+        closed.set()
+
+    session.on("conversation_item_added", _added)
+    session.on("close", _closed)
+
+    ending = ""
+    try:
+        await session.start(
+            agent=Agent(
+                instructions=native_instructions(outcome.brief, outcome.context),
+                tools=native_tools(record),
+            ),
+            room=room,
+            room_options=room_io.RoomOptions(participant_identity=candidate_id),
+        )
+        session.generate_reply(instructions="Greet the candidate and begin the interview.")
+        remaining = max(hard_deadline_seconds(outcome.brief) - clock.now_ms() / 1000, 0)
+        endings = {
+            asyncio.ensure_future(record.end_requested.wait()): "interviewer",
+            asyncio.ensure_future(asyncio.sleep(remaining)): "deadline",
+            asyncio.ensure_future(closed.wait()): "",
+        }
+        finished, pending = await asyncio.wait(endings, return_when=asyncio.FIRST_COMPLETED)
+        for waiting in pending:
+            waiting.cancel()
+        ending = endings[next(iter(finished))]
+        if ending == "interviewer" and session.current_speech is not None:
+            await session.current_speech.wait_for_playout()
+        elif ending == "deadline":
+            await session.interrupt(force=True)
+    except Exception:
+        logger.exception("the native session failed")
+        ending = "provider_failure"
+    finally:
+        with contextlib.suppress(Exception):
+            await session.aclose()
+        # What the session said while closing is still part of the record.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(heard_queue.join(), timeout=5)
+        writer.cancel()
+        if vendor_failure and not ending:
+            logger.error("the native engine closed the session: %s", vendor_failure[0])
+            ending = "provider_failure"
+        if ending:
+            await timeline.end(ending)
         await timeline.aclose()
 
 

@@ -171,6 +171,15 @@ def _prepare_native(
         # hold a model to that. DEC-41 keeps study sessions out of progression,
         # so there is nothing of a native session's to retake either.
         return StartupFailure("a retake cannot run on the native arm; it is composed only")
+    if context.get("conversation"):
+        # A worker taking over mid-interview. The composed loop restores the
+        # history into its interviewer; a vendor model has no way to take up
+        # a conversation it did not hear, and would greet the candidate and
+        # start again. Refused by name instead, and counted as a failed study
+        # session rather than a second interview inside the first.
+        return StartupFailure(
+            "the native session is already under way and the native arm cannot resume one"
+        )
     config = NativeEngineConfig.from_env(env)
     if config is None:
         return StartupFailure(

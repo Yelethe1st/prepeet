@@ -178,7 +178,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     reaches the response; the `lint:ignore` marker is removed.
   - Blocked on: your confirmation that the results page should show omissions.
 
-- [ ] **T-21: Telemetry fails to flush on every shutdown**
+- [x] **T-21: Telemetry fails to flush on every shutdown** · Done: the providers own their exporters and shut them down while flushing; the extra exporter shutdowns afterwards were what failed, on every exit. They are removed. A test with an in-process OTLP receiver proves a clean shutdown flushes the buffered span and reports nothing, and fails on the old code with the logged error. The worker's shutdown smoke test now exits without it.
   - Finding: discovered by T-12's shutdown smoke test; present in the unmodified build too
   - Severity: Medium · Effort: S
   - Files: `platform/telemetry`, `cmd/api/main.go`, `cmd/worker/main.go`

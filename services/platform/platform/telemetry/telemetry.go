@@ -131,16 +131,17 @@ func Setup(ctx context.Context, cfg Config) (Shutdown, error) {
 	)
 	otel.SetTracerProvider(provider)
 
-	// Providers are shut down before their exporters, so buffered telemetry is
-	// flushed through a connection that is still open. The reverse order loses
-	// exactly the data produced closest to the shutdown, which is the data
-	// describing whatever caused it.
+	// Each provider owns its exporter: shutting the provider down flushes what
+	// it has buffered through the exporter and then shuts the exporter down,
+	// in that order, so the data produced closest to the shutdown (the data
+	// describing whatever caused it) is not lost. The exporters are not shut
+	// down again here. They used to be, and the second shutdown failed on every
+	// exit with "exporter is shutdown", an error that had stopped meaning
+	// anything and would have hidden a real failure to flush (T-21).
 	return func(ctx context.Context) error {
 		return errors.Join(
 			provider.Shutdown(ctx),
 			meterProvider.Shutdown(ctx),
-			traceExporter.Shutdown(ctx),
-			metricExporter.Shutdown(ctx),
 		)
 	}, nil
 }

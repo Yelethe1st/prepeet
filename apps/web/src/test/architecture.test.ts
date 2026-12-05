@@ -47,6 +47,26 @@ function named(file: string): string {
   return relative(root, file);
 }
 
+/**
+ * Every import, among these files, that the rule forbids, named so a failure
+ * says which file and which specifier. One helper for every boundary below,
+ * so each test states only its rule.
+ */
+function forbiddenImports(
+  files: string[],
+  forbidden: (specifier: string) => boolean,
+): string[] {
+  return files.flatMap((file) =>
+    imports(file)
+      .filter(forbidden)
+      .map((specifier) => `${named(file)} imports ${specifier}`),
+  );
+}
+
+/** Reaches into the product: a feature or a route. */
+const intoTheProduct = (specifier: string): boolean =>
+  specifier.startsWith("@/features/") || specifier.startsWith("@/app/");
+
 /** The feature directories, discovered rather than listed. */
 const features = readdirSync(join(root, "features")).filter((entry) =>
   statSync(join(root, "features", entry)).isDirectory(),
@@ -67,18 +87,15 @@ describe("boundaries", () => {
    * everything, the way `cmd/` is on the server.
    */
   it("keeps every feature out of every other feature", () => {
-    const crossings: string[] = [];
-
-    for (const feature of features) {
-      for (const file of sourceFiles(join(root, "features", feature))) {
-        for (const specifier of imports(file)) {
+    const crossings = features.flatMap((feature) =>
+      forbiddenImports(
+        sourceFiles(join(root, "features", feature)),
+        (specifier) => {
           const match = /^@\/features\/([^/]+)/.exec(specifier);
-          if (match && match[1] !== feature) {
-            crossings.push(`${named(file)} imports ${specifier}`);
-          }
-        }
-      }
-    }
+          return match !== null && match[1] !== feature;
+        },
+      ),
+    );
 
     expect(crossings).toEqual([]);
   });
@@ -89,18 +106,10 @@ describe("boundaries", () => {
    * one, which is the opposite of what a design system is.
    */
   it("keeps the product out of shared", () => {
-    const crossings: string[] = [];
-
-    for (const file of sourceFiles(join(root, "shared"))) {
-      for (const specifier of imports(file)) {
-        if (
-          specifier.startsWith("@/features/") ||
-          specifier.startsWith("@/app/")
-        ) {
-          crossings.push(`${named(file)} imports ${specifier}`);
-        }
-      }
-    }
+    const crossings = forbiddenImports(
+      sourceFiles(join(root, "shared")),
+      intoTheProduct,
+    );
 
     expect(crossings).toEqual([]);
   });
@@ -110,18 +119,10 @@ describe("boundaries", () => {
    * any of them.
    */
   it("keeps features and routes out of lib", () => {
-    const crossings: string[] = [];
-
-    for (const file of sourceFiles(join(root, "lib"))) {
-      for (const specifier of imports(file)) {
-        if (
-          specifier.startsWith("@/features/") ||
-          specifier.startsWith("@/app/")
-        ) {
-          crossings.push(`${named(file)} imports ${specifier}`);
-        }
-      }
-    }
+    const crossings = forbiddenImports(
+      sourceFiles(join(root, "lib")),
+      intoTheProduct,
+    );
 
     expect(crossings).toEqual([]);
   });
@@ -139,15 +140,10 @@ describe("boundaries", () => {
    * something that should have been a feature.
    */
   it("presents nothing in lib", () => {
-    const presenting: string[] = [];
-
-    for (const file of sourceFiles(join(root, "lib"))) {
-      for (const specifier of imports(file)) {
-        if (specifier.startsWith("@/shared")) {
-          presenting.push(`${named(file)} imports ${specifier}`);
-        }
-      }
-    }
+    const presenting = forbiddenImports(
+      sourceFiles(join(root, "lib")),
+      (specifier) => specifier.startsWith("@/shared"),
+    );
 
     expect(presenting).toEqual([]);
   });

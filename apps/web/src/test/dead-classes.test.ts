@@ -113,12 +113,11 @@ describe("prototype class names", () => {
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/^\s*\/\/.*$/gm, "");
 
-      for (const attribute of source.matchAll(/className="([^"{]*)"/g)) {
-        for (const name of (attribute[1] as string).split(/\s+/)) {
-          if (dead.has(name)) {
-            offences.push(`${relative(web, path)}: "${name}"`);
-          }
-        }
+      const names = [...source.matchAll(/className="([^"{]*)"/g)].flatMap(
+        (attribute) => (attribute[1] as string).split(/\s+/),
+      );
+      for (const name of names.filter((each) => dead.has(each))) {
+        offences.push(`${relative(web, path)}: "${name}"`);
       }
     }
 

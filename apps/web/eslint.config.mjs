@@ -36,6 +36,14 @@ const config = [
       "react-hooks/rules-of-hooks": "off",
     },
   },
+  {
+    // A ceiling, not a target (T-06). Nothing in the app nests blocks deeper
+    // than three today; this keeps it so. Code that wants a fourth level
+    // wants an early return or an extracted function instead.
+    rules: {
+      "max-depth": ["error", 3],
+    },
+  },
 ];
 
 export default config;

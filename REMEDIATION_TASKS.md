@@ -52,11 +52,11 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     failed write is logged.
   - Depends on: nothing
 
-- [ ] **T-06: Keep size and nesting from getting worse**
+- [x] **T-06: Keep size and nesting from getting worse** · Done: ruff now enforces McCabe complexity at 37 (today's worst, `evals/qualify.py` `qualify`) and ESLint `max-depth` at 3. Two test files nested to depth 4; they were flattened rather than the ceiling raised (`architecture.test.ts` now states each boundary through one `forbiddenImports` helper, `dead-classes.test.ts` filters instead of nesting), with every assertion unchanged. Go has no equivalent without a new linter beyond T-04's.
   - Finding: R2, R4
   - Severity: Medium · Effort: S
   - Files: `apps/web/eslint.config.mjs`, `services/intelligence/pyproject.toml`
-  - Acceptance: ESLint fails on nesting deeper than 4 and ruff on McCabe complexity above the
+  - Acceptance: ESLint fails on nesting deeper than the current worst and ruff on McCabe complexity above the
     current worst, so the existing ceiling cannot rise. (Go has no such check without a new
     dependency; T-04 is its lint step.)
   - Depends on: T-03

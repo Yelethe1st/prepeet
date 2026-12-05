@@ -92,14 +92,35 @@ var ErrDirectiveInFlight = errors.New("interview: DIRECTIVE_IN_FLIGHT: this sess
 // reads the returned status to find out whether it is the one that has to
 // speak.
 func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal ActionProposal, actedOn string) (Directive, error) {
+	directive, _, err := s.accept(ctx, session, proposal, actedOn, false)
+	return directive, err
+}
+
+// AcceptAndClaim commits an accepted proposal and claims it for speech in one
+// transaction (ICT-17, ADR-0023), so the agent's turn costs one call to the
+// platform rather than two.
+//
+// The guarantee is ClaimForSpeech's, unchanged: only a directive still
+// accepted moves to speaking, so of any number of deliveries of one proposal
+// exactly one is told it claimed. A redelivery that finds the directive
+// already speaking or spoken answers it as it stands, unclaimed. A worker that
+// dies after claiming and before any audio leaves a speaking directive with no
+// speech, which AbandonStaleSpeech already recovers.
+func (s *Store) AcceptAndClaim(ctx context.Context, session Session, proposal ActionProposal, actedOn string) (Directive, bool, error) {
+	return s.accept(ctx, session, proposal, actedOn, true)
+}
+
+// accept writes the directive and, when asked, claims it in the same
+// transaction.
+func (s *Store) accept(ctx context.Context, session Session, proposal ActionProposal, actedOn string, claim bool) (Directive, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return Directive{}, fmt.Errorf("interview: beginning the directive write: %w", err)
+		return Directive{}, false, fmt.Errorf("interview: beginning the directive write: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if err := scope(ctx, tx, session.Mode, session.CandidateID, session.TenantID); err != nil {
-		return Directive{}, err
+		return Directive{}, false, err
 	}
 	row, err := db.New(tx).InsertDirective(ctx, db.InsertDirectiveParams{
 		ID: proposal.ProposalID, SessionID: session.ID,
@@ -125,9 +146,9 @@ func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal A
 		// whichever arrived second would be spoken over the first.
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return Directive{}, ErrDirectiveInFlight
+			return Directive{}, false, ErrDirectiveInFlight
 		}
-		return Directive{}, fmt.Errorf("interview: writing the directive: %w", err)
+		return Directive{}, false, fmt.Errorf("interview: writing the directive: %w", err)
 	}
 	// The idempotent insert answers the row the id already names, whichever
 	// session wrote it. A proposal id is the agent's own UUID and will not
@@ -136,14 +157,28 @@ func (s *Store) AcceptDirective(ctx context.Context, session Session, proposal A
 	// redelivered message second. Another session's row is not a directive
 	// this session owes.
 	if row.SessionID != session.ID {
-		return Directive{}, fmt.Errorf(
+		return Directive{}, false, fmt.Errorf(
 			"interview: proposal %s already names a directive in session %s, not %s",
 			proposal.ProposalID, row.SessionID, session.ID)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return Directive{}, err
+	directive := directiveFrom(directiveRow(row))
+	claimed := false
+	if claim {
+		claimedRow, err := db.New(tx).ClaimDirectiveForSpeech(ctx, directive.ID)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			// Already speaking or spoken: a redelivery, and somebody else's
+			// to say. Answered as the row stands, unclaimed.
+		case err != nil:
+			return Directive{}, false, fmt.Errorf("interview: claiming the directive: %w", err)
+		default:
+			directive, claimed = directiveFrom(directiveRow(claimedRow)), true
+		}
 	}
-	return directiveFrom(directiveRow(row)), nil
+	if err := tx.Commit(ctx); err != nil {
+		return Directive{}, false, err
+	}
+	return directive, claimed, nil
 }
 
 // DirectiveInFlight answers what a resuming worker owes: the one directive

@@ -230,24 +230,48 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 		Shape: inputs.Shape, PlanReference: inputs.PlanReference,
 		PlanDigest: inputs.PlanDigest, SealedBy: inputs.SealedBy,
 	}
-
-	var latencies []int64
-	var endRequested bool
-	var firstMS, lastMS, pausedAtMS, disconnectedMS int64
-	var actedAtLeastOnce bool
 	metrics.RefusalsByReason = map[string]int{}
-	var ledger *Coverage
+	fold := loopFold{metrics: &metrics, given: map[string]bool{}, spoken: map[string]int{}, authorized: map[string]bool{}}
 	if inputs.Plan != nil {
-		ledger = NewCoverage(*inputs.Plan)
+		fold.ledger = NewCoverage(*inputs.Plan)
 	}
-	given := map[string]bool{}
-	spoken := map[string]int{}
-	authorized := map[string]bool{}
 	for _, directive := range inputs.Directives {
-		authorized[normalizedWords(directive.Content)] = true
+		fold.authorized[normalizedWords(directive.Content)] = true
 	}
 	metrics.Controlled = len(inputs.Directives) > 0
-	for _, judged := range inputs.Judgements {
+	fold.countJudgements(inputs.Judgements)
+	for _, event := range events {
+		fold.observe(event)
+	}
+	fold.finish(inputs)
+
+	metrics.ObjectiveBreaches = CheckObjectives(ObservedObjectives(metrics))
+	if metrics.ObjectiveBreaches == nil {
+		metrics.ObjectiveBreaches = []ObjectiveBreach{}
+	}
+	return metrics
+}
+
+// loopFold is MeasureLoop's running state while it reads a session (T-13).
+// The measurement was one 233-line function nested five deep; the state it
+// carried between events is named here, and each kind of event is read by its
+// own method, in the order and with the rules it always had.
+type loopFold struct {
+	metrics    *LoopMetrics
+	ledger     *Coverage
+	given      map[string]bool
+	spoken     map[string]int
+	authorized map[string]bool
+	latencies  []int64
+
+	endRequested, actedAtLeastOnce              bool
+	firstMS, lastMS, pausedAtMS, disconnectedMS int64
+}
+
+// countJudgements tallies every judged proposal and the tokens it reported.
+func (f *loopFold) countJudgements(judgements []ProposalJudgement) {
+	metrics := f.metrics
+	for _, judged := range judgements {
 		metrics.ProposalsJudged++
 		// Summed only where reported. A missing count contributes nothing to
 		// the total and one to the tally of what is unaccounted for, so the
@@ -277,132 +301,159 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 			metrics.RefusalsByReason[judged.ReasonCode]++
 		}
 	}
+}
 
-	for _, event := range events {
-		milliseconds := event.OccurredAt.UnixMilli()
-		if firstMS == 0 {
-			firstMS = milliseconds
+// observe reads one event into the fold.
+func (f *loopFold) observe(event ControlEvent) {
+	metrics := f.metrics
+	milliseconds := event.OccurredAt.UnixMilli()
+	if f.firstMS == 0 {
+		f.firstMS = milliseconds
+	}
+	f.lastMS = milliseconds
+
+	switch event.Type {
+	case "transcript.segment.final", "transcript.segment.corrected":
+		f.observeSegment(event)
+
+	case "turn.boundary":
+		f.observeBoundary(event)
+
+	case "interruption":
+		metrics.Interruptions++
+
+	case "connection.lost":
+		if f.pausedAtMS == 0 {
+			f.pausedAtMS = milliseconds
 		}
-		lastMS = milliseconds
 
-		switch event.Type {
-		case "transcript.segment.final", "transcript.segment.corrected":
-			speaker, _ := speakerOf(event.Payload)
-			switch speaker {
-			case "interviewer":
-				metrics.QuestionsAsked++
-				actedAtLeastOnce = true
-				if event.Type == "transcript.segment.final" {
-					words := normalizedWords(textOf(event.Payload))
-					spoken[words]++
-					if spoken[words] == 2 {
-						// Counted once per repeated question rather than
-						// per repetition, so "asked twice" and "asked
-						// three times" are the same fact: a question was
-						// spoken again.
-						metrics.DuplicateSpokenQuestions++
-					}
-					if metrics.Controlled && words != "" && !authorized[words] {
-						metrics.UnapprovedSpokenQuestions++
-					}
-				}
-			case "candidate":
-				metrics.CandidateFinalSegments++
-			}
-			// A correction arriving after the interviewer had already acted
-			// is an exchange where the record and what it heard differ,
-			// which is exactly the case a reviewer needs pointing at.
-			if event.Type == "transcript.segment.corrected" && actedAtLeastOnce {
-				metrics.CorrectionsAfterAction++
-			}
+	case "connection.established", "connection.resumed":
+		if f.pausedAtMS != 0 {
+			f.disconnectedMS += milliseconds - f.pausedAtMS
+			f.pausedAtMS = 0
+		}
+		if event.Type == "connection.resumed" {
+			metrics.Reconnections++
+		}
 
-		case "turn.boundary":
-			boundary := decodeBoundary(event.Payload)
-			if boundary.Speaker == "candidate" {
-				metrics.CandidateTurns++
-				break
-			}
-			if boundary.Interrupted {
-				// The candidate spoke over the interviewer, which is the
-				// signal a barge-in threshold is judged by from both ends.
-				metrics.BargeIns++
-			}
-			if boundary.LatencyMS > 0 {
-				latencies = append(latencies, boundary.LatencyMS)
-			}
-			// The version the agent recorded is what actually served this
-			// session, which is not always what was configured when somebody
-			// later asks. A fallback question is marked in the same field,
-			// because the agent had nothing else to say about it.
-			if version := boundary.ModelVersion; version != "" {
-				if base, isFallback := strings.CutSuffix(version, "/fallback"); isFallback {
-					metrics.FallbackQuestions++
-					version = base
-				}
-				if metrics.ModelVersion == "" {
-					metrics.ModelVersion = version
-				}
-			}
-			if boundary.Route == "interviewer-fallback" {
-				metrics.RouteFallbacks++
-			}
+	case "interviewer.end_requested":
+		f.endRequested = true
 
-		case "interruption":
-			metrics.Interruptions++
+	case "agent.resumed":
+		metrics.Reconstructions++
 
-		case "connection.lost":
-			if pausedAtMS == 0 {
-				pausedAtMS = milliseconds
+	case "runtime.coverage.updated":
+		if f.ledger != nil {
+			var fact CoverageEvent
+			if err := json.Unmarshal(event.Payload, &fact); err == nil {
+				_ = f.ledger.Apply(fact)
 			}
+		}
 
-		case "connection.established", "connection.resumed":
-			if pausedAtMS != 0 {
-				disconnectedMS += milliseconds - pausedAtMS
-				pausedAtMS = 0
-			}
-			if event.Type == "connection.resumed" {
-				metrics.Reconnections++
-			}
+	case "runtime.obligation.given":
+		var fact struct {
+			ObligationID string `json:"obligation_id"`
+		}
+		if err := json.Unmarshal(event.Payload, &fact); err == nil && fact.ObligationID != "" {
+			f.given[fact.ObligationID] = true
+		}
 
-		case "interviewer.end_requested":
-			endRequested = true
+	case "candidate.push_to_talk_released":
+		metrics.TurnsClosedByExplicitEnd++
+	}
+}
 
-		case "agent.resumed":
-			metrics.Reconstructions++
+// observeSegment reads a final or corrected transcript segment.
+func (f *loopFold) observeSegment(event ControlEvent) {
+	metrics := f.metrics
+	speaker, _ := speakerOf(event.Payload)
+	switch speaker {
+	case "interviewer":
+		metrics.QuestionsAsked++
+		f.actedAtLeastOnce = true
+		if event.Type == "transcript.segment.final" {
+			f.observeSpokenQuestion(normalizedWords(textOf(event.Payload)))
+		}
+	case "candidate":
+		metrics.CandidateFinalSegments++
+	}
+	// A correction arriving after the interviewer had already acted
+	// is an exchange where the record and what it heard differ,
+	// which is exactly the case a reviewer needs pointing at.
+	if event.Type == "transcript.segment.corrected" && f.actedAtLeastOnce {
+		metrics.CorrectionsAfterAction++
+	}
+}
 
-		case "runtime.coverage.updated":
-			if ledger != nil {
-				var fact CoverageEvent
-				if err := json.Unmarshal(event.Payload, &fact); err == nil {
-					_ = ledger.Apply(fact)
-				}
-			}
+// observeSpokenQuestion counts a question the interviewer spoke: repeated, or
+// not one any directive authorized.
+func (f *loopFold) observeSpokenQuestion(words string) {
+	metrics := f.metrics
+	f.spoken[words]++
+	if f.spoken[words] == 2 {
+		// Counted once per repeated question rather than
+		// per repetition, so "asked twice" and "asked
+		// three times" are the same fact: a question was
+		// spoken again.
+		metrics.DuplicateSpokenQuestions++
+	}
+	if metrics.Controlled && words != "" && !f.authorized[words] {
+		metrics.UnapprovedSpokenQuestions++
+	}
+}
 
-		case "runtime.obligation.given":
-			var fact struct {
-				ObligationID string `json:"obligation_id"`
-			}
-			if err := json.Unmarshal(event.Payload, &fact); err == nil && fact.ObligationID != "" {
-				given[fact.ObligationID] = true
-			}
-
-		case "candidate.push_to_talk_released":
-			metrics.TurnsClosedByExplicitEnd++
+// observeBoundary reads a turn boundary.
+func (f *loopFold) observeBoundary(event ControlEvent) {
+	metrics := f.metrics
+	boundary := decodeBoundary(event.Payload)
+	if boundary.Speaker == "candidate" {
+		metrics.CandidateTurns++
+		return
+	}
+	if boundary.Interrupted {
+		// The candidate spoke over the interviewer, which is the
+		// signal a barge-in threshold is judged by from both ends.
+		metrics.BargeIns++
+	}
+	if boundary.LatencyMS > 0 {
+		f.latencies = append(f.latencies, boundary.LatencyMS)
+	}
+	// The version the agent recorded is what actually served this
+	// session, which is not always what was configured when somebody
+	// later asks. A fallback question is marked in the same field,
+	// because the agent had nothing else to say about it.
+	if version := boundary.ModelVersion; version != "" {
+		if base, isFallback := strings.CutSuffix(version, "/fallback"); isFallback {
+			metrics.FallbackQuestions++
+			version = base
+		}
+		if metrics.ModelVersion == "" {
+			metrics.ModelVersion = version
 		}
 	}
+	if boundary.Route == "interviewer-fallback" {
+		metrics.RouteFallbacks++
+	}
+}
 
+// finish derives what is measured over the whole session once every event is
+// read: active time, decision latency, how turns closed, time and reserve
+// breaches, and coverage.
+func (f *loopFold) finish(inputs LoopInputs) {
+	metrics := f.metrics
 	// The same clock the fold keeps: elapsed less time spent disconnected,
 	// because reconnecting is the platform's problem and never the
 	// candidate's.
-	if pausedAtMS != 0 {
-		disconnectedMS += lastMS - pausedAtMS
+	if f.pausedAtMS != 0 {
+		f.disconnectedMS += f.lastMS - f.pausedAtMS
 	}
-	if active := lastMS - firstMS - disconnectedMS; active > 0 {
+	if active := f.lastMS - f.firstMS - f.disconnectedMS; active > 0 {
 		metrics.ActiveSeconds = int(active / 1000)
 	}
 
-	metrics.DecisionsMeasured = len(latencies)
-	if len(latencies) > 0 {
+	metrics.DecisionsMeasured = len(f.latencies)
+	if len(f.latencies) > 0 {
+		latencies := f.latencies
 		sort.Slice(latencies, func(a, b int) bool { return latencies[a] < latencies[b] })
 		metrics.MedianDecisionMS = latencies[(len(latencies)-1)/2]
 		metrics.SlowestDecisionMS = latencies[len(latencies)-1]
@@ -424,38 +475,39 @@ func MeasureLoop(inputs LoopInputs, events []ControlEvent) LoopMetrics {
 		metrics.ClosingReserveBreach = metrics.QuestionsAsked > 0
 	}
 
-	metrics.ModelEndDidNotSeal = endRequested &&
+	metrics.ModelEndDidNotSeal = f.endRequested &&
 		inputs.SealedBy != "" && inputs.SealedBy != SealByInterviewer
 
 	if inputs.Plan != nil {
-		for _, entry := range ledger.Items() {
-			if !entry.Required {
-				continue
-			}
-			metrics.RequiredItems++
-			switch entry.Status {
-			case CoverageOpportunityOffered, CoverageResponseReceived:
-				metrics.RequiredReached++
-			case CoverageUnreached:
-				if entry.UnreachedReason == UnreachedTimeExpired {
-					metrics.ClosedByTime++
-				}
-			}
-		}
-		for _, stage := range inputs.Plan.Stages {
-			for _, obligation := range stage.RequiredObligations {
-				if !given[obligation] {
-					metrics.SkippedDisclosures++
-				}
-			}
-		}
+		f.countCoverage(*inputs.Plan)
 	}
+}
 
-	metrics.ObjectiveBreaches = CheckObjectives(ObservedObjectives(metrics))
-	if metrics.ObjectiveBreaches == nil {
-		metrics.ObjectiveBreaches = []ObjectiveBreach{}
+// countCoverage counts required items reached, closed by time, and the
+// disclosures the plan required that were never given.
+func (f *loopFold) countCoverage(plan Plan) {
+	metrics := f.metrics
+	for _, entry := range f.ledger.Items() {
+		if !entry.Required {
+			continue
+		}
+		metrics.RequiredItems++
+		switch entry.Status {
+		case CoverageOpportunityOffered, CoverageResponseReceived:
+			metrics.RequiredReached++
+		case CoverageUnreached:
+			if entry.UnreachedReason == UnreachedTimeExpired {
+				metrics.ClosedByTime++
+			}
+		}
 	}
-	return metrics
+	for _, stage := range plan.Stages {
+		for _, obligation := range stage.RequiredObligations {
+			if !f.given[obligation] {
+				metrics.SkippedDisclosures++
+			}
+		}
+	}
 }
 
 // ObservedObjectives is what this session measured for each objective it can

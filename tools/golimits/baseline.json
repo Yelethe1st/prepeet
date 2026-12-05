@@ -277,18 +277,6 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
-      "key": "internal/evaluation.ValidateAssessment",
-      "metric": "lines",
-      "value": 149,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "internal/evaluation.ValidateAssessment",
-      "metric": "nesting",
-      "value": 6,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
       "key": "internal/evaluation.ValidateCoaching",
       "metric": "nesting",
       "value": 4,
@@ -391,18 +379,6 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
-      "key": "internal/interview.MeasureLoop",
-      "metric": "lines",
-      "value": 185,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "internal/interview.MeasureLoop",
-      "metric": "nesting",
-      "value": 5,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
       "key": "internal/interview.Project",
       "metric": "lines",
       "value": 76,
@@ -424,18 +400,6 @@
       "key": "internal/interview.ValidateInterpretation",
       "metric": "lines",
       "value": 100,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "internal/interview.apply",
-      "metric": "lines",
-      "value": 93,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "internal/interview.apply",
-      "metric": "nesting",
-      "value": 6,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {

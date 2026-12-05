@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -149,131 +150,175 @@ func ValidateAssessment(rubric Rubric, competencies []Competency, stored []Store
 			return fmt.Errorf("%w: competency %q is assessed twice", ErrAssessmentInvalid, judged.CompetencyID)
 		}
 		seen[judged.CompetencyID] = true
-
-		if judged.RecommendedBand != "" {
-			if _, known := rubric.BandRank(judged.RecommendedBand); !known {
-				return fmt.Errorf("%w: competency %q recommends band %q, which the rubric does not have", ErrAssessmentInvalid, judged.CompetencyID, judged.RecommendedBand)
-			}
-		}
-		for _, text := range append([]string{judged.BandBasis}, judged.UnresolvedQuestions...) {
-			if inference := ProhibitedInferenceIn(rubric, text); inference != "" {
-				return fmt.Errorf("%w: competency %q's explanation infers %s", ErrAssessmentInvalid, judged.CompetencyID, inference)
-			}
-		}
-
-		expected := rubric.CriteriaFor(judged.CompetencyID)
-		if len(judged.CriterionAssessments) != len(expected) {
-			return fmt.Errorf("%w: competency %q has %d findings for %d criteria", ErrAssessmentInvalid, judged.CompetencyID, len(judged.CriterionAssessments), len(expected))
-		}
-		byCriterion := map[string]Criterion{}
-		for _, criterion := range expected {
-			byCriterion[criterion.ID] = criterion
-		}
-		found := map[string]bool{}
-		cited := map[string]StoredSpan{}
-		anySupport := false
-		strongest := -1
-		for _, finding := range judged.CriterionAssessments {
-			criterion, known := byCriterion[finding.CriterionID]
-			if !known {
-				return fmt.Errorf("%w: competency %q finds on criterion %q, which it lacks", ErrAssessmentInvalid, judged.CompetencyID, finding.CriterionID)
-			}
-			if found[finding.CriterionID] {
-				return fmt.Errorf("%w: criterion %q is found on twice", ErrAssessmentInvalid, finding.CriterionID)
-			}
-			found[finding.CriterionID] = true
-			if !criterionStatuses[finding.Status] {
-				return fmt.Errorf("%w: criterion %q has status %q", ErrAssessmentInvalid, finding.CriterionID, finding.Status)
-			}
-			allowed := map[string]bool{}
-			for _, kind := range criterion.AllowedEvidenceKinds {
-				allowed[kind] = true
-			}
-			for _, id := range finding.SupportingEvidenceIDs {
-				span, exists := byID[id]
-				if !exists {
-					return fmt.Errorf("%w: criterion %q cites evidence %q, which is not stored", ErrAssessmentInvalid, finding.CriterionID, id)
-				}
-				if span.CompetencyID != judged.CompetencyID {
-					return fmt.Errorf("%w: criterion %q cites evidence of another competency", ErrAssessmentInvalid, finding.CriterionID)
-				}
-				if !allowed[span.Kind] {
-					return fmt.Errorf("%w: criterion %q is supported by %s evidence, which it does not admit", ErrAssessmentInvalid, finding.CriterionID, span.Kind)
-				}
-				if span.Kind == "supporting" {
-					cited[id] = span
-					anySupport = true
-				}
-			}
-			for _, id := range finding.LimitingEvidenceIDs {
-				span, exists := byID[id]
-				if !exists {
-					return fmt.Errorf("%w: criterion %q cites limiting evidence %q, which is not stored", ErrAssessmentInvalid, finding.CriterionID, id)
-				}
-				if span.CompetencyID != judged.CompetencyID {
-					return fmt.Errorf("%w: criterion %q cites limiting evidence of another competency", ErrAssessmentInvalid, finding.CriterionID)
-				}
-			}
-			switch finding.Status {
-			case CriterionDemonstrated, CriterionPartiallyDemonstrated:
-				if len(finding.SupportingEvidenceIDs) == 0 {
-					return fmt.Errorf("%w: criterion %q is %s with nothing cited", ErrAssessmentInvalid, finding.CriterionID, finding.Status)
-				}
-				if finding.RecommendedBand != "" {
-					rank, known := rubric.BandRank(finding.RecommendedBand)
-					if !known {
-						return fmt.Errorf("%w: criterion %q recommends band %q, which the rubric does not have", ErrAssessmentInvalid, finding.CriterionID, finding.RecommendedBand)
-					}
-					anchored := false
-					for _, anchor := range criterion.Anchors {
-						if anchor.Band == finding.RecommendedBand {
-							anchored = true
-						}
-					}
-					if !anchored {
-						return fmt.Errorf("%w: criterion %q has no anchor at band %q", ErrAssessmentInvalid, finding.CriterionID, finding.RecommendedBand)
-					}
-					if rank > strongest {
-						strongest = rank
-					}
-				}
-			default:
-				if finding.RecommendedBand != "" {
-					return fmt.Errorf("%w: criterion %q is %s and still recommends a band", ErrAssessmentInvalid, finding.CriterionID, finding.Status)
-				}
-			}
-			// Explanations may introduce no fact: every number in them must
-			// be in a quote they cite.
-			quoted := map[string]bool{}
-			for _, id := range append(append([]string{}, finding.SupportingEvidenceIDs...), finding.LimitingEvidenceIDs...) {
-				for _, n := range digits.FindAllString(byID[id].Quote, -1) {
-					quoted[n] = true
-				}
-			}
-			for _, text := range []string{finding.AssessmentBasis, finding.HigherAnchorGap} {
-				for _, n := range digits.FindAllString(text, -1) {
-					if !quoted[n] {
-						return fmt.Errorf("%w: criterion %q's explanation states %s, which no cited evidence does", ErrAssessmentInvalid, finding.CriterionID, n)
-					}
-				}
-				if inference := ProhibitedInferenceIn(rubric, text); inference != "" {
-					return fmt.Errorf("%w: criterion %q's explanation infers %s", ErrAssessmentInvalid, finding.CriterionID, inference)
-				}
-			}
-		}
-		if judged.RecommendedBand != "" {
-			if !anySupport {
-				return fmt.Errorf("%w: competency %q recommends a band with no supporting evidence cited", ErrAssessmentInvalid, judged.CompetencyID)
-			}
-			rank, _ := rubric.BandRank(judged.RecommendedBand)
-			if strongest >= 0 && rank > strongest {
-				return fmt.Errorf("%w: competency %q recommends a band above its strongest criterion", ErrAssessmentInvalid, judged.CompetencyID)
-			}
+		if err := validateCompetency(rubric, byID, judged); err != nil {
+			return err
 		}
 	}
 	for _, competency := range competencies {
 		if !seen[competency.ID] {
 			return fmt.Errorf("%w: competency %q was not assessed", ErrAssessmentInvalid, competency.ID)
+		}
+	}
+	return nil
+}
+
+// The checks below were one 154-line function nested six deep, split by what
+// each checks (T-13). They run in the order they always did, so the first
+// problem an assessment has is still the one reported.
+
+// validateCompetency checks one competency's judgement and every finding in it.
+func validateCompetency(rubric Rubric, byID map[string]StoredSpan, judged CompetencyAssessment) error {
+	if judged.RecommendedBand != "" {
+		if _, known := rubric.BandRank(judged.RecommendedBand); !known {
+			return fmt.Errorf("%w: competency %q recommends band %q, which the rubric does not have", ErrAssessmentInvalid, judged.CompetencyID, judged.RecommendedBand)
+		}
+	}
+	for _, text := range append([]string{judged.BandBasis}, judged.UnresolvedQuestions...) {
+		if inference := ProhibitedInferenceIn(rubric, text); inference != "" {
+			return fmt.Errorf("%w: competency %q's explanation infers %s", ErrAssessmentInvalid, judged.CompetencyID, inference)
+		}
+	}
+
+	expected := rubric.CriteriaFor(judged.CompetencyID)
+	if len(judged.CriterionAssessments) != len(expected) {
+		return fmt.Errorf("%w: competency %q has %d findings for %d criteria", ErrAssessmentInvalid, judged.CompetencyID, len(judged.CriterionAssessments), len(expected))
+	}
+	byCriterion := map[string]Criterion{}
+	for _, criterion := range expected {
+		byCriterion[criterion.ID] = criterion
+	}
+	found := map[string]bool{}
+	anySupport := false
+	strongest := -1
+	for _, finding := range judged.CriterionAssessments {
+		criterion, known := byCriterion[finding.CriterionID]
+		if !known {
+			return fmt.Errorf("%w: competency %q finds on criterion %q, which it lacks", ErrAssessmentInvalid, judged.CompetencyID, finding.CriterionID)
+		}
+		if found[finding.CriterionID] {
+			return fmt.Errorf("%w: criterion %q is found on twice", ErrAssessmentInvalid, finding.CriterionID)
+		}
+		found[finding.CriterionID] = true
+		supported, rank, err := validateFinding(rubric, criterion, judged.CompetencyID, byID, finding)
+		if err != nil {
+			return err
+		}
+		anySupport = anySupport || supported
+		strongest = max(strongest, rank)
+	}
+	if judged.RecommendedBand == "" {
+		return nil
+	}
+	if !anySupport {
+		return fmt.Errorf("%w: competency %q recommends a band with no supporting evidence cited", ErrAssessmentInvalid, judged.CompetencyID)
+	}
+	rank, _ := rubric.BandRank(judged.RecommendedBand)
+	if strongest >= 0 && rank > strongest {
+		return fmt.Errorf("%w: competency %q recommends a band above its strongest criterion", ErrAssessmentInvalid, judged.CompetencyID)
+	}
+	return nil
+}
+
+// validateFinding checks one criterion finding, answering whether it cited
+// supporting evidence and the rank of the band it recommends (-1 for none).
+func validateFinding(rubric Rubric, criterion Criterion, competencyID string, byID map[string]StoredSpan, finding CriterionAssessment) (bool, int, error) {
+	if !criterionStatuses[finding.Status] {
+		return false, -1, fmt.Errorf("%w: criterion %q has status %q", ErrAssessmentInvalid, finding.CriterionID, finding.Status)
+	}
+	supported, err := validateCitations(criterion, competencyID, byID, finding)
+	if err != nil {
+		return false, -1, err
+	}
+	rank, err := validateFindingBand(rubric, criterion, finding)
+	if err != nil {
+		return false, -1, err
+	}
+	if err := validateExplanation(rubric, byID, finding); err != nil {
+		return false, -1, err
+	}
+	return supported, rank, nil
+}
+
+// validateCitations checks that every cited span is stored, belongs to this
+// competency, and, when supporting, is a kind the criterion admits.
+func validateCitations(criterion Criterion, competencyID string, byID map[string]StoredSpan, finding CriterionAssessment) (bool, error) {
+	allowed := map[string]bool{}
+	for _, kind := range criterion.AllowedEvidenceKinds {
+		allowed[kind] = true
+	}
+	supported := false
+	for _, id := range finding.SupportingEvidenceIDs {
+		span, exists := byID[id]
+		if !exists {
+			return false, fmt.Errorf("%w: criterion %q cites evidence %q, which is not stored", ErrAssessmentInvalid, finding.CriterionID, id)
+		}
+		if span.CompetencyID != competencyID {
+			return false, fmt.Errorf("%w: criterion %q cites evidence of another competency", ErrAssessmentInvalid, finding.CriterionID)
+		}
+		if !allowed[span.Kind] {
+			return false, fmt.Errorf("%w: criterion %q is supported by %s evidence, which it does not admit", ErrAssessmentInvalid, finding.CriterionID, span.Kind)
+		}
+		supported = supported || span.Kind == "supporting"
+	}
+	for _, id := range finding.LimitingEvidenceIDs {
+		span, exists := byID[id]
+		if !exists {
+			return false, fmt.Errorf("%w: criterion %q cites limiting evidence %q, which is not stored", ErrAssessmentInvalid, finding.CriterionID, id)
+		}
+		if span.CompetencyID != competencyID {
+			return false, fmt.Errorf("%w: criterion %q cites limiting evidence of another competency", ErrAssessmentInvalid, finding.CriterionID)
+		}
+	}
+	return supported, nil
+}
+
+// validateFindingBand checks a finding's band against its status and the
+// criterion's anchors, answering its rank (-1 for none).
+func validateFindingBand(rubric Rubric, criterion Criterion, finding CriterionAssessment) (int, error) {
+	demonstrated := finding.Status == CriterionDemonstrated || finding.Status == CriterionPartiallyDemonstrated
+	if !demonstrated {
+		if finding.RecommendedBand != "" {
+			return -1, fmt.Errorf("%w: criterion %q is %s and still recommends a band", ErrAssessmentInvalid, finding.CriterionID, finding.Status)
+		}
+		return -1, nil
+	}
+	if len(finding.SupportingEvidenceIDs) == 0 {
+		return -1, fmt.Errorf("%w: criterion %q is %s with nothing cited", ErrAssessmentInvalid, finding.CriterionID, finding.Status)
+	}
+	if finding.RecommendedBand == "" {
+		return -1, nil
+	}
+	rank, known := rubric.BandRank(finding.RecommendedBand)
+	if !known {
+		return -1, fmt.Errorf("%w: criterion %q recommends band %q, which the rubric does not have", ErrAssessmentInvalid, finding.CriterionID, finding.RecommendedBand)
+	}
+	anchored := slices.ContainsFunc(criterion.Anchors, func(anchor Anchor) bool {
+		return anchor.Band == finding.RecommendedBand
+	})
+	if !anchored {
+		return -1, fmt.Errorf("%w: criterion %q has no anchor at band %q", ErrAssessmentInvalid, finding.CriterionID, finding.RecommendedBand)
+	}
+	return rank, nil
+}
+
+// validateExplanation checks that an explanation introduces no fact: every
+// number in it must be in a quote it cites, and it may infer nothing the
+// rubric prohibits.
+func validateExplanation(rubric Rubric, byID map[string]StoredSpan, finding CriterionAssessment) error {
+	quoted := map[string]bool{}
+	for _, id := range append(append([]string{}, finding.SupportingEvidenceIDs...), finding.LimitingEvidenceIDs...) {
+		for _, n := range digits.FindAllString(byID[id].Quote, -1) {
+			quoted[n] = true
+		}
+	}
+	for _, text := range []string{finding.AssessmentBasis, finding.HigherAnchorGap} {
+		for _, n := range digits.FindAllString(text, -1) {
+			if !quoted[n] {
+				return fmt.Errorf("%w: criterion %q's explanation states %s, which no cited evidence does", ErrAssessmentInvalid, finding.CriterionID, n)
+			}
+		}
+		if inference := ProhibitedInferenceIn(rubric, text); inference != "" {
+			return fmt.Errorf("%w: criterion %q's explanation infers %s", ErrAssessmentInvalid, finding.CriterionID, inference)
 		}
 	}
 	return nil

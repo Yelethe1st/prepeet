@@ -112,7 +112,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
 
 ## Readability
 
-- [ ] **T-13: Flatten the deepest Go functions**
+- [x] **T-13: Flatten the deepest Go functions** · Done: `ValidateAssessment` (154 lines, depth 6) is a 35-line driver over five checks run in their original order, so the first error reported is unchanged; a map it built and never read is gone. `MeasureLoop` (233 lines, depth 5) is a 26-line driver over a `loopFold` that names the state carried between events, one method per kind of event. `apply` (110 lines, depth 6) delegates the transcript segment to `applyFinalSegment`, and the obligation bookkeeping both branches repeated is one helper. All now within ADR-0027's limits; six exceptions tightened away. Interview and evaluation suites pass, unit and integration.
   - Finding: R4 (`runtime.go:216 apply` and `assessment.go:127 ValidateAssessment` at depth 6,
     `metrics.go:227 MeasureLoop` at 5)
   - Severity: Medium · Effort: M

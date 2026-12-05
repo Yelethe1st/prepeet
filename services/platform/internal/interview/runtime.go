@@ -244,44 +244,9 @@ func apply(inputs RuntimeInputs, state RuntimeState, event ControlEvent) (Runtim
 		state.Phase = PhasePaused
 
 	case "transcript.segment.final":
-		speaker, err := speakerOf(event.Payload)
-		if err != nil {
+		var err error
+		if state, err = applyFinalSegment(inputs, state, event); err != nil {
 			return RuntimeState{}, err
-		}
-		switch speaker {
-		case "interviewer":
-			var spoken struct {
-				Action       ActionKind `json:"action"`
-				ObligationID string     `json:"obligation_id"`
-				Text         string     `json:"text"`
-			}
-			if err := json.Unmarshal(event.Payload, &spoken); err != nil {
-				return RuntimeState{}, err
-			}
-			// Legacy segments have no action and remain questions. Disclosures
-			// and acknowledgements must not consume a question or leave the
-			// interviewer waiting for an answer to a statement.
-			if spoken.Action != "" && !spoken.Action.asksAQuestion() {
-				if spoken.Action == ActionGiveObligedDisclosure && spoken.ObligationID != "" {
-					for _, obligation := range ObligationsOwed(inputs.Plan, state) {
-						if obligation.ID == spoken.ObligationID && obligation.Text == spoken.Text &&
-							!slices.Contains(state.ObligationsGiven, spoken.ObligationID) {
-							state.ObligationsGiven = append(state.ObligationsGiven, spoken.ObligationID)
-							sort.Strings(state.ObligationsGiven)
-						}
-					}
-				}
-				if spoken.Action == ActionInviteCandidateQuestion {
-					state.Phase = PhaseListening
-				}
-				break
-			}
-			state.QuestionsAsked++
-			state = enterStageFor(inputs, state, event.Sequence)
-			state.Stage.QuestionsAsked++
-			state.Phase = PhaseListening
-		case "candidate":
-			state.Phase = PhaseAssembling
 		}
 
 	case "turn.boundary":
@@ -304,9 +269,8 @@ func apply(inputs RuntimeInputs, state RuntimeState, event ControlEvent) (Runtim
 		if err := json.Unmarshal(event.Payload, &given); err != nil {
 			return RuntimeState{}, fmt.Errorf("interview: decoding the obligation fact: %w", err)
 		}
-		if given.ObligationID != "" && !slices.Contains(state.ObligationsGiven, given.ObligationID) {
-			state.ObligationsGiven = append(state.ObligationsGiven, given.ObligationID)
-			sort.Strings(state.ObligationsGiven)
+		if given.ObligationID != "" {
+			state = withObligationGiven(state, given.ObligationID)
 		}
 
 	case "session.leave":
@@ -322,6 +286,69 @@ func apply(inputs RuntimeInputs, state RuntimeState, event ControlEvent) (Runtim
 	}
 	state.ActiveTimeMS = state.LastEventMS - state.FirstEventMS - state.DisconnectedMS - open
 	return state, nil
+}
+
+// applyFinalSegment folds a final transcript segment: the interviewer asking
+// or stating something, or the candidate speaking. Extracted from apply
+// (T-13) so the speaker and action branches read one level at a time.
+func applyFinalSegment(inputs RuntimeInputs, state RuntimeState, event ControlEvent) (RuntimeState, error) {
+	speaker, err := speakerOf(event.Payload)
+	if err != nil {
+		return RuntimeState{}, err
+	}
+	if speaker == "candidate" {
+		state.Phase = PhaseAssembling
+		return state, nil
+	}
+	if speaker != "interviewer" {
+		return state, nil
+	}
+	var spoken struct {
+		Action       ActionKind `json:"action"`
+		ObligationID string     `json:"obligation_id"`
+		Text         string     `json:"text"`
+	}
+	if err := json.Unmarshal(event.Payload, &spoken); err != nil {
+		return RuntimeState{}, err
+	}
+	// Legacy segments have no action and remain questions. Disclosures
+	// and acknowledgements must not consume a question or leave the
+	// interviewer waiting for an answer to a statement.
+	if spoken.Action != "" && !spoken.Action.asksAQuestion() {
+		if spoken.Action == ActionGiveObligedDisclosure && spoken.ObligationID != "" {
+			state = withDisclosureGiven(inputs, state, spoken.ObligationID, spoken.Text)
+		}
+		if spoken.Action == ActionInviteCandidateQuestion {
+			state.Phase = PhaseListening
+		}
+		return state, nil
+	}
+	state.QuestionsAsked++
+	state = enterStageFor(inputs, state, event.Sequence)
+	state.Stage.QuestionsAsked++
+	state.Phase = PhaseListening
+	return state, nil
+}
+
+// withDisclosureGiven records an obliged disclosure the interviewer spoke, when
+// it matches, word for word, an obligation still owed.
+func withDisclosureGiven(inputs RuntimeInputs, state RuntimeState, obligationID, text string) RuntimeState {
+	for _, obligation := range ObligationsOwed(inputs.Plan, state) {
+		if obligation.ID == obligationID && obligation.Text == text {
+			state = withObligationGiven(state, obligationID)
+		}
+	}
+	return state
+}
+
+// withObligationGiven adds an obligation to those given, once, keeping the
+// list sorted so two folds of the same events compare equal.
+func withObligationGiven(state RuntimeState, obligationID string) RuntimeState {
+	if !slices.Contains(state.ObligationsGiven, obligationID) {
+		state.ObligationsGiven = append(state.ObligationsGiven, obligationID)
+		sort.Strings(state.ObligationsGiven)
+	}
+	return state
 }
 
 // enterStageFor advances the stage when the current one has asked every

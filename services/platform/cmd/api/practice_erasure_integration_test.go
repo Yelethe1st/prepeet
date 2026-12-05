@@ -13,6 +13,7 @@ import (
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/interview/interviewtest"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
@@ -39,7 +40,7 @@ func finishedPractice(t *testing.T, candidate string) interview.Session {
 	ctx := context.Background()
 	store := interview.NewStore(usagePool)
 	actor := interview.Actor{ID: candidate, Type: "user"}
-	session := interview.Session{ID: id.New().String(), Mode: "practice", CandidateID: candidate, BlueprintID: "bp_erase"}
+	session := interviewtest.Practice(candidate, interviewtest.Blueprint("bp_erase"))
 	if err := store.Create(ctx, session, actor); err != nil {
 		t.Fatalf("create: %v", err)
 	}

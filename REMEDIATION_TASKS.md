@@ -155,7 +155,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     with the reason recorded here.
   - Depends on: nothing
 
-- [ ] **T-18: Shared test data builders**
+- [x] **T-18: Shared test data builders** · Done: `apps/web/src/test/builders.ts` (`anInterviewSession`, typed from the contract, config merged rather than replaced) is adopted by the wizard and prepare suites, replacing six full literals with the fields each test cares about. `internal/interview/interviewtest` (`Practice`, with an optional `Blueprint`) builds a practice session with a fresh identifier every time and is adopted by the interview store suite and two `cmd/api` erasure suites, each keeping its own blueprint name so no assertion changed. The builder has its own tests. Web, interview and `cmd/api` suites pass, and so does the boundary check.
   - Finding: T3 (PLT-10's open box)
   - Severity: Low · Effort: L
   - Files: new builder packages per deployable

@@ -17,6 +17,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/interview/interviewtest"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/database"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
@@ -119,12 +120,7 @@ var candidate = interview.Actor{ID: candidateID, Type: "user"}
 func createPractice(t *testing.T) interview.Session {
 	t.Helper()
 	store := interview.NewStore(pool)
-	session := interview.Session{
-		ID:          id.New().String(),
-		Mode:        "practice",
-		CandidateID: candidateID,
-		BlueprintID: "bp_backend_v1",
-	}
+	session := interviewtest.Practice(candidateID, interviewtest.Blueprint("bp_backend_v1"))
 	if err := store.Create(context.Background(), session, candidate); err != nil {
 		t.Fatalf("create: %v", err)
 	}

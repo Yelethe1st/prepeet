@@ -460,14 +460,28 @@ weakening the rule that nothing is spoken before Go commits the directive.
 step took, from the moment the answer closed to the first audio frame played.
 
 **Done when**
-- [ ] The boundary event for each interviewer turn carries `answer_closed_to_boundary_ms`,
+- [x] The boundary event for each interviewer turn carries `answer_closed_to_boundary_ms`,
       `context_ms`, `model_ms`, `propose_ms`, `claim_ms` and `first_audio_ms`, measured on the agent's
       clock, plus `closed_by` (`silence` or `explicit` today).
-- [ ] `MeasureLoop` writes median and p95 for each step and for end-of-speech to first audio, under
+- [x] `MeasureLoop` writes median and p95 for each step and for end-of-speech to first audio, under
       the same boundary (mode, shape, plan digest, model version) as the existing metrics.
-- [ ] A test encodes the derived document and proves it holds no transcript text.
+- [x] A test encodes the derived document and proves it holds no transcript text.
 - [ ] A short note in this ticket records the baseline numbers from at least ten local practice
       sessions, so ICT-17 to ICT-20 have something to beat.
+
+**Built; the baseline numbers remain.** The agent times each step on the room clock and puts
+`timings` and `closed_by` on the reply's boundary. It also records two things the ticket did not ask
+for, both because the candidate's turn already carries `end_ms`, when they stopped speaking:
+`silence_wait_ms` (end of speech to the answer closing, the step ADR-0023's semantic close
+shortens) and `end_to_first_audio_ms` (ADR-0012's own measure, agent-side). A speaker that cannot
+report first audio leaves both unknown rather than zero. `MeasureLoop` summarises each step as
+median and p95 by nearest rank in `TurnSteps`, splits end-to-first-audio by how the answer closed,
+and ignores unknown or negative timings. Migration 0094 stores the summary as
+`interview.loop_metrics.turn_steps`; null means the agent recorded none. The metric writes moved out
+of `Completer.measure` into `loop_metrics_store.go`, which took `measure` under ADR-0027's limit.
+
+The fourth box stays open: it needs ten real practice sessions through LiveKit, Deepgram and
+Cartesia, run by a person, not a fixture.
 
 **Implementation notes.** Time each `await` in `_converse` and `_say` with the conversation's injected
 clock so tests can drive it with a fake. "First audio" is when `tts.speak` reports its first frame

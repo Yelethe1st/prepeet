@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QueryProvider } from "@/lib/api/QueryProvider";
 import { ApiError } from "@/lib/api/client";
+import { anInterviewSession } from "@/test/builders";
 
 import { PrepareScreen } from "./PrepareScreen";
 import * as api from "./api";
@@ -28,21 +29,7 @@ vi.mock("next/navigation", () => ({
  * behaviour around their answers.
  */
 
-const session = {
-  id: "00000000-0000-7000-8000-0000000000e1",
-  mode: "practice" as const,
-  state: "ready",
-  config: {
-    discipline: "software-engineering",
-    role: "rl_swe",
-    shape: "shape_technical",
-    minutes: 40,
-    persona: "per_ravi",
-  },
-  recording_preference: "audio_and_transcript" as const,
-  consent_version: "1.0.0",
-  created_at: "2026-08-26T10:00:00Z",
-};
+const session = anInterviewSession();
 
 const catalogue = {
   disciplines: [{ id: "software-engineering", name: "Software engineering" }],
@@ -394,15 +381,7 @@ describe("starting", () => {
 
   it("start calls the endpoint, stashes the one-use grant and navigates to the live route", async () => {
     vi.mocked(api.startInterview).mockResolvedValue({
-      session: {
-        id: session.id,
-        mode: "practice",
-        state: "connecting",
-        config: session.config,
-        recording_preference: "audio_and_transcript",
-        consent_version: "1.0.0",
-        created_at: session.created_at,
-      },
+      session: anInterviewSession({ state: "connecting" }),
       realtime: {
         url: "wss://rtc.test",
         room: session.id,

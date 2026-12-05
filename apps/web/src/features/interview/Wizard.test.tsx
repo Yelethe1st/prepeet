@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueryProvider } from "@/lib/api/QueryProvider";
 import { ApiError } from "@/lib/api/client";
+import { anInterviewSession } from "@/test/builders";
 
 import { Wizard } from "./Wizard";
 import * as api from "./api";
@@ -237,21 +238,13 @@ describe("review and creation", () => {
   }
 
   it("submits the selection with its discipline, and reports the composing session", async () => {
-    vi.mocked(api.createInterview).mockResolvedValue({
-      id: "00000000-0000-7000-8000-0000000000e1",
-      mode: "practice",
-      state: "composing",
-      config: {
-        discipline: "software-engineering",
-        role: "rl_swe",
-        shape: "shape_technical",
-        minutes: 40,
-        persona: "per_ama",
-      },
-      recording_preference: "audio_and_transcript",
-      consent_version: "1.0.0",
-      created_at: "2026-08-25T10:00:00Z",
-    });
+    vi.mocked(api.createInterview).mockResolvedValue(
+      anInterviewSession({
+        state: "composing",
+        config: { persona: "per_ama" },
+        created_at: "2026-08-25T10:00:00Z",
+      }),
+    );
     renderWizard();
     const user = userEvent.setup();
 
@@ -302,21 +295,13 @@ describe("review and creation", () => {
   });
 
   it("choosing transcript-only names what it forfeits, visibly", async () => {
-    vi.mocked(api.createInterview).mockResolvedValue({
-      id: "00000000-0000-7000-8000-0000000000e1",
-      mode: "practice",
-      state: "composing",
-      config: {
-        discipline: "software-engineering",
-        role: "rl_swe",
-        shape: "shape_technical",
-        minutes: 40,
-        persona: "per_ama",
-      },
-      recording_preference: "transcript_only",
-      consent_version: "1.0.0",
-      created_at: "2026-08-26T10:00:00Z",
-    });
+    vi.mocked(api.createInterview).mockResolvedValue(
+      anInterviewSession({
+        state: "composing",
+        config: { persona: "per_ama" },
+        recording_preference: "transcript_only",
+      }),
+    );
     renderWizard();
     const user = userEvent.setup();
 
@@ -696,21 +681,13 @@ describe("what this session should look for", () => {
     vi.mocked(requirementsApi.listRequirements).mockResolvedValue([
       requirement("00000000-0000-7000-8000-0000000000a1", "Greet properly"),
     ]);
-    vi.mocked(api.createInterview).mockResolvedValue({
-      id: "00000000-0000-7000-8000-0000000000e1",
-      mode: "practice",
-      state: "composing",
-      config: {
-        discipline: "software-engineering",
-        role: "rl_swe",
-        shape: "shape_technical",
-        minutes: 40,
-        persona: "per_ama",
-      },
-      recording_preference: "audio_and_transcript",
-      consent_version: "1.0.0",
-      created_at: "2026-08-25T10:00:00Z",
-    });
+    vi.mocked(api.createInterview).mockResolvedValue(
+      anInterviewSession({
+        state: "composing",
+        config: { persona: "per_ama" },
+        created_at: "2026-08-25T10:00:00Z",
+      }),
+    );
     renderWizard(atJobStep);
     const user = userEvent.setup();
 
@@ -732,21 +709,13 @@ describe("what this session should look for", () => {
   });
 
   it("sends no requirements when none were chosen", async () => {
-    vi.mocked(api.createInterview).mockResolvedValue({
-      id: "00000000-0000-7000-8000-0000000000e1",
-      mode: "practice",
-      state: "composing",
-      config: {
-        discipline: "software-engineering",
-        role: "rl_swe",
-        shape: "shape_technical",
-        minutes: 40,
-        persona: "per_ama",
-      },
-      recording_preference: "audio_and_transcript",
-      consent_version: "1.0.0",
-      created_at: "2026-08-25T10:00:00Z",
-    });
+    vi.mocked(api.createInterview).mockResolvedValue(
+      anInterviewSession({
+        state: "composing",
+        config: { persona: "per_ama" },
+        created_at: "2026-08-25T10:00:00Z",
+      }),
+    );
     renderWizard(atJobStep);
     const user = userEvent.setup();
 

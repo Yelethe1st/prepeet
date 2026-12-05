@@ -11,6 +11,7 @@ import (
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/candidate"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
+	"github.com/Yelethe1st/prepeet/services/platform/internal/interview/interviewtest"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/privacy"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 )
@@ -120,7 +121,7 @@ func TestAPersonsPracticeIsErasedAndTheEmployersRecordIsKept(t *testing.T) {
 
 	// While the files go, the person is frozen: nothing new is recorded.
 	files := &fileEraser{during: func() {
-		session := interview.Session{ID: id.New().String(), Mode: "practice", CandidateID: person, BlueprintID: "bp"}
+		session := interviewtest.Practice(person, interviewtest.Blueprint("bp"))
 		if err := interview.NewStore(usagePool).Create(ctx, session, interview.Actor{ID: person, Type: "user"}); err == nil {
 			t.Error("a practice session was recorded for a person being erased")
 		}
@@ -233,7 +234,7 @@ func TestErasingWaitsForARunningSession(t *testing.T) {
 	store := privacy.NewStore(usagePool)
 	person := freshCandidate(t)
 	kept := finishedPractice(t, person)
-	running := interview.Session{ID: id.New().String(), Mode: "practice", CandidateID: person, BlueprintID: "bp"}
+	running := interviewtest.Practice(person, interviewtest.Blueprint("bp"))
 	sessions := interview.NewStore(usagePool)
 	actor := interview.Actor{ID: person, Type: "user"}
 	if err := sessions.Create(ctx, running, actor); err != nil {

@@ -648,10 +648,13 @@ there to measure.
 | Room, grants, recording | Ours | Ours, unchanged |
 
 **Done when**
-- [ ] `PREPEET_INTERVIEW_ENGINE` selects `composed` (the default) or one named native engine.
-      An incomplete choice is refused at start, by name, exactly as ADR-0019 refuses an incomplete
-      model choice. A session's engine is recorded on every turn's `model_version` and on
-      `interview.loop_metrics`, so no native turn can be mistaken for a controller turn.
+- [ ] `PREPEET_INTERVIEW_ENGINE` names which native engine a deployment can run, or `composed`
+      (the default) for none, and the server assigns each session its arm on the brief's
+      `engine` field. A session assigned to the native arm runs natively or is refused at start,
+      by name, exactly as ADR-0019 refuses an incomplete model choice; it never runs the composed
+      loop instead, because the comparison would then count it under the wrong arm. A session's
+      engine is recorded on every turn's `model_version` and on `interview.loop_metrics`, so no
+      native turn can be mistaken for a controller turn.
 - [ ] The native arm runs only for sessions DEC-41 admits to the study, and its sessions are
       treated as DEC-41 says, proven by tests at the seal and at the progression boundary.
 - [ ] One measurement is taken the same way for both arms: end of the candidate's speech to the
@@ -690,6 +693,18 @@ tools, `record_coverage` and `request_end`, that post the same events the compos
 each vendor's current documentation for its plugin, session limits, turn detection settings and EU
 processing options before writing the adapter, rather than relying on remembered values. The browser
 latency probe belongs beside `lib/rtc/health.ts` and runs only in the harness.
+
+**Arm selection, 2026-12-05.** The agent is mode-blind by design (it never knows whether a session
+is practice or screening), so it cannot be the one that admits a session to the study. The brief
+now carries an optional `engine` arm, absent meaning `composed`, and `agent/startup.py` reads it
+before anything else: `native` with a complete `PREPEET_INTERVIEW_ENGINE`,
+`PREPEET_NATIVE_MODEL` and `PREPEET_NATIVE_API_KEY` is `NativeReady`; `native` without them, an
+arm the worker does not know, a native retake, or an unreadable projection is a named startup
+failure. The native arm does not need the composed loop's speech keys. The worker seals a
+`NativeReady` session as `provider_failure` until the native runner exists, and Go assigns no
+session the native arm yet, so nothing reaches it. Still open: the runner and its turn provenance,
+Go's study enrolment and arm assignment under DEC-41, the progression exclusion, the browser
+probe, and the measurements.
 
 **Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
 [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md) ·

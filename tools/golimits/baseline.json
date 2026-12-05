@@ -13,6 +13,12 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
+      "key": "cmd/api.buildHandler",
+      "metric": "lines",
+      "value": 107,
+      "reason": "moved unchanged out of main in T-12; it is one ServerConfig literal wiring every port, and splitting it would scatter the composition root (was part of main's 289 lines)"
+    },
+    {
       "key": "cmd/api.candidateAdapter.CompleteUpload",
       "metric": "params",
       "value": 7,
@@ -85,12 +91,6 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
-      "key": "cmd/api.main",
-      "metric": "lines",
-      "value": 203,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
       "key": "cmd/api.newScreeningAdapter",
       "metric": "params",
       "value": 7,
@@ -133,18 +133,6 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
-      "key": "cmd/worker.main",
-      "metric": "lines",
-      "value": 303,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "cmd/worker.main",
-      "metric": "nesting",
-      "value": 5,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
       "key": "cmd/worker.notifyResultsReady",
       "metric": "lines",
       "value": 65,
@@ -155,6 +143,18 @@
       "metric": "params",
       "value": 7,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/worker.serveTaskQueues",
+      "metric": "lines",
+      "value": 194,
+      "reason": "moved unchanged out of the worker's main in T-12 (was part of main's 413 lines at nesting 4); splitting it further means separating the closures that share judge and coach, which wants its own change"
+    },
+    {
+      "key": "cmd/worker.serveTaskQueues",
+      "metric": "nesting",
+      "value": 5,
+      "reason": "moved unchanged out of the worker's main in T-12 (was part of main's 413 lines at nesting 4); splitting it further means separating the closures that share judge and coach, which wants its own change"
     },
     {
       "key": "internal/api.(*interviews).GetResults",

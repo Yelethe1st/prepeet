@@ -102,7 +102,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
   - Acceptance: `directiveFrom` takes a named row type instead of 15 positional values; tests pass.
   - Depends on: nothing
 
-- [ ] **T-12: Break the process entry points into named steps**
+- [x] **T-12: Break the process entry points into named steps** · Done: the API's `main` went from 289 lines to 28, the worker's from 413 to 66, each now a sequence of named steps whose bodies moved unchanged (checked: every removed line reappears verbatim except the intended rewrites). The worker's nested defers became pushes onto a stop stack that `main` unwinds at exit, in the order the defers ran. A shutdown smoke test against the local stack caught a hang the suites could not: a value receiver on `run` captured the empty stack, so nothing stopped and `pool.Close` waited forever. Fixed with a pointer receiver and pinned by a unit test; both binaries now start, serve and exit 0 exactly as the unmodified build does. Two moved blocks exceed the ADR-0027 size limits (`buildHandler`, `serveTaskQueues`) and carry reasoned exceptions; three stale exceptions were tightened away.
   - Finding: R2 (`cmd/worker/main.go:54 main` 413 lines, `cmd/api/main.go:52 main` 289)
   - Severity: Medium · Effort: M
   - Files: `services/platform/cmd/worker/main.go`, `services/platform/cmd/api/main.go`
@@ -177,6 +177,15 @@ Each task is done only when `make lint`, the type checkers, every test suite and
   - Acceptance once confirmed: `view.Omissions` carries the list; a test proves an omitted stage
     reaches the response; the `lint:ignore` marker is removed.
   - Blocked on: your confirmation that the results page should show omissions.
+
+- [ ] **T-21: Telemetry fails to flush on every shutdown**
+  - Finding: discovered by T-12's shutdown smoke test; present in the unmodified build too
+  - Severity: Medium · Effort: S
+  - Files: `platform/telemetry`, `cmd/api/main.go`, `cmd/worker/main.go`
+  - What: both binaries log `telemetry did not flush: gRPC exporter is shutdown` on every
+    exit, so the spans that describe a shutdown are likely lost, which the shutdown comment says
+    is the thing to avoid.
+  - Acceptance: a clean shutdown flushes without error; a test proves the shutdown is called once.
 
 ## Documentation
 

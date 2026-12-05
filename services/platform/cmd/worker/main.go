@@ -56,28 +56,9 @@ func main() {
 	// the window a configuration failure lands in.
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	cfg, err := config.Load(os.LookupEnv)
-	if err != nil {
-		log.Error("configuration is not usable", slog.String("error", err.Error()))
-		os.Exit(1)
-	}
+	cfg := loadConfiguration(log)
 
-	telemetryConfig := telemetry.Config{
-		ServiceName: "prepeet-worker",
-		Environment: string(cfg.Environment),
-		Endpoint:    cfg.OTLPEndpoint,
-		SampleRatio: cfg.TraceSampleRatio,
-		// Json unless the deployment asked otherwise, so nothing a log store
-		// parses changes because somebody wanted to read it on a laptop.
-		LogFormat: telemetry.Format(cfg.LogFormat),
-		LogColour: telemetry.Colour(cfg.LogColour),
-	}
-	log = telemetry.NewLogger(telemetryConfig, os.Stdout)
-	// The default too, so a package-level slog call is scrubbed and carries
-	// its trace like every other line. Without this the promise above held
-	// only for lines written through log, and an adapter logging through
-	// slog directly wrote unscrubbed text to stderr (T-05).
-	slog.SetDefault(log)
+	log, telemetryConfig := workerLogger(cfg)
 
 	if cfg.DatabaseURL == "" {
 		log.Error("PREPEET_DATABASE_URL is required: the worker's only job so far is to drain the outbox")
@@ -86,23 +67,6 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-
-	// extraction is the document_uploaded route and composition the
-	// session_created route, each set only when its task queue is actually
-	// being served; nil leaves the type unregistered so those events dead
-	// letter visibly instead of vanishing.
-	var extraction outbox.HandlerFunc
-	var composition outbox.HandlerFunc
-	var evidence outbox.HandlerFunc
-	var evaluationFailure outbox.HandlerFunc
-	var evaluationCompleted outbox.HandlerFunc
-	// erasure removes a deleted practice session's files (DEC-37), set only
-	// where object storage is built; without it the events dead letter,
-	// which is the visible form of "files are not being removed here".
-	var erasure outbox.HandlerFunc
-	var mediaStart outbox.HandlerFunc
-	var grace outbox.HandlerFunc
-	var deadline outbox.HandlerFunc
 
 	shutdownTelemetry, err := telemetry.Setup(ctx, telemetryConfig)
 	if err != nil {
@@ -117,12 +81,133 @@ func main() {
 	}
 	defer pool.Close()
 
+	// Every stop main used to defer inside its nested blocks, unwound at exit
+	// in reverse, which is the order those defers ran in (T-12).
+	var stops stopStack
+	defer stops.run()
+
+	readiness := recomputeReadinessFor(pool)
+	wakeups := listenForWakeups(ctx, pool, log, &stops)
+	served := serveTaskQueues(ctx, cfg, pool, log, readiness, &stops)
+	router := buildRouter(pool, served, readiness, log)
+
+	dispatcher := outbox.NewDispatcher(outbox.New(pool), router, wakeupsOrNil(wakeups),
+		outbox.DispatcherOptions{Logger: log})
+
+	log.Info("worker started",
+		slog.String("environment", string(cfg.Environment)),
+		slog.Int("outbox_routes", len(router.Routes())))
+
+	var group sync.WaitGroup
+	startMonitors(ctx, cfg, pool, log, &group)
+
+	// Run returns only when the context is cancelled, so this is the process
+	// lifetime.
+	if err := dispatcher.Run(ctx); err != nil {
+		log.Error("the outbox dispatcher stopped", slog.String("error", telemetry.Scrub(err.Error())))
+	}
+	group.Wait()
+
+	log.Info("worker shutting down")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	if err := shutdownTelemetry(shutdownCtx); err != nil {
+		log.Error("telemetry did not flush", slog.String("error", err.Error()))
+	}
+	log.Info("worker stopped")
+}
+
+// loadConfiguration reads the environment, or exits.
+func loadConfiguration(log *slog.Logger) config.Config {
+	cfg, err := config.Load(os.LookupEnv)
+	if err != nil {
+		log.Error("configuration is not usable", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	return cfg
+}
+
+// workerLogger answers the scrubbing, trace-correlated logger every later line
+// goes through, and the telemetry configuration it was built from.
+func workerLogger(cfg config.Config) (*slog.Logger, telemetry.Config) {
+	telemetryConfig := telemetry.Config{
+		ServiceName: "prepeet-worker",
+		Environment: string(cfg.Environment),
+		Endpoint:    cfg.OTLPEndpoint,
+		SampleRatio: cfg.TraceSampleRatio,
+		// Json unless the deployment asked otherwise, so nothing a log store
+		// parses changes because somebody wanted to read it on a laptop.
+		LogFormat: telemetry.Format(cfg.LogFormat),
+		LogColour: telemetry.Colour(cfg.LogColour),
+	}
+	log := telemetry.NewLogger(telemetryConfig, os.Stdout)
+	// The default too, so a package-level slog call is scrubbed and carries
+	// its trace like every other line. Without this the promise above held
+	// only for lines written through log, and an adapter logging through
+	// slog directly wrote unscrubbed text to stderr (T-05).
+	slog.SetDefault(log)
+	return log, telemetryConfig
+}
+
+// The steps main takes (T-12). Each was a stretch of a 413-line main and is
+// moved here unchanged, except that a defer becomes a push onto the stop
+// stack main unwinds, so nothing stops earlier than it did.
+
+// stopStack holds what main used to defer from inside nested blocks.
+type stopStack []func()
+
+// add pushes a stop.
+func (s *stopStack) add(stop func()) { *s = append(*s, stop) }
+
+// run stops everything in reverse order of starting, as defers would.
+//
+// A pointer receiver on purpose. `defer stops.run()` evaluates its receiver
+// when the defer statement runs, before anything has been pushed; with a value
+// receiver it captured the empty stack, nothing was stopped, the wakeup
+// listener kept its connection, and pool.Close waited on it forever. Found by
+// the shutdown smoke test, not by any suite.
+func (s *stopStack) run() {
+	for i := len(*s) - 1; i >= 0; i-- {
+		(*s)[i]()
+	}
+}
+
+// servedHandlers are the outbox handlers the task queues provide.
+//
+// extraction is the document_uploaded route and composition the
+// session_created route, each set only when its task queue is actually
+// being served; nil leaves the type unregistered so those events dead
+// letter visibly instead of vanishing.
+//
+// erasure removes a deleted practice session's files (DEC-37), set only
+// where object storage is built; without it the events dead letter,
+// which is the visible form of "files are not being removed here".
+type servedHandlers struct {
+	extraction          outbox.HandlerFunc
+	composition         outbox.HandlerFunc
+	evidence            outbox.HandlerFunc
+	evaluationFailure   outbox.HandlerFunc
+	evaluationCompleted outbox.HandlerFunc
+	erasure             outbox.HandlerFunc
+	mediaStart          outbox.HandlerFunc
+	grace               outbox.HandlerFunc
+	deadline            outbox.HandlerFunc
+}
+
+// recomputeReadinessFor builds the readiness handler every deployment runs.
+func recomputeReadinessFor(pool *pgxpool.Pool) outbox.HandlerFunc {
 	// PRG-02: readiness, recomputed from the whole history whenever it
 	// changes. Needs only the database, so it is built here for every
 	// deployment.
-	readiness := recomputeReadiness(registryStandards{registry: content.NewStore(pool)},
+	return recomputeReadiness(registryStandards{registry: content.NewStore(pool)},
 		progression.NewStore(pool), time.Now)
 
+}
+
+// listenForWakeups opens the outbox wakeup listener, or answers nil and the
+// dispatcher polls.
+func listenForWakeups(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, stops *stopStack) *broadcast.Postgres {
 	// The listener is established at startup rather than lazily, so a
 	// permission or connectivity problem is a startup failure instead of a
 	// silence somebody notices days later.
@@ -135,9 +220,19 @@ func main() {
 			slog.String("error", telemetry.Scrub(err.Error())))
 		wakeups = nil
 	} else {
-		defer func() { _ = wakeups.Close() }()
+		stops.add(func() { _ = wakeups.Close() })
 	}
 
+	return wakeups
+}
+
+// serveTaskQueues dials Temporal and serves every task queue this deployment
+// can, answering the outbox handlers that start their workflows.
+func serveTaskQueues(
+	ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger,
+	readiness outbox.HandlerFunc, stops *stopStack,
+) servedHandlers {
+	var served servedHandlers
 	// Temporal is dialled before the dispatcher starts, so a process that
 	// cannot reach it fails at startup rather than when the first workflow is
 	// requested. It is not fatal yet, because no workflow exists to run and a
@@ -156,7 +251,7 @@ func main() {
 	case err != nil:
 		log.Error("Temporal is not reachable", slog.String("error", err.Error()))
 	default:
-		defer workflows.Close()
+		stops.add(workflows.Close)
 		log.Info("connected to Temporal",
 			slog.String("address", cfg.TemporalAddress),
 			slog.String("namespace", cfg.TemporalNamespace))
@@ -173,7 +268,7 @@ func main() {
 				log.Error("the intelligence plane is not usable", slog.String("error", err.Error()))
 				os.Exit(1)
 			}
-			defer conn.Close()
+			stops.add(func() { _ = conn.Close() })
 
 			interviewWorker := sdkworker.New(workflows, interview.TaskQueue, sdkworker.Options{})
 			interviewWorker.RegisterWorkflow(interview.CompositionWorkflow)
@@ -203,11 +298,11 @@ func main() {
 				log.Error("the interview worker did not start", slog.String("error", err.Error()))
 				os.Exit(1)
 			}
-			defer interviewWorker.Stop()
-			composition = startComposition(workflows, interview.NewStore(pool))
-			grace = startGraceTimer(workflows)
-			deadline = startDeadlineTimer(workflows)
-			evaluationFailure = recordEvaluationFailure(interview.NewStore(pool))
+			stops.add(interviewWorker.Stop)
+			served.composition = startComposition(workflows, interview.NewStore(pool))
+			served.grace = startGraceTimer(workflows)
+			served.deadline = startDeadlineTimer(workflows)
+			served.evaluationFailure = recordEvaluationFailure(interview.NewStore(pool))
 			transition := recordEvaluationCompleted(interview.NewStore(pool))
 			project := appendObservations(evaluation.NewStore(pool), progression.NewStore(pool))
 			// Telling the candidate their results are ready (PRC-05).
@@ -230,7 +325,7 @@ func main() {
 			// once the evidence it is built from is stored. Assigned where the
 			// evaluation worker is built; nil without one.
 			var coach outbox.HandlerFunc
-			evaluationCompleted = func(ctx context.Context, event outbox.Pending) error {
+			served.evaluationCompleted = func(ctx context.Context, event outbox.Pending) error {
 				// All idempotent, so a partial failure retries into the
 				// same state: the transition is guarded by the machine,
 				// the projections by their unique rows.
@@ -274,7 +369,7 @@ func main() {
 						Bucket: cfg.S3Bucket, ForcePathStyle: cfg.S3UsePathStyle,
 					},
 				})
-				mediaStart = startRecording(interview.NewStore(pool), egress)
+				served.mediaStart = startRecording(interview.NewStore(pool), egress)
 			}
 			log.Info("interview worker started",
 				slog.String("task_queue", interview.TaskQueue),
@@ -300,7 +395,7 @@ func main() {
 
 				// DEC-37: a deleted practice session's files, removed from the
 				// same store that holds them.
-				erasure = eraseSessionObjects(documents)
+				served.erasure = eraseSessionObjects(documents)
 
 				evaluationWorker := sdkworker.New(workflows, evaluation.TaskQueue, sdkworker.Options{})
 				evaluationWorker.RegisterWorkflow(evaluation.EvidenceWorkflow)
@@ -339,11 +434,11 @@ func main() {
 					log.Error("the evaluation worker did not start", slog.String("error", err.Error()))
 					os.Exit(1)
 				}
-				defer evaluationWorker.Stop()
+				stops.add(evaluationWorker.Stop)
 				beginEvidence := startEvidence(workflows)
 				beginArticulation := startArticulation(workflows)
 				coach = startCoaching(workflows)
-				evidence = func(ctx context.Context, event outbox.Pending) error {
+				served.evidence = func(ctx context.Context, event outbox.Pending) error {
 					// Two workflows, two ids, no coupling: delivery analysis can
 					// fail without the content evaluation ever hearing of it.
 					if err := beginEvidence(ctx, event); err != nil {
@@ -365,29 +460,34 @@ func main() {
 					log.Error("the candidate worker did not start", slog.String("error", err.Error()))
 					os.Exit(1)
 				}
-				defer candidateWorker.Stop()
-				extraction = startExtraction(workflows)
+				stops.add(candidateWorker.Stop)
+				served.extraction = startExtraction(workflows)
 				log.Info("candidate worker started",
 					slog.String("task_queue", candidate.ExtractionTaskQueue))
 			}
 		}
 	}
 
+	return served
+}
+
+// buildRouter routes every outbox event type to its handler.
+func buildRouter(pool *pgxpool.Pool, served servedHandlers, readiness outbox.HandlerFunc, log *slog.Logger) *outbox.Router {
 	// ADR-0014's credits ride the same event as evidence, credit first, so a
 	// session the unit says is free is corrected even while evaluation is
 	// down or not served here. Every deployment has the database, so every
 	// deployment credits; a worker without Temporal no longer dead letters
 	// session_completed, and evaluation being off shows in its own absent
 	// route logs instead.
-	completed := both(creditCompleted(billing.NewLedger(pool)), evidence)
-	router := routes(extraction, composition, completed, evaluationFailure, evaluationCompleted,
-		both(mediaStart, deadline), grace)
-	if erasure != nil {
+	completed := both(creditCompleted(billing.NewLedger(pool)), served.evidence)
+	router := routes(served.extraction, served.composition, completed, served.evaluationFailure, served.evaluationCompleted,
+		both(served.mediaStart, served.deadline), served.grace)
+	if served.erasure != nil {
 		// Files first, then the readiness the remaining history supports.
 		// Only where the files can be removed: without a bucket the event
 		// still dead letters, which is how "files are not being removed
 		// here" stays visible.
-		router.Handle("interview.practice_session_erased.v1", both(erasure, readiness))
+		router.Handle("interview.practice_session_erased.v1", both(served.erasure, readiness))
 	}
 	for eventType, disposition := range router.Routes() {
 		log.Info("outbox route registered",
@@ -395,13 +495,12 @@ func main() {
 			slog.String("disposition", disposition))
 	}
 
-	dispatcher := outbox.NewDispatcher(outbox.New(pool), router, wakeupsOrNil(wakeups),
-		outbox.DispatcherOptions{Logger: log})
+	return router
+}
 
-	log.Info("worker started",
-		slog.String("environment", string(cfg.Environment)),
-		slog.Int("outbox_routes", len(router.Routes())))
-
+// startMonitors runs the backlog monitor, the privacy deadline watch and the
+// email sender beside the dispatcher.
+func startMonitors(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger, group *sync.WaitGroup) {
 	// The backlog monitor runs beside the dispatcher rather than inside it, on
 	// purpose. The dispatcher's job is to drain the queue; noticing that it is
 	// not draining fast enough is a different question, and one that has to
@@ -409,7 +508,6 @@ func main() {
 	// in the api because this is the process that owns the queue, and because a
 	// worker that has stopped draining is exactly the process whose silence
 	// would otherwise be the only symptom. See OPS-03.
-	var group sync.WaitGroup
 	backlog := operations.NewMonitor(wiring.NewBacklog(outbox.New(pool)), log)
 	group.Add(1)
 	go func() {
@@ -458,21 +556,6 @@ func main() {
 		log.Info("email sender started", slog.String("smtp", cfg.SMTPAddress))
 	}
 
-	// Run returns only when the context is cancelled, so this is the process
-	// lifetime.
-	if err := dispatcher.Run(ctx); err != nil {
-		log.Error("the outbox dispatcher stopped", slog.String("error", telemetry.Scrub(err.Error())))
-	}
-	group.Wait()
-
-	log.Info("worker shutting down")
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-	defer cancel()
-	if err := shutdownTelemetry(shutdownCtx); err != nil {
-		log.Error("telemetry did not flush", slog.String("error", err.Error()))
-	}
-	log.Info("worker stopped")
 }
 
 // routes is the composition root for event delivery.

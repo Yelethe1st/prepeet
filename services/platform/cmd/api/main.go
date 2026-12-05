@@ -54,6 +54,37 @@ func main() {
 	// the window a configuration failure lands in.
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
+	cfg := loadConfiguration(log)
+	log, shutdownTelemetry := startTelemetry(cfg)
+	requireDatabaseURL(cfg, log)
+	logRollout(cfg, log)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pool := openDatabase(ctx, cfg, log)
+	defer pool.Close()
+	checks := readiness(pool)
+	uploads, grants := openMediaDependencies(ctx, cfg, log)
+
+	handler, err := buildHandler(cfg, pool, uploads, grants, checks)
+	if err != nil {
+		// A wiring mistake is a startup failure rather than a nil dereference on
+		// whichever request first needs the missing piece.
+		log.Error("the API could not be built", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	serve(ctx, cfg, handler, shutdownTelemetry, log)
+}
+
+// The steps main takes, in its order (T-12). Each was a stretch of a 289-line
+// main and is moved here unchanged; main now reads as the sequence of steps,
+// and each step can be read on its own.
+
+// loadConfiguration reads the environment, or exits: a process that starts
+// with configuration it cannot use fails later and further from its cause.
+func loadConfiguration(log *slog.Logger) config.Config {
 	cfg, err := config.Load(os.LookupEnv)
 	if err != nil {
 		// Configuration failure is not recoverable and must not be retried. A
@@ -63,6 +94,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	return cfg
+}
+
+// startTelemetry answers the scrubbing, trace-correlated logger that every
+// later line goes through, and the shutdown that flushes telemetry.
+func startTelemetry(cfg config.Config) (*slog.Logger, telemetry.Shutdown) {
 	telemetryConfig := telemetry.Config{
 		ServiceName: "prepeet-api",
 		Environment: string(cfg.Environment),
@@ -75,7 +112,7 @@ func main() {
 	}
 
 	// From here on every log line is scrubbed and carries its trace.
-	log = telemetry.NewLogger(telemetryConfig, os.Stdout)
+	log := telemetry.NewLogger(telemetryConfig, os.Stdout)
 	// The default too, so a package-level slog call is scrubbed and carries
 	// its trace like every other line. Without this the promise above held
 	// only for lines written through log, and an adapter logging through
@@ -91,11 +128,20 @@ func main() {
 		os.Exit(1)
 	}
 
+	return log, shutdownTelemetry
+}
+
+// requireDatabaseURL exits without a database to serve from.
+func requireDatabaseURL(cfg config.Config, log *slog.Logger) {
 	if cfg.DatabaseURL == "" {
 		log.Error("PREPEET_DATABASE_URL is required: every request this process serves reads or writes it")
 		os.Exit(1)
 	}
 
+}
+
+// logRollout says which controller stage this process runs at.
+func logRollout(cfg config.Config, log *slog.Logger) {
 	// Said at startup because "which stage is this running at" is the first
 	// question anybody asks about a controller incident, and reading it out of
 	// the environment afterwards answers what the variable says now rather
@@ -108,16 +154,20 @@ func main() {
 		slog.Int("campaigns", len(rollout.Campaigns)),
 		slog.Any("screening_gates_unmet", rollout.Screening.Missing()))
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+}
 
+// openDatabase connects the pool, or exits.
+func openDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) *pgxpool.Pool {
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Error("the database is not reachable", slog.String("error", telemetry.Scrub(err.Error())))
 		os.Exit(1)
 	}
-	defer pool.Close()
+	return pool
+}
 
+// readiness answers the checks the readiness endpoint runs.
+func readiness(pool *pgxpool.Pool) *health.Registry {
 	checks := health.NewRegistry()
 	// Readiness reports whether this process can serve traffic, so it checks the
 	// dependency every request needs. The check returns a bare error rather than
@@ -130,6 +180,12 @@ func main() {
 		return nil
 	})
 
+	return checks
+}
+
+// openMediaDependencies opens object storage and the room grant signer, or
+// exits: both back surfaces a candidate would otherwise reach and find dead.
+func openMediaDependencies(ctx context.Context, cfg config.Config, log *slog.Logger) (*objectstore.S3Store, *realtime.Grants) {
 	// The document flows need object storage; without a bucket the API
 	// refuses to start, because a candidate offered an upload button wired to
 	// nothing would lose their file politely.
@@ -157,6 +213,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	return uploads, grants
+}
+
+// buildHandler wires every port to its adapter and builds the API.
+func buildHandler(
+	cfg config.Config, pool *pgxpool.Pool, uploads *objectstore.S3Store,
+	grants *realtime.Grants, checks *health.Registry,
+) (http.Handler, error) {
 	candidateStore := candidate.NewStore(pool)
 	candidates := candidateAdapter{
 		service:   candidate.NewService(candidateStore),
@@ -199,7 +263,7 @@ func main() {
 		catalog.NewService(registrySource{registry: content.NewStore(pool)}),
 		interview.NewStore(pool), evaluation.NewStore(pool), content.NewStore(pool))
 
-	handler, err := api.NewServer(api.ServerConfig{
+	return api.NewServer(api.ServerConfig{
 		Identity: identityAdapter{
 			service: identityService,
 			// Five minutes: long enough that the sign-in screen never waits on
@@ -298,13 +362,11 @@ func main() {
 		TrustProxyHeaders:  cfg.TrustProxyHeaders,
 		Health:             checks,
 	})
-	if err != nil {
-		// A wiring mistake is a startup failure rather than a nil dereference on
-		// whichever request first needs the missing piece.
-		log.Error("the API could not be built", slog.String("error", err.Error()))
-		os.Exit(1)
-	}
+}
 
+// serve listens until the process is told to stop, then shuts the server down
+// within the grace period and flushes telemetry.
+func serve(ctx context.Context, cfg config.Config, handler http.Handler, shutdownTelemetry telemetry.Shutdown, log *slog.Logger) {
 	server := &http.Server{
 		Addr:              cfg.Address,
 		Handler:           handler,

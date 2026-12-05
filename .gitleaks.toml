@@ -1,0 +1,17 @@
+# Secret scanning (T-02). Extends gitleaks' default rules.
+#
+# Generated code is allowed by path because it is rewritten on every
+# `make generate`: the OpenAPI client embeds the specification compressed and
+# base64-encoded, and that text matches the generic API key rule. Nothing in
+# it is a credential, and `make check-generated` already proves it is exactly
+# what the contract produces. Test fixtures are allowed by exact fingerprint in
+# .gitleaksignore instead, so a new one is reviewed rather than waved through.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated code, which embeds the API specification"
+paths = [
+  '''packages/generated/.*''',
+]

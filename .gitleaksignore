@@ -1,0 +1,14 @@
+# Findings that are deliberate fakes, by exact fingerprint (commit:file:rule:line).
+# Each is a test fixture: session tokens in auth_test.go and converter_test.go, and
+# the credentials telemetry's scrubber test feeds it to prove they are redacted.
+# A new fake credential is flagged until it is reviewed and added here.
+06a6d864f1c934469611e9fefe31aada03e0b7ee:services/platform/platform/telemetry/scanner_test.go:generic-api-key:114
+06a6d864f1c934469611e9fefe31aada03e0b7ee:services/platform/platform/telemetry/scanner_test.go:generic-api-key:92
+0aa85bd512ef652109a702cdd05da183867444a6:services/platform/internal/api/auth_test.go:generic-api-key:104
+0aa85bd512ef652109a702cdd05da183867444a6:services/platform/internal/api/auth_test.go:generic-api-key:105
+21740f32b4e9e7ddd5e595e9da09e5e0682c85b6:services/platform/platform/temporal/converter_test.go:generic-api-key:74
+688a3e9430781be272e3170936d01b373ad2b33f:services/platform/internal/api/auth_test.go:generic-api-key:104
+688a3e9430781be272e3170936d01b373ad2b33f:services/platform/internal/api/auth_test.go:generic-api-key:105
+69e45306ce35cbe927d6acf3809a4f61257121cf:services/platform/platform/telemetry/scanner_test.go:generic-api-key:114
+69e45306ce35cbe927d6acf3809a4f61257121cf:services/platform/platform/telemetry/scanner_test.go:generic-api-key:92
+e1e2d124561cb51ea358d0fc48e53f90c10d765a:services/platform/platform/temporal/converter_test.go:generic-api-key:74

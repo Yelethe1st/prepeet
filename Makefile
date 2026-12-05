@@ -224,6 +224,17 @@ check-migrations: ## Apply every migration to an empty database and check what i
 	@# row-level security tests from PLT-03, which are the same run.
 	cd $(GO_DIR) && go test -tags integration -count=1 -timeout 10m ./platform/database/...
 
+.PHONY: check-secrets
+# T-02. gitleaks over the whole git history, run from its own image pinned by
+# digest so nothing is installed on the host and the scanner cannot change
+# under us. The generated client and the reviewed test fakes are allowed in
+# .gitleaks.toml and .gitleaksignore; everything else that looks like a
+# credential fails the build.
+GITLEAKS_IMAGE := zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
+check-secrets: ## Fail if anything in the git history looks like a committed credential
+	docker run --rm -v "$(CURDIR):/repo" -w /repo $(GITLEAKS_IMAGE) \
+		git /repo --no-banner --redact --config /repo/.gitleaks.toml
+
 .PHONY: check-images
 check-images: ## Every container base image is pinned by digest
 	./tools/images/pinned.sh
@@ -867,7 +878,7 @@ publish-content: ## Publish git-authored artifacts into the local registry (idem
 # per operating system, so running it on a laptop compares macOS rendering
 # against images generated on Linux and fails for a reason that has nothing to
 # do with the change. `make test-browser` runs it deliberately.
-ci: lint check-docs check-boundaries check-generated check-events check-rpc check-api build test-tools check-migrations cover audit ## Everything CI runs, in the order CI runs it
+ci: lint check-docs check-secrets check-boundaries check-generated check-events check-rpc check-api build test-tools check-migrations cover audit ## Everything CI runs, in the order CI runs it
 
 .PHONY: controller-readiness
 controller-readiness: ## Whether a structured interview could run, and what is missing

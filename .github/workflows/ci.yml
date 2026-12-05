@@ -334,3 +334,19 @@ jobs:
       # rather than before it.
       - name: Every internal documentation link resolves
         run: make check-docs
+
+  secrets:
+    name: Committed secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The whole history, not the default single commit. The reviewed test
+      # fakes in .gitleaksignore are identified by the commit that introduced
+      # them; in a shallow clone they would be attributed to the newest commit
+      # and fail as new findings. Scanning history also catches a credential
+      # that was committed and then deleted, which is still in the repository.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Nothing in the history looks like a credential
+        run: make check-secrets

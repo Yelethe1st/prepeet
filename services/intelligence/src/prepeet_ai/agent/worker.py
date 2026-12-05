@@ -162,7 +162,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     from prepeet_ai.agent.model import ModelConfig, ModelInterviewer, completer_from_config
     from prepeet_ai.agent.ports import Interviewer
     from prepeet_ai.agent.providers import ProviderConfig
-    from prepeet_ai.agent.startup import StartupFailure, prepare
+    from prepeet_ai.agent.startup import NativeReady, StartupFailure, prepare
     from prepeet_ai.agent.timeline import (
         Brief,
         ContextUnavailableError,
@@ -269,6 +269,16 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         # speak to them; an ordinary ending here was a broken interview
         # recorded as a finished one.
         logger.error("the interview cannot start: %s", outcome.reason)
+        await timeline.end("provider_failure")
+        return
+    if isinstance(outcome, NativeReady):
+        # ICT-21's native runner is not built yet. Until it is, an assigned
+        # session says so and seals as what it is, rather than quietly running
+        # the composed arm and being counted in the comparison as native.
+        logger.error(
+            "the session is assigned to the native arm and this worker cannot run it yet",
+            extra={"model_version": outcome.config.version},
+        )
         await timeline.end("provider_failure")
         return
 

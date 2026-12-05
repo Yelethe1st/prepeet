@@ -14,6 +14,7 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from typing import Any
 
 
 class TimelineRefusedError(Exception):
@@ -207,6 +208,29 @@ class Brief:
     plan: dict[str, object]
     # A retake: the one question to ask, and nothing after the answer.
     redo_question: str = ""
+    # The engine-comparison arm the server assigned (ICT-21, DEC-41). Every
+    # session is "composed" unless the server put it in the study's native
+    # arm; the agent cannot decide that, because it never knows the mode.
+    engine: str = "composed"
+
+
+def brief_from_document(document: dict[str, Any]) -> Brief:
+    """Map the platform's InterviewBrief onto what the interviewer reads.
+
+    The arm is read as written and validated at startup, so an arm this
+    worker does not know is named there rather than read as the default.
+    """
+    return Brief(
+        minutes=int(document["minutes"]),
+        persona_name=str(document["persona"]["name"]),
+        persona_style=str(document["persona"]["style"]),
+        persona_description=str(document["persona"]["description"]),
+        role_title=str(document["role"]["title"]),
+        competencies=tuple(str(c) for c in document["role"]["competencies"]),
+        plan=dict(document.get("plan") or {}),
+        redo_question=str((document.get("redo_of") or {}).get("question") or ""),
+        engine=str(document.get("engine") or "composed"),
+    )
 
 
 async def fetch_brief(target: TimelineTarget) -> Brief:
@@ -274,13 +298,4 @@ def _fetch_brief_blocking(target: TimelineTarget) -> Brief:
         except OSError:
             detail = ""
         raise TimelineRefusedError(error.code, detail) from error
-    return Brief(
-        minutes=int(document["minutes"]),
-        persona_name=str(document["persona"]["name"]),
-        persona_style=str(document["persona"]["style"]),
-        persona_description=str(document["persona"]["description"]),
-        role_title=str(document["role"]["title"]),
-        competencies=tuple(str(c) for c in document["role"]["competencies"]),
-        plan=dict(document.get("plan") or {}),
-        redo_question=str((document.get("redo_of") or {}).get("question") or ""),
-    )
+    return brief_from_document(document)

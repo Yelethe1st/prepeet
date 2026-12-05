@@ -4777,6 +4777,16 @@ export interface components {
                 sequence: number;
                 question: string;
             };
+            /**
+             * @description The engine-comparison arm this session runs on (ICT-21). Absent
+             *     means composed: the controller-governed loop every session runs
+             *     outside the study. Native is assigned only to a consenting study
+             *     participant's practice session under DEC-41, never under employer
+             *     authority, and the agent refuses it at start rather than running
+             *     the composed loop in its place.
+             * @enum {string}
+             */
+            engine?: "composed" | "native";
         };
         ActionProposalSubmission: {
             /**

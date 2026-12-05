@@ -1,0 +1,574 @@
+{
+  "limits": {
+    "lines": 60,
+    "nesting": 3,
+    "params": 6,
+    "file_lines": 1000
+  },
+  "exceptions": [
+    {
+      "key": "cmd/api.appealAdapter.Resolve",
+      "metric": "params",
+      "value": 8,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.candidateAdapter.CompleteUpload",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.coverageFacts",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.decisionAdapter.Record",
+      "metric": "params",
+      "value": 8,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.exportAssembler.Assemble",
+      "metric": "lines",
+      "value": 90,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.interviewAdapter.Brief",
+      "metric": "lines",
+      "value": 62,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.interviewAdapter.CreatePractice",
+      "metric": "lines",
+      "value": 67,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.interviewAdapter.Results",
+      "metric": "lines",
+      "value": 107,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.interviewAdapter.Review",
+      "metric": "lines",
+      "value": 71,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.interviewAdapter.SubmitProposal",
+      "metric": "lines",
+      "value": 112,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.interviewAdapter.ingest",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.interviewAdapter.replay",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.invitationsAdapter.AuthorizeReInvitation",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.main",
+      "metric": "lines",
+      "value": 203,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.newScreeningAdapter",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.reviewAdapter.ScreeningReview",
+      "metric": "lines",
+      "value": 141,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.speechSignals",
+      "metric": "lines",
+      "value": 81,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/api.speechSignals",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/opsctl.renderSummary",
+      "metric": "lines",
+      "value": 61,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/worker.(*grpcComposer).resolvePins",
+      "metric": "lines",
+      "value": 85,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/worker.(*grpcEvidence).Extract",
+      "metric": "lines",
+      "value": 96,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/worker.main",
+      "metric": "lines",
+      "value": 303,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/worker.main",
+      "metric": "nesting",
+      "value": 5,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/worker.notifyResultsReady",
+      "metric": "lines",
+      "value": 65,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "cmd/worker.routes",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/api.(*interviews).GetResults",
+      "metric": "lines",
+      "value": 169,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/api.(*interviews).GetTranscript",
+      "metric": "lines",
+      "value": 63,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/api.(*interviews).SubmitActionProposal",
+      "metric": "lines",
+      "value": 100,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/api.(*reviewHandlers).GetScreeningReview",
+      "metric": "lines",
+      "value": 94,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/api.NewServer",
+      "metric": "lines",
+      "value": 220,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/api.interviewSessionBody",
+      "metric": "lines",
+      "value": 77,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/api.practiceHistoryBody",
+      "metric": "lines",
+      "value": 79,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/billing.(*Ledger).ChangeQuota",
+      "metric": "lines",
+      "value": 70,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/candidate.(*Documents).CompleteUpload",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/catalog.Parse",
+      "metric": "lines",
+      "value": 82,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.(*Activities).Aggregate",
+      "metric": "lines",
+      "value": 73,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.(*Activities).Assess",
+      "metric": "lines",
+      "value": 88,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.(*CoachingActivities).RewriteAndStore",
+      "metric": "lines",
+      "value": 74,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.(*Store).StoreResult",
+      "metric": "lines",
+      "value": 68,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.(*Store).StoreResult",
+      "metric": "params",
+      "value": 8,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.Aggregate",
+      "metric": "lines",
+      "value": 68,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.Coach",
+      "metric": "lines",
+      "value": 80,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.Coach",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.Finalize",
+      "metric": "lines",
+      "value": 65,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.Finalize",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.ValidateAssessment",
+      "metric": "lines",
+      "value": 149,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.ValidateAssessment",
+      "metric": "nesting",
+      "value": 6,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.ValidateCoaching",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/evaluation.cohereRich",
+      "metric": "lines",
+      "value": 67,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/identity.(*Members).audit",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/identity.(*PostgresRepository).SetActiveTenant",
+      "metric": "lines",
+      "value": 62,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/identity.(*Service).Register",
+      "metric": "lines",
+      "value": 61,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Completer).Complete",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Completer).complete",
+      "metric": "lines",
+      "value": 93,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Completer).measure",
+      "metric": "lines",
+      "value": 97,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Completer).seal",
+      "metric": "params",
+      "value": 10,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Events).Ingest",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Events).Replay",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Events).apply",
+      "metric": "lines",
+      "value": 65,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Events).ingest",
+      "metric": "lines",
+      "value": 119,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Events).ingest",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Events).ingest",
+      "metric": "params",
+      "value": 8,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Store).CreateRedo",
+      "metric": "lines",
+      "value": 78,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.(*Store).MeasuredSince",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.MeasureLoop",
+      "metric": "lines",
+      "value": 185,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.MeasureLoop",
+      "metric": "nesting",
+      "value": 5,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.Project",
+      "metric": "lines",
+      "value": 76,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.TargetOrder",
+      "metric": "lines",
+      "value": 68,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.TranscriptFrom",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.ValidateInterpretation",
+      "metric": "lines",
+      "value": 100,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.apply",
+      "metric": "lines",
+      "value": 93,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.apply",
+      "metric": "nesting",
+      "value": 6,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.missedItems",
+      "metric": "lines",
+      "value": 63,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.validateCoverage",
+      "metric": "lines",
+      "value": 77,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.validateFallbacks",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/operations.(*Console).auditWithin",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/privacy.(*Store).EraseDeletion",
+      "metric": "lines",
+      "value": 93,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/privacy.(*Store).EraseDeletion",
+      "metric": "nesting",
+      "value": 5,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/privacy.(*Store).PlanDeletion",
+      "metric": "lines",
+      "value": 66,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/progression.(*Store).TrackGoals",
+      "metric": "lines",
+      "value": 61,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/progression.(*Targeting).Recommend",
+      "metric": "lines",
+      "value": 67,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/progression.Measure",
+      "metric": "lines",
+      "value": 68,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/progression.observe",
+      "metric": "lines",
+      "value": 108,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/recruiting.(*Store).AuthorizeReInvitation",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/recruiting.(*Store).RaiseReReview",
+      "metric": "params",
+      "value": 7,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/recruiting.(*Store).RecordReviewDecision",
+      "metric": "lines",
+      "value": 76,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/recruiting.(*Store).RecordReviewDecision",
+      "metric": "params",
+      "value": 9,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/recruiting.(*Store).ResolveReReview",
+      "metric": "params",
+      "value": 8,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/recruiting.decisionFrom",
+      "metric": "params",
+      "value": 10,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/recruiting.reInvitationFrom",
+      "metric": "params",
+      "value": 8,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "platform/broadcast.(*Postgres).receive",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "platform/config.Load",
+      "metric": "lines",
+      "value": 130,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "platform/email.(*SMTP).Send",
+      "metric": "lines",
+      "value": 70,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "platform/httpserver.withTracing",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027)"
+    }
+  ]
+}

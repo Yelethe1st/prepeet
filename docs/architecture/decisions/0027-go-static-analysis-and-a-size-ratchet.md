@@ -1,6 +1,6 @@
 # ADR-0027: Go gets the same lint strength as Python and the web, and its size can only shrink
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Owner:** olabode omoyele  
 **Decision date:** 2026-12-05  
 **Review date:** 2027-06-05  
@@ -24,16 +24,21 @@ stops functions or files growing.
 2. **Add `errcheck`**, pinned like `staticcheck`, run by `make lint-go`. A deliberate discard is written
    as an assignment to `_` with a comment saying why, which is already this codebase's habit for the
    best-effort writes T-05 is making visible.
-3. **Add a size ratchet in `tools/`**, written against `go/ast` the way the audit's own analyser was:
-   - function length, nesting depth and parameter count are measured for hand-written, non-test code;
-   - each limit starts at today's worst value, stored in a checked-in baseline file;
-   - the check fails when any value exceeds its baseline, and lowers the baseline automatically when
-     the worst case improves, so the ceiling only moves down;
-   - no file may exceed 1,000 lines, matching T-08 and T-09's acceptance.
+3. **Add a size ratchet, `tools/golimits`**, written against `go/ast` the way the audit's own analyser
+   was. It measures code lines per function (comment and blank lines excluded, because this codebase
+   documents why at length), nesting depth and parameters per function, and physical lines per file:
+   - **new code is held to fixed limits:** 60 code lines, nesting 3 (matching the web's ESLint
+     max-depth from T-06), 6 parameters, 1,000 lines per file (matching T-08 and T-09);
+   - **code already over a limit is a named exception** in `tools/golimits/baseline.json`, at its size
+     when the ratchet was adopted (94 at adoption), and may shrink but never grow. Functions are keyed
+     by package, receiver and name, so moving one between files keeps its exception;
+   - **an exception looser than its code fails too.** After a refactor, `make limits-tighten` lowers
+     and removes exceptions in the same commit. It never adds or raises one; that is a hand edit with
+     a reason, which review then sees.
 4. **Generated code is excluded** by the same rules the coverage gate already uses.
 
 The ratchet is in-repo rather than a new linter runner because the codebase already prefers small,
-documented tools over dependencies (`tools/vulncheck`, `tools/contract-check`), and because a ratchet
+documented tools over dependencies (`tools/vulncheck`, `tools/apicompat`), and because a ratchet
 needs the stored baseline that general linters do not keep.
 
 ## Alternatives considered
@@ -42,9 +47,13 @@ needs the stored baseline that general linters do not keep.
 chosen now because T-04 already wires `staticcheck` directly, and switching runners mid-remediation is
 churn with no new check gained. Revisit if a third or fourth linter is needed.
 
-**Fixed limits (for example, 60 lines per function).** Rejected: hundreds of existing functions would
-fail at once, and the gate would be disabled rather than obeyed. The ratchet gets to the same place
-without stopping work.
+**Fixed limits alone.** Rejected: 94 existing functions would fail at once, and the gate would be
+disabled rather than obeyed. Fixed limits for new code plus exceptions for existing code gets to the
+same place without stopping work.
+
+**A single ceiling at today's worst value.** The first draft of this ADR. Rejected in implementation:
+with `cmd/worker.main` at 303 code lines as the ceiling, every other function could grow to 303
+unnoticed. Per-function exceptions bound each function at its own size.
 
 ## Consequences
 

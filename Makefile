@@ -94,7 +94,7 @@ test-go: ## Run the Go suite with the race detector
 # files under the package being tested and cannot see those change, so a cached
 # run reports a pass after the very drift the test exists to catch. Verified by
 # deleting a schema and watching a cached run say ok.
-TOOL_MODULES := tools/authzgen tools/eventgen tools/apicompat tools/vulncheck
+TOOL_MODULES := tools/authzgen tools/eventgen tools/apicompat tools/vulncheck tools/golimits
 
 .PHONY: test-tools
 test-tools: ## Run the generators' tests, uncached
@@ -399,9 +399,22 @@ lint: lint-contracts lint-go lint-py lint-web ## Lint and type check everything
 # tests are code too: without it, an adapter used only by its integration test
 # reads as unused.
 STATICCHECK_VERSION := v0.8.2
+# errcheck (ADR-0027) fails on a returned error nobody looked at. A deliberate
+# discard is written `_ =` with a comment saying why; the few Close calls whose
+# failure cannot be acted on are excluded by exact type in the file below.
+ERRCHECK_VERSION := v1.30.0
 lint-go:
 	cd $(GO_DIR) && gofmt -l . | tee /dev/stderr | (! read -r) && go vet ./... \
-		&& go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) -tags integration ./...
+		&& go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) -tags integration ./... \
+		&& go run github.com/kisielk/errcheck@$(ERRCHECK_VERSION) -tags integration \
+			-exclude $(CURDIR)/tools/golimits/errcheck-excludes.txt ./...
+	cd tools/golimits && go run . -root $(CURDIR)/$(GO_DIR) -baseline baseline.json
+
+.PHONY: limits-tighten
+# The size ratchet's other half (ADR-0027): after code shrinks, lower its
+# recorded exceptions to match, so it cannot grow back. Never adds or raises one.
+limits-tighten: ## Tighten the Go size baseline after a refactor
+	cd tools/golimits && go run . -root $(CURDIR)/$(GO_DIR) -baseline baseline.json -tighten
 
 .PHONY: lint-py
 lint-py:

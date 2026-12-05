@@ -1,0 +1,11 @@
+// Calls whose error errcheck should not demand (ADR-0027).
+//
+// Each entry is a Close on something already finished with, where a failure
+// cannot be acted on: the body has been read, the message sent, the process is
+// exiting. Excluded by exact type, never as (io.Closer).Close, because closing
+// a file being written is where a dropped error loses data.
+(io.ReadCloser).Close
+(net.Conn).Close
+(*net/smtp.Client).Close
+(*google.golang.org/grpc.ClientConn).Close
+(*github.com/jackc/pgx/v5.Conn).Close

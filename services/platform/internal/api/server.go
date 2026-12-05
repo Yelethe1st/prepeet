@@ -294,37 +294,12 @@ func NewServer(cfg ServerConfig) (http.Handler, error) {
 		accommodations: cfg.CandidateAccommodations,
 	}
 
-	// What each operation requires, read from the contract rather than named
-	// in each handler. A document the server cannot read is a wiring failure
-	// worth refusing to start for: every authorization decision below depends
-	// on it, and starting without it would mean serving with the doors open.
-	required, err := requiredCapabilities()
+	middlewares, err := contractMiddlewares(cfg, &handlers.authentication)
 	if err != nil {
 		return nil, err
 	}
 
-	// Which reads are events. Refused at construction rather than at the first
-	// read, for the same reason: a contract declaring an audit the deployment
-	// cannot write is a promise nothing keeps.
-	auditable, err := sensitiveOperations()
-	if err != nil {
-		return nil, err
-	}
-	if len(auditable) > 0 && cfg.SensitiveReads == nil {
-		return nil, fmt.Errorf(
-			"api: the contract declares %d sensitive read(s) and no SensitiveReadAuditor was given",
-			len(auditable))
-	}
-
-	strict := prepeetapi.NewStrictHandlerWithOptions(handlers,
-		// Order matters and reads backwards. The generated router wraps in slice
-		// order, so the last entry is outermost and runs first. The audit is
-		// listed first, which makes it the inner one, so credentials are in the
-		// context by the time it needs to name who read.
-		[]prepeetapi.StrictMiddlewareFunc{
-			auditSensitiveReads(cfg.SensitiveReads, cfg.Identity, auditable, cfg.Environment),
-			carryCredentials(cfg.TrustProxyHeaders, required),
-		},
+	strict := prepeetapi.NewStrictHandlerWithOptions(handlers, middlewares,
 		prepeetapi.StrictHTTPServerOptions{
 			// The generated defaults answer with http.Error, which is plain
 			// text. That would make a malformed body the one failure in this
@@ -508,4 +483,50 @@ func unsafeMethod(method string) bool {
 		return true
 	}
 	return false
+}
+
+// contractMiddlewares builds the strict middleware chain from the contract.
+//
+// Everything here reads the embedded document once at startup, and a document
+// the server cannot read is a wiring failure worth refusing to start for: every
+// authorization decision depends on it, and starting without it would mean
+// serving with the doors open.
+//
+// Order matters and reads backwards. The generated router wraps in slice
+// order, so the last entry is outermost and runs first:
+//
+//  1. carryCredentials puts the cookies, bearer and declared capability in the
+//     context;
+//  2. requireCaller refuses anyone the operation's declaration does not admit,
+//     and resolves the session once (ADR-0028);
+//  3. auditSensitiveReads, innermost, names who read, and so only ever sees
+//     a caller that was resolved.
+func contractMiddlewares(cfg ServerConfig, auth *authentication) ([]prepeetapi.StrictMiddlewareFunc, error) {
+	required, err := requiredCapabilities()
+	if err != nil {
+		return nil, err
+	}
+	declarations, err := callerDeclarations()
+	if err != nil {
+		return nil, err
+	}
+
+	// Which reads are events. Refused at construction rather than at the first
+	// read, for the same reason: a contract declaring an audit the deployment
+	// cannot write is a promise nothing keeps.
+	auditable, err := sensitiveOperations()
+	if err != nil {
+		return nil, err
+	}
+	if len(auditable) > 0 && cfg.SensitiveReads == nil {
+		return nil, fmt.Errorf(
+			"api: the contract declares %d sensitive read(s) and no SensitiveReadAuditor was given",
+			len(auditable))
+	}
+
+	return []prepeetapi.StrictMiddlewareFunc{
+		auditSensitiveReads(cfg.SensitiveReads, cfg.Identity, auditable, cfg.Environment),
+		requireCaller(auth, declarations, cfg.AgentToken),
+		carryCredentials(cfg.TrustProxyHeaders, required),
+	}, nil
 }

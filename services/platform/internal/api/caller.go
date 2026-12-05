@@ -18,7 +18,13 @@ import "context"
 // signedIn resolves the session to its principal without asking about any
 // capability: the route's own checks, or the absence of a parameter naming
 // anybody else, decide the rest.
+//
+// On an operation behind requireCaller the session was resolved before the
+// handler ran, so that principal is answered without a second lookup.
 func (a *authentication) signedIn(ctx context.Context) (Principal, *failure) {
+	if principal, resolved := principalFrom(ctx); resolved {
+		return principal, nil
+	}
 	presented := sessionTokenFromContext(ctx)
 	if presented == "" {
 		refusal := a.rejectedSession(ctx)

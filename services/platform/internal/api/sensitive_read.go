@@ -164,10 +164,14 @@ func auditSensitiveReads(
 
 // readerFrom resolves who is asking.
 //
-// A second lookup, on declared reads only. The handler resolved the same
-// principal but cannot hand its context back out, and a row that cannot name
-// who read is most of the value gone.
+// The audit runs inside requireCaller (ADR-0028), so the caller is normally
+// already in the context and no lookup is needed. The lookup remains for a
+// read reached some other way, because a row that cannot name who read is
+// most of the value gone.
 func readerFrom(ctx context.Context, identity Identity) (actor, tenant string, resolved bool) {
+	if principal, ok := principalFrom(ctx); ok {
+		return principal.UserID, principal.ActiveTenantID, true
+	}
 	token := sessionTokenFromContext(ctx)
 	if token == "" {
 		return "", "", false

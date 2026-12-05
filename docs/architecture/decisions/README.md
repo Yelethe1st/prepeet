@@ -28,6 +28,7 @@ This directory contains approved Architecture Decision Records (ADRs). Proposed 
 | [0020](0020-screening-disclosure-access-and-appeal.md) | Screening disclosure, candidate result access and appeal are a stored per-jurisdiction determination read at run time, pinned into a campaign like a rubric; a jurisdiction with no recorded determination cannot open a campaign at all; consent is unbundled and disclosure versions immutable in every jurisdiction; appeal defaults to a right. The legal determination itself stays open and the code enforces that it is open | 2026-08-30 |
 | [0021](0021-goals-and-personal-requirements-live-in-progression.md) | Goals and personal requirements are Progression's rather than the candidate profile's: both are computed from the observation history and cannot be read without it, and placing them in Candidate would need either a boundary violation, a port exporting most of progression, or one invariant split across two contexts. Practice data stays candidate-owned with no tenant column at all | 2026-08-31 |
 | [0027](0027-go-static-analysis-and-a-size-ratchet.md) | errcheck in `make lint-go`, and `tools/golimits`: fixed limits for new Go code with a reasoned, shrink-only exception per function already over one | 2026-12-05 |
+| [0028](0028-the-caller-is-resolved-once-from-the-contract.md) | A strict middleware refuses every operation at its declared `x-prepeet-capability` level before the handler runs and resolves the session once; a test holds that declaration in agreement with the OpenAPI security | 2026-12-05 |
 
 ## Proposed
 
@@ -37,7 +38,6 @@ This directory contains approved Architecture Decision Records (ADRs). Proposed 
 | [0024](0024-one-host-in-london-until-a-trigger-says-otherwise.md) | Production is one UK VM running the container set under Docker Compose, with S3 in eu-west-2, PostgreSQL with WAL backups, Temporal on the same server, LiveKit on host networking and Caddy at the edge; Fargate, multi-AZ RDS, Secrets Manager and CloudFront are dropped until named triggers | 2026-12-05 |
 | [0025](0025-practice-first-operating-profile.md) | Production runs a `practice` profile: recruiting and tenant operations answer 404 by contract tag and screen-mode sessions are refused, until five named exit conditions are met | 2026-12-05 |
 | [0026](0026-go-toolchain-stays-on-the-latest-patch.md) | Pull requests still only report standard-library advisories, but a weekly job opens the toolchain bump and a deploy is refused once a fix has been out for 14 days | 2026-12-05 |
-| [0028](0028-the-caller-is-resolved-once-from-the-contract.md) | One strict middleware resolves the principal from each operation's OpenAPI security requirement; handlers never look up sessions; files grouped by resource under 1,000 lines | 2026-12-05 |
 | [0029](0029-providers-enforce-the-schema-and-we-still-validate.md) | Routes marked native send the stage schema to the provider (Anthropic `output_config.format`, OpenAI strict JSON schema) and the gateway still validates every reply | 2026-12-05 |
 
 ## Required initial ADRs

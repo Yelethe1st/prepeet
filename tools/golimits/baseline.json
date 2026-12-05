@@ -183,7 +183,7 @@
     {
       "key": "internal/api.NewServer",
       "metric": "lines",
-      "value": 220,
+      "value": 207,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {

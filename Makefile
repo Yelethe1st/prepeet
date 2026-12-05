@@ -393,8 +393,15 @@ lint-contracts: tools ## Lint the OpenAPI document and the Protobuf module
 lint: lint-contracts lint-go lint-py lint-web ## Lint and type check everything
 
 .PHONY: lint-go
+# staticcheck (T-04) finds what vet does not: unused code, results that are
+# computed and dropped, deprecated calls and dead stores. Pinned so the gate
+# does not move on its own, and run with the integration tag because those
+# tests are code too: without it, an adapter used only by its integration test
+# reads as unused.
+STATICCHECK_VERSION := v0.8.2
 lint-go:
-	cd $(GO_DIR) && gofmt -l . | tee /dev/stderr | (! read -r) && go vet ./...
+	cd $(GO_DIR) && gofmt -l . | tee /dev/stderr | (! read -r) && go vet ./... \
+		&& go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) -tags integration ./...
 
 .PHONY: lint-py
 lint-py:

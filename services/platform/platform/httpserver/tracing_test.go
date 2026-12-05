@@ -47,7 +47,7 @@ func recording(t *testing.T, routes func(*http.ServeMux)) (http.Handler, *tracet
 func attributesOf(span sdktrace.ReadOnlySpan) map[attribute.Key]string {
 	found := map[attribute.Key]string{}
 	for _, attr := range span.Attributes() {
-		found[attr.Key] = attr.Value.Emit()
+		found[attr.Key] = attr.Value.String()
 	}
 	return found
 }
@@ -280,8 +280,8 @@ func TestARecordedPanicIsScrubbed(t *testing.T) {
 
 	for _, event := range recorder.Ended()[0].Events() {
 		for _, attr := range event.Attributes {
-			if strings.Contains(attr.Value.Emit(), "hunter2") {
-				t.Errorf("the recorded panic carries a credential: %s", attr.Value.Emit())
+			if strings.Contains(attr.Value.String(), "hunter2") {
+				t.Errorf("the recorded panic carries a credential: %s", attr.Value.String())
 			}
 		}
 	}

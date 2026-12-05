@@ -83,7 +83,7 @@ func declaredCapability(t *testing.T, operation *openapi3.Operation) (string, bo
 func contract(t *testing.T) *openapi3.T {
 	t.Helper()
 
-	spec, err := prepeetapi.GetSwagger()
+	spec, err := prepeetapi.GetSpec()
 	if err != nil {
 		t.Fatalf("reading the embedded contract: %v", err)
 	}

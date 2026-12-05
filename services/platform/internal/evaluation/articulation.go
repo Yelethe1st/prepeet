@@ -170,10 +170,7 @@ func (a *ArticulationActivities) AnalyzeAndStore(ctx context.Context, input Evid
 			ErrArticulationRefused, input.Mode)
 	}
 
-	ref := SessionRef{
-		SessionID: input.SessionID, Mode: input.Mode,
-		CandidateID: input.CandidateID, TenantID: input.TenantID,
-	}
+	ref := SessionRef(input)
 	// Can this session still afford delivery? An optional stage that
 	// cannot is omitted, recorded and shown in words - never a failure,
 	// and never a quietly thinner evaluation (ADR-0019, EVL-07).

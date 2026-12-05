@@ -25,7 +25,7 @@ import (
 func TestEveryResponseInTheContractDeclaresItsCacheability(t *testing.T) {
 	t.Parallel()
 
-	spec, err := prepeetapi.GetSwagger()
+	spec, err := prepeetapi.GetSpec()
 	if err != nil {
 		t.Fatalf("reading the embedded contract: %v", err)
 	}
@@ -187,7 +187,7 @@ not exist cannot be read from.
 func TestNoPathParameterCarriesATenant(t *testing.T) {
 	t.Parallel()
 
-	spec, err := prepeetapi.GetSwagger()
+	spec, err := prepeetapi.GetSpec()
 	if err != nil {
 		t.Fatalf("reading the embedded contract: %v", err)
 	}

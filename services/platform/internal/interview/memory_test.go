@@ -74,7 +74,8 @@ func TestTheSameFactsBuildTheSameMemory(t *testing.T) {
 	// Rebuildable means deterministic. If two builds of one interview
 	// disagreed, the projection would be a second record rather than a view
 	// of the first, and the model would believe whichever it was handed.
-	if memory(t).Digest != memory(t).Digest {
+	first, second := memory(t), memory(t)
+	if first.Digest != second.Digest {
 		t.Fatal("two builds of one interview produced different memory")
 	}
 	// And more facts is different memory, or the digest covers nothing.

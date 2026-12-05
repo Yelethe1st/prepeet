@@ -68,7 +68,7 @@ type SensitiveReadAuditor interface {
 // sensitiveOperations reads the embedded contract and answers which operations
 // are declared auditable, indexed by operation id.
 func sensitiveOperations() (map[string]bool, error) {
-	spec, err := prepeetapi.GetSwagger()
+	spec, err := prepeetapi.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("api: reading the embedded contract: %w", err)
 	}

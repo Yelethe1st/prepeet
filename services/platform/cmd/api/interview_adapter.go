@@ -561,6 +561,11 @@ func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string)
 	}
 	omissions := make([]api.OmissionView, 0)
 	for _, omission := range evaluation.Omissions(outcomes) {
+		// Built and never placed in the view below, so the results page has
+		// never shown what is missing from an evaluation. Kept as it is
+		// pending a decision: wiring it in changes what candidates see
+		// (REMEDIATION_TASKS.md T-20, behaviour change: needs confirmation).
+		//lint:ignore SA4010 left unwired until T-20 is confirmed; see the comment above
 		omissions = append(omissions, api.OmissionView{
 			Stage: omission.Stage, Reason: omission.Reason, Retryable: omission.Retryable,
 		})
@@ -2635,36 +2640,6 @@ func speechSignals(events []interview.ControlEvent, pacing interview.PacingPolic
 // is nothing here for extra time to distort.
 const extraTimeFactor = 2.0
 
-// pacingFor is the session's own pacing policy, including any accommodation.
-//
-// Read from the fulfilled accommodation record rather than held anywhere, so
-// it survives a reconnection and an agent restart by construction: a worker
-// picking this session up resolves the same policy from the same durable row,
-// and there is no in-memory copy to be lost with the process that held it.
-//
-// A record that cannot be read leaves the unaccommodated default rather than
-// failing, and the default is never the shorter one. Erring towards more room
-// costs a slightly slower interview; erring the other way cuts somebody off
-// mid-thought, and to them it looks like the system deciding they had
-// finished.
-func (a interviewAdapter) pacingFor(ctx context.Context, session interview.Session) interview.PacingPolicy {
-	pacing, _ := a.interactionPolicy(ctx, session)
-	return pacing
-}
-
-// interactionPolicy resolves how this session is conducted: how long a silence
-// may run, and whether the candidate may cut the interviewer off.
-//
-// Both come from the same applied accommodations, so they are resolved
-// together and the record is read once. They are the two halves of one
-// question the spec calls interaction policy, and splitting the read would
-// mean a session could carry an accommodation in one half and not the other
-// because a query failed between them.
-//
-// A record that cannot be read leaves the unaccommodated defaults rather than
-// failing. Erring towards more room costs a slightly slower interview; erring
-// the other way cuts somebody off mid-thought, and to them it looks like the
-// system deciding they had finished.
 // personaInterruption answers the pinned persona's interruption mode, or empty.
 //
 // Empty for everything that cannot be resolved - no catalogue pinned, a
@@ -2765,13 +2740,6 @@ func (a interviewAdapter) adjustmentsFor(ctx context.Context, session interview.
 		adjustments = append(adjustments, each.Adjustment)
 	}
 	return adjustments
-}
-
-func (a interviewAdapter) interactionPolicy(
-	ctx context.Context, session interview.Session,
-) (interview.PacingPolicy, interview.BargeInPolicy) {
-	pacing, bargeIn, _ := a.interactionPolicies(ctx, session)
-	return pacing, bargeIn
 }
 
 // captionsRate is how much slower the interviewer speaks for somebody reading

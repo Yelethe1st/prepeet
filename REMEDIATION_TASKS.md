@@ -35,7 +35,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
   - Acceptance: `make lint-web` reports 0 warnings and is configured to fail on a warning.
   - Depends on: nothing
 
-- [ ] **T-04: Add staticcheck to the Go lint gate**
+- [x] **T-04: Add staticcheck to the Go lint gate** · Done: `make lint-go` runs staticcheck v0.8.2 (pinned; new tool, justified: Go had no linter beyond vet) with the integration tag. 33 findings fixed: dead code removed (two pacing wrappers, three unused `caller` helpers), two dead stores in `platform/id`, a test that compared an expression with itself rewritten to compare two builds, deprecated `GetSwagger` and `Value.Emit` replaced, five struct literals made conversions. One kept and marked: the unwired omissions (T-20, needs confirmation).
   - Finding: R3, M4
   - Severity: High · Effort: M
   - Files: `Makefile`, any Go file staticcheck flags
@@ -162,6 +162,21 @@ Each task is done only when `make lint`, the type checkers, every test suite and
   - Acceptance: one shared builder per language for the most-repeated fixture (a practice session in
     Go, an interview session in web tests), adopted by at least two suites each.
   - Depends on: T-15
+
+## Found while working
+
+- [ ] **T-20: [BLOCKED] The results page never shows what an evaluation is missing**
+  - **Behaviour change: needs confirmation.**
+  - Finding: discovered by staticcheck in T-04 (SA4010)
+  - Severity: Medium · Effort: S
+  - Files: `services/platform/cmd/api/interview_adapter.go` (`Results`)
+  - What: `Results` builds the list of evaluation stages that were omitted and why (EVL-07's
+    "what is missing and why"), then never assigns it to the view, so `omissions` is always empty
+    on the wire and the results page has never shown it. Wiring it in is one line, but it changes
+    what candidates see on their results page.
+  - Acceptance once confirmed: `view.Omissions` carries the list; a test proves an omitted stage
+    reaches the response; the `lint:ignore` marker is removed.
+  - Blocked on: your confirmation that the results page should show omissions.
 
 ## Documentation
 

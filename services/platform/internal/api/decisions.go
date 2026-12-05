@@ -84,20 +84,6 @@ type decisionHandlers struct {
 	decisions      ReviewDecisions
 }
 
-func (h *decisionHandlers) caller(ctx context.Context) (Principal, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return Principal{}, &refusal
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		refusal := h.authentication.failed(ctx, err)
-		return Principal{}, &refusal
-	}
-	return principal, nil
-}
-
 // callerIn authorizes a request that is about one campaign.
 //
 // The capability the contract declares for these operations is campaign scoped,

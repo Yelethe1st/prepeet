@@ -159,10 +159,7 @@ type ExtractOutcome struct {
 }
 
 func (a *Activities) ExtractAndStore(ctx context.Context, input EvidenceInput) (ExtractOutcome, error) {
-	ref := SessionRef{
-		SessionID: input.SessionID, Mode: input.Mode,
-		CandidateID: input.CandidateID, TenantID: input.TenantID,
-	}
+	ref := SessionRef(input)
 
 	extracted, err := a.extractor.Extract(ctx, ref)
 	if err != nil {
@@ -237,10 +234,7 @@ func (a *Activities) Assess(ctx context.Context, input EvidenceInput) (string, e
 	if a.assessor == nil {
 		return "not_configured", nil
 	}
-	ref := SessionRef{
-		SessionID: input.SessionID, Mode: input.Mode,
-		CandidateID: input.CandidateID, TenantID: input.TenantID,
-	}
+	ref := SessionRef(input)
 
 	// The stage's budget, from the session's own pinned policy. An
 	// optional stage that cannot afford to run is omitted and recorded,
@@ -395,10 +389,7 @@ func competenciesOf(spans []StoredSpan, assessment Assessment) []Competency {
 // by digest, and StoreResult converges on the session's unique result.
 func (a *Activities) Aggregate(ctx context.Context, input EvidenceInput, extraction ExtractOutcome) error {
 	extractionVersion, sealed := extraction.ExtractionVersion, extraction.Sealed
-	ref := SessionRef{
-		SessionID: input.SessionID, Mode: input.Mode,
-		CandidateID: input.CandidateID, TenantID: input.TenantID,
-	}
+	ref := SessionRef(input)
 
 	pin, err := a.rubrics.PinnedRubric(ctx, ref)
 	if err != nil {

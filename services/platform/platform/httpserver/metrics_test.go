@@ -117,8 +117,8 @@ func TestRequestDurationIsBrokenDownByRouteAndStatus(t *testing.T) {
 			t.Errorf("%s is missing, so the measurement cannot be attributed", key)
 			continue
 		}
-		if got.Emit() != expected {
-			t.Errorf("%s = %q, want %q", key, got.Emit(), expected)
+		if got.String() != expected {
+			t.Errorf("%s = %q, want %q", key, got.String(), expected)
 		}
 	}
 }
@@ -139,7 +139,7 @@ func TestRequestDurationCarriesNoUnboundedDimension(t *testing.T) {
 		if attr.Key == attribute.Key(telemetry.KeyRequestID) {
 			t.Error("the request identifier is a metric dimension, which creates one time series per request")
 		}
-		if attr.Value.Emit() == "01a0301d-aa10-7000-8f3e-1234567890ab" {
+		if attr.Value.String() == "01a0301d-aa10-7000-8f3e-1234567890ab" {
 			t.Errorf("%s carries an identifier from the path, which is an unbounded dimension", attr.Key)
 		}
 	}
@@ -182,7 +182,7 @@ func TestAPanickingRequestIsStillMeasured(t *testing.T) {
 	if point.Count != 1 {
 		t.Errorf("count = %d, want 1: a panicking request was not measured", point.Count)
 	}
-	if status, _ := point.Attributes.Value("http.response.status_code"); status.Emit() != "500" {
-		t.Errorf("status = %q, want 500", status.Emit())
+	if status, _ := point.Attributes.Value("http.response.status_code"); status.String() != "500" {
+		t.Errorf("status = %q, want 500", status.String())
 	}
 }

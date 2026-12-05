@@ -50,7 +50,7 @@ type capabilityContextKey struct{}
 // nothing back, and refuses, rather than passing a word the catalogue has never
 // heard of into an authorization decision.
 func requiredCapabilities() (map[string]string, error) {
-	spec, err := prepeetapi.GetSwagger()
+	spec, err := prepeetapi.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("api: reading the embedded contract: %w", err)
 	}

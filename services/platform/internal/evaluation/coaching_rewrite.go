@@ -244,10 +244,7 @@ func (a *CoachingActivities) RewriteAndStore(ctx context.Context, input Evidence
 			fmt.Sprintf("coaching is practice only, not %q", input.Mode), "COACHING_REFUSED",
 			fmt.Errorf("%w: %s", ErrCoachingRefused, input.Mode))
 	}
-	ref := SessionRef{
-		SessionID: input.SessionID, Mode: input.Mode,
-		CandidateID: input.CandidateID, TenantID: input.TenantID,
-	}
+	ref := SessionRef(input)
 	if a.policies != nil {
 		pin, err := a.policies.PinnedPolicy(ctx, ref)
 		if err != nil {

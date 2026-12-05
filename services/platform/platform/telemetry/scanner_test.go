@@ -69,7 +69,7 @@ func TestRecordedSpansCarryNoRestrictedContent(t *testing.T) {
 		t.Fatalf("recorded %d spans, want 1", len(ended))
 	}
 	for _, attr := range ended[0].Attributes() {
-		assertClean(t, "span attribute "+string(attr.Key), attr.Value.Emit())
+		assertClean(t, "span attribute "+string(attr.Key), attr.Value.String())
 	}
 }
 
@@ -169,7 +169,7 @@ func TestSpansStillCarryEnoughToBeUseful(t *testing.T) {
 
 	found := map[attribute.Key]string{}
 	for _, attr := range recorder.Ended()[0].Attributes() {
-		found[attr.Key] = attr.Value.Emit()
+		found[attr.Key] = attr.Value.String()
 	}
 
 	for _, wanted := range []telemetry.Key{

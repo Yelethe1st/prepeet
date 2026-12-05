@@ -55,14 +55,12 @@ func New() UUID {
 		// than wrapping and breaking the ordering guarantee.
 		if clock.sequence > 0x0FFF {
 			clock.lastMillis++
-			now = clock.lastMillis
 			clock.sequence = 0
 		}
 	default:
 		// The wall clock moved backwards. Keep issuing from the last value we
 		// used so ordering survives a clock correction.
 		clock.lastMillis++
-		now = clock.lastMillis
 		clock.sequence = 0
 	}
 	millis, sequence := clock.lastMillis, clock.sequence

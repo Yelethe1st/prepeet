@@ -435,7 +435,7 @@ fails the build rather than producing a report nobody reads.
 - [x] Frontend testing covers component behaviour, routing, state, realtime and accessibility, not only pure functions.
 - [x] Coverage thresholds are enforced in CI for the frontend and the backend alike, and a drop fails the build.
 - [x] Writing a failing test first is the documented default, and the harness makes it the easy path.
-- [ ] Test data builders exist so a test states what matters and inherits sensible defaults for the rest.
+- [x] Test data builders exist so a test states what matters and inherits sensible defaults for the rest.
 
 **Checked against the repository, 2026-12-04.** Each deployable is tested against the real
 dependencies it actually uses. The Go control plane runs `go test` fast and `-tags integration`
@@ -458,10 +458,10 @@ README now gives the one-test red-green loop for each deployable. `make watch-go
 the suite on change and ran it once; it now watches, and `RUN=TestName` narrows it to the test
 being written.
 
-The last box stays open. Tests state what matters through per-file helpers with overrides
-(`example(overrides)` in the web suites, `finishedPractice`, `freshCandidate` and
-`briefSessionWith` in Go), but there is no shared builder library, so each package writes its own
-defaults and they can drift from one another.
+The last box closed with T-18 of the code quality remediation: a web builder typed from the
+contract (`apps/web/src/test/builders.ts`) and a Go package (`internal/interview/interviewtest`)
+build the most-repeated fixture, the interview session, once, and each is adopted by two suites.
+Per-file helpers with overrides remain for fixtures used in one place, which is where they belong.
 
 **Spec** [architecture-and-implementation-brief.md](../../architecture/architecture-and-implementation-brief.md)
 

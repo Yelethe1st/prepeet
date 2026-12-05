@@ -189,7 +189,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
 
 ## Documentation
 
-- [ ] **T-19: Record the audit's outcome**
+- [x] **T-19: Record the audit's outcome** · Done: `AUDIT_REPORT.md` has an After section measured on a clean worktree of `aebc719`, comparing every metric and changed status; PLT-10's builders box is closed.
   - Finding: all
   - Severity: Low · Effort: S
   - Files: `AUDIT_REPORT.md`, `docs/delivery/tickets/02-platform-foundation.md`

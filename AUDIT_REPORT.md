@@ -97,3 +97,73 @@ these numbers were taken. Browser suite (Playwright): 214 passed, 22 skipped (wi
 - **Documentation of why.** Exported code says which rule it enforces; decisions are recorded in a DEC
   register and ADRs, and deviations from the design are written down.
 - **Honest failure states.** Every screen has its error and empty states, worded for the person.
+
+## After
+
+Re-measured on 2026-12-05 at commit `aebc719`, in a clean worktree of that commit so that other
+sessions' uncommitted work in the shared checkout could not affect a number. Same gates, same
+analysers. Between the two measurements, two other sessions also committed work (ADR-0027's
+errcheck and size ratchet, ADR-0028's principal middleware, ICT work); where a number moved
+because of theirs rather than a remediation task, it says so.
+
+**Overall health: 8 / 10** (was 7). The security finding is closed, the Go lint gate went from
+`vet` alone to vet plus staticcheck plus errcheck plus a size ratchet, both god files are gone, the
+handler duplication is gone, and the three worst nested functions in each language are flat. What
+keeps it from higher: many long functions remain (they are now held from growing rather than
+shrunk), Go coverage sits closer to its floor, and one behaviour change waits on a decision (T-20).
+
+### Metrics, before and after
+
+| Metric | Before | After |
+|---|---|---|
+| Go reachable standard-library advisories | 36 | 0 (Go 1.26.11) |
+| Go lint | `gofmt`, `go vet` | + staticcheck, errcheck, size ratchet; 0 findings |
+| Web lint warnings | 5 | 0, and any warning now fails |
+| Python lint | clean | clean, plus McCabe ceiling |
+| Secret scanning | none | gitleaks over full history in CI; 0 findings |
+| Go tests | 2,274, all pass | 2,294, all pass |
+| Python tests | 818, all pass | 844, all pass (new tests from other sessions) |
+| Web tests | 1,371, all pass | 1,371, all pass, none edited by the refactors |
+| Go coverage | 80.7% (floor 80) | 80.1% (floor 80) |
+| Python coverage | 92.93% | 92.98% |
+| Web coverage | 96.84% / 92.22% branches | 96.89% / 92.26% branches |
+| Largest Go file | 3,385 lines | 946 lines |
+| Go files over 600 lines | 12 | 17 (the two god files became eleven files of 160 to 761) |
+| Go functions over 80 lines | 41 | 36 |
+| Go functions nested deeper than 3 | 15 | 12 |
+| Longest Go `main` | 413 lines | 66 lines |
+| Go error mapper `failed` | 251 lines | 59 lines |
+| Session lookup copies in `internal/api` | 64 | 5, each acting on the session itself |
+| Largest React component | 641 lines | 302 (`Wizard`, not in scope) |
+| Python deepest nesting | 6 | 5 |
+| Build | passes | passes |
+
+### Statuses, before and after
+
+| # | Criterion | Before | After | What changed |
+|---|---|---|---|---|
+| R2 | Small, focused functions | ❌ | ⚠️ | The worst offenders split (T-10, T-12, T-13, T-14, T-15); size can no longer grow (T-06, ADR-0027); many long functions remain. |
+| R3 | Formatter and linter enforced | ⚠️ | ✅ | staticcheck (T-04), errcheck and size ratchet (ADR-0027), ESLint warnings fail (T-03). |
+| R4 | Shallow nesting | ⚠️ | ⚠️ | The depth-5 and depth-6 functions flattened (T-13, T-14) and ceilings set (T-06); 12 Go and 10 Python functions still exceed 3. |
+| S2 | No god files | ❌ | ⚠️ | Both god files split by concern (T-08, T-09); several 600 to 950-line files remain. |
+| S4 | No meaningful duplication | ⚠️ | ✅ | One caller resolver (T-07). |
+| S6 | No magic numbers | ⚠️ | ✅ | Pacing defaults named (T-16). |
+| C1 | Deliberate error handling | ⚠️ | ✅ | Best-effort writes log their failures (T-05); errcheck holds the line (ADR-0027). |
+| M2 | Dependencies not vulnerable | ⚠️ | ✅ | Go 1.26.11 (T-01). |
+| M3 | Logging and observability | ⚠️ | ✅ | Scrubbed logger is the slog default (T-05); shutdown no longer reports a false flush failure (T-21). |
+| M4 | No dead code | ⚠️ | ✅ | Dead wrappers, helpers and stores removed (T-04); the empty `workflows` package is a planned location (T-17). |
+| M5 | Security basics | ⚠️ | ✅ | Secret scanning (T-02). |
+| T3 | Deterministic tests, builders | ⚠️ | ✅ | Shared builders in web and Go (T-18); a fixture collision fixed (`d243687`). |
+
+Every other criterion was ✅ before and still is.
+
+### Found along the way
+
+- **A real bug, left for a decision (T-20).** The results page has never shown which evaluation
+  stages were omitted and why: the list is built and never put in the response. Fixing it changes
+  what candidates see, so it is marked in the code and blocked on your confirmation.
+- **A shutdown hang the suites could not see.** Splitting the worker's `main` (T-12) briefly made the
+  worker hang on exit; a smoke test against the local stack caught it before commit, and a unit test
+  now pins the cause.
+- **A logger promise that was not kept.** Package-level slog calls wrote unscrubbed text to stderr
+  because neither `main` installed its scrubbing logger as the default (T-05).

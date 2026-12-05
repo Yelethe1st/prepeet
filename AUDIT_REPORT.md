@@ -110,7 +110,7 @@ because of theirs rather than a remediation task, it says so.
 `vet` alone to vet plus staticcheck plus errcheck plus a size ratchet, both god files are gone, the
 handler duplication is gone, and the three worst nested functions in each language are flat. What
 keeps it from higher: many long functions remain (they are now held from growing rather than
-shrunk), Go coverage sits closer to its floor, and one behaviour change waits on a decision (T-20).
+shrunk), and Go coverage sits closer to its floor.
 
 ### Metrics, before and after
 
@@ -159,9 +159,9 @@ Every other criterion was ✅ before and still is.
 
 ### Found along the way
 
-- **A real bug, left for a decision (T-20).** The results page has never shown which evaluation
-  stages were omitted and why: the list is built and never put in the response. Fixing it changes
-  what candidates see, so it is marked in the code and blocked on your confirmation.
+- **A real bug, fixed once confirmed (T-20).** The results page had never shown which evaluation
+  stages were omitted and why: the list was built and never put in the response. It changes what
+  candidates see, so it waited for the owner's confirmation; it is now wired in and tested.
 - **A shutdown hang the suites could not see.** Splitting the worker's `main` (T-12) briefly made the
   worker hang on exit; a smoke test against the local stack caught it before commit, and a unit test
   now pins the cause.

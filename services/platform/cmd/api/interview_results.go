@@ -448,6 +448,23 @@ func (a interviewAdapter) Recording(ctx context.Context, userID, sessionID strin
 	return view, nil
 }
 
+// omissionsOf is what is missing from an evaluation and why (EVL-07), from
+// the stages' own record rather than inferred from what happens to be absent,
+// so a priced-out part reads as an omission and not as a thinner result.
+func (a interviewAdapter) omissionsOf(ctx context.Context, ref evaluation.SessionRef) ([]api.OmissionView, error) {
+	outcomes, err := a.results.StageOutcomes(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	omissions := make([]api.OmissionView, 0)
+	for _, omission := range evaluation.Omissions(outcomes) {
+		omissions = append(omissions, api.OmissionView{
+			Stage: omission.Stage, Reason: omission.Reason, Retryable: omission.Retryable,
+		})
+	}
+	return omissions, nil
+}
+
 // Results answers the owner's stored evaluation. The session is confirmed
 // theirs FIRST, so "not yours" and "not ready" never share an answer: a
 // stranger learns nothing, the owner learns the honest state.
@@ -484,23 +501,9 @@ func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string)
 	if err != nil {
 		return api.EvaluationResultView{}, err
 	}
-	// What is missing from this evaluation and why (EVL-07), from the
-	// stages' own record rather than inferred from what happens to be
-	// absent.
-	outcomes, err := a.results.StageOutcomes(ctx, ref)
+	omissions, err := a.omissionsOf(ctx, ref)
 	if err != nil {
 		return api.EvaluationResultView{}, err
-	}
-	omissions := make([]api.OmissionView, 0)
-	for _, omission := range evaluation.Omissions(outcomes) {
-		// Built and never placed in the view below, so the results page has
-		// never shown what is missing from an evaluation. Kept as it is
-		// pending a decision: wiring it in changes what candidates see
-		// (REMEDIATION_TASKS.md T-20, behaviour change: needs confirmation).
-		//lint:ignore SA4010 left unwired until T-20 is confirmed; see the comment above
-		omissions = append(omissions, api.OmissionView{
-			Stage: omission.Stage, Reason: omission.Reason, Retryable: omission.Retryable,
-		})
 	}
 
 	delivery := api.DeliveryView{Status: "pending", Warnings: []string{}}
@@ -513,6 +516,7 @@ func (a interviewAdapter) Results(ctx context.Context, userID, sessionID string)
 	view := api.EvaluationResultView{
 		Delivery:  delivery,
 		SessionID: result.SessionID,
+		Omissions: omissions,
 		Rubric: api.RubricPinView{
 			Reference: result.RubricReference,
 			Version:   result.RubricVersion,

@@ -165,18 +165,18 @@ Each task is done only when `make lint`, the type checkers, every test suite and
 
 ## Found while working
 
-- [ ] **T-20: [BLOCKED] The results page never shows what an evaluation is missing**
-  - **Behaviour change: needs confirmation.**
+- [x] **T-20: The results page never shows what an evaluation is missing**
+  - **Behaviour change: confirmed by the owner** on 2026-12-05. Done: `Results` places the list in
+    `view.Omissions`, the `lint:ignore` marker is gone, and
+    `cmd/api/results_omissions_integration_test.go` proves a priced-out delivery analysis reaches the
+    response with its stage, reason and retryability. The HTTP layer and the results screen already
+    rendered the list, so nothing else changed.
   - Finding: discovered by staticcheck in T-04 (SA4010)
   - Severity: Medium · Effort: S
-  - Files: `services/platform/cmd/api/interview_adapter.go` (`Results`)
-  - What: `Results` builds the list of evaluation stages that were omitted and why (EVL-07's
-    "what is missing and why"), then never assigns it to the view, so `omissions` is always empty
-    on the wire and the results page has never shown it. Wiring it in is one line, but it changes
-    what candidates see on their results page.
-  - Acceptance once confirmed: `view.Omissions` carries the list; a test proves an omitted stage
-    reaches the response; the `lint:ignore` marker is removed.
-  - Blocked on: your confirmation that the results page should show omissions.
+  - Files: `services/platform/cmd/api/interview_results.go` (`Results`; it moved there in T-08)
+  - What: `Results` built the list of evaluation stages that were omitted and why (EVL-07's
+    "what is missing and why"), then never assigned it to the view, so `omissions` was always empty
+    on the wire and the results page never showed it.
 
 - [x] **T-21: Telemetry fails to flush on every shutdown** · Done: the providers own their exporters and shut them down while flushing; the extra exporter shutdowns afterwards were what failed, on every exit. They are removed. A test with an in-process OTLP receiver proves a clean shutdown flushes the buffered span and reports nothing, and fails on the old code with the logged error. The worker's shutdown smoke test now exits without it.
   - Finding: discovered by T-12's shutdown smoke test; present in the unmodified build too

@@ -147,7 +147,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     constants with a comment each; tests pass.
   - Depends on: T-08
 
-- [ ] **T-17: Remove or justify the empty Python workflows package**
+- [x] **T-17: Remove or justify the empty Python workflows package** · Kept, with reason: the binding architecture brief names `workflows` in the Python service's planned layout (`docs/architecture/architecture-and-implementation-brief.md` lines 153 and 165), and the package's docstring says it lands with its own ticket, like its siblings did. Removing it would drift from a binding document without an ADR, so the audit's M4 note is withdrawn for it.
   - Finding: M4
   - Severity: Low · Effort: S
   - Files: `services/intelligence/src/prepeet_ai/workflows/__init__.py`

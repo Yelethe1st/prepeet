@@ -72,7 +72,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     `internal/api` test passes unchanged.
   - Depends on: T-04
 
-- [ ] **T-08: Split `cmd/api/interview_adapter.go` by concern**
+- [x] **T-08: Split `cmd/api/interview_adapter.go` by concern** · Done: 99 declarations moved verbatim into seven files by concern (adapter core 696 lines, results 652, events 263, controller 634, coverage 761, pacing 277, grounding 160), proven by a check that each declaration's text appears exactly once, unchanged. One test read the adapter's source by file name; it now searches the package, so a move cannot blind it. Lint and both `cmd/api` suites pass.
   - Finding: S2
   - Severity: High · Effort: M
   - Files: `services/platform/cmd/api/interview_adapter.go` and new files in the same package

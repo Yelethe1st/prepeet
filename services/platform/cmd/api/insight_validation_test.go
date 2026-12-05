@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -93,15 +94,28 @@ func TestAnUnreadableAnalysisAcceptsNothing(t *testing.T) {
 // internal/architecture was written to catch. Checking the source is crude and
 // it is the only thing here that notices.
 func TestTheAdapterActuallyAsksBeforeRecording(t *testing.T) {
-	source, err := os.ReadFile("interview_adapter.go")
+	// Every source file in the package rather than one by name, so moving the
+	// method between files (T-08 split the adapter) cannot blind the check.
+	files, err := filepath.Glob("*.go")
 	if err != nil {
-		t.Fatalf("reading the adapter: %v", err)
+		t.Fatalf("listing the package: %v", err)
 	}
-
-	body := string(source)
-	start := strings.Index(body, "func (a interviewAdapter) RecordInsightFeedback(")
+	body, start := "", -1
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("reading %s: %v", file, err)
+		}
+		if at := strings.Index(string(source), "func (a interviewAdapter) RecordInsightFeedback("); at != -1 {
+			body, start = string(source), at
+			break
+		}
+	}
 	if start == -1 {
-		t.Fatal("RecordInsightFeedback is not where this test expects it")
+		t.Fatal("RecordInsightFeedback is not in this package")
 	}
 	end := strings.Index(body[start:], "\nfunc ")
 	if end == -1 {

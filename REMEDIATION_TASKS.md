@@ -9,7 +9,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
 
 ## Security
 
-- [ ] **T-01: Move the Go toolchain to 1.26.11**
+- [x] **T-01: Move the Go toolchain to 1.26.11** · Done: `go.mod` now says 1.26.11 and the build image is `golang:1.26.11-alpine` by digest; `make audit` no longer lists any reachable standard-library advisory (36 before), and lint, build, `test-go`, `check-images` and `cover-go` (80.7%) pass.
   - Finding: M2 (36 reachable standard-library advisories)
   - Severity: High · Effort: S
   - Files: `services/platform/go.mod`, `services/platform/Dockerfile`
@@ -18,7 +18,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
     Go suite pass.
   - Depends on: nothing
 
-- [ ] **T-02: Scan for committed secrets in CI**
+- [x] **T-02: Scan for committed secrets in CI** · Done: `make check-secrets` runs gitleaks v8.28.0 from its image pinned by digest (new tool, justified: no scanner existed, and running the image installs nothing on the host). Full history: 39 findings, all false positives, allowed by path for generated code and by exact fingerprint for 10 reviewed test fakes. Proven to fail on a token planted in a throwaway clone. CI job `secrets` fetches the whole history, because a shallow clone misattributes the reviewed fakes.
   - Finding: M5
   - Severity: Medium · Effort: S
   - Files: `Makefile`, `.github/workflows/ci.yml`
@@ -27,7 +27,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
 
 ## Safety net
 
-- [ ] **T-03: Clear the ESLint warnings and fail on any new one**
+- [x] **T-03: Clear the ESLint warnings and fail on any new one** · Done: the five unused variables are gone by rewriting, not suppressing (an unused import removed, two fixtures build the object and delete the absent field); `pnpm lint` now runs with `--max-warnings 0`. `make lint-web` passes, and the candidate layout browser spec (26) passes on the rewritten fixture.
   - Finding: R3, M4
   - Severity: Low · Effort: S
   - Files: `apps/web/e2e/candidate-fixtures.ts`, `apps/web/src/features/campaigns/DecisionPanel.tsx`,

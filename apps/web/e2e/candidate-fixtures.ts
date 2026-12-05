@@ -217,15 +217,16 @@ const interview: Schema<"InterviewSession"> = {
 
 /** The same session as each screen expects to find it. */
 export function interviewIn(state: string): Schema<"InterviewSession"> {
+  const session: Schema<"InterviewSession"> = { ...interview, state };
+  // A session that has not sealed has no seal, and one that has not started
+  // has no cursor either.
+  if (state === "ready" || state === "in_progress") {
+    delete session.seal;
+  }
   if (state === "ready") {
-    const { seal: _seal, cursor: _cursor, ...ready } = interview;
-    return { ...ready, state };
+    delete session.cursor;
   }
-  if (state === "in_progress") {
-    const { seal: _seal, ...running } = interview;
-    return { ...running, state };
-  }
-  return { ...interview, state };
+  return session;
 }
 
 export const sessions = {

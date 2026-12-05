@@ -6,12 +6,7 @@ import { useState } from "react";
 import { ApiError } from "@/lib/api/client";
 import { Button } from "@/shared/components";
 
-import {
-  fetchDecisions,
-  recordDecision,
-  type DecisionRequest,
-  type ReviewDecision,
-} from "./api";
+import { fetchDecisions, recordDecision, type DecisionRequest } from "./api";
 
 /**
  * The decision panel: REV-03's screen half, below the evidence it is about.

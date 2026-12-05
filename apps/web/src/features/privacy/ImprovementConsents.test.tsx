@@ -107,7 +107,8 @@ describe("the improvement consents", () => {
 
   it("still names a consent whose dates the answer left out", async () => {
     // Both dates are optional in the contract; the row still says what it is.
-    const { given_at: _given, ...undated } = consent({ permitted: false });
+    const undated = consent({ permitted: false });
+    delete undated.given_at;
     vi.mocked(api.listImprovementConsents).mockResolvedValue([undated]);
     renderSection();
 

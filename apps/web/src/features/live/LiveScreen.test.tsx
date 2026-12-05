@@ -393,6 +393,73 @@ describe("noticing that nobody may be listening (RTC-07)", () => {
   });
 });
 
+describe("the engine comparison's latency probe (ICT-21)", () => {
+  const roomWithHandlers = () => {
+    const handlers = new Map<string, Set<unknown>>();
+    const room = {
+      localParticipant: {
+        identity: "user-1",
+        setMicrophoneEnabled: async () => undefined,
+      },
+      remoteParticipants: new Map(),
+      on(event: string, handler: unknown) {
+        if (!handlers.has(event)) handlers.set(event, new Set());
+        handlers.get(event)?.add(handler);
+        return room;
+      },
+      off(event: string, handler: unknown) {
+        handlers.get(event)?.delete(handler);
+        return room;
+      },
+    };
+    connectLive.mockResolvedValue({
+      room: room as unknown as LiveConnection["room"],
+      end: async () => undefined,
+    });
+    vi.mocked(liveApi.getInterview).mockResolvedValue({
+      id: "ses-1",
+      mode: "practice",
+      state: "in_progress",
+      config: {},
+    } as Awaited<ReturnType<typeof liveApi.getInterview>>);
+    vi.mocked(liveApi.sendEvents).mockResolvedValue({
+      accepted_sequence: 0,
+      outcomes: [],
+    });
+    return handlers;
+  };
+  const reader = () =>
+    (window as unknown as { __prepeetLatency?: unknown }).__prepeetLatency;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("runs in a harness build, for as long as the room does", async () => {
+    vi.stubEnv("NEXT_PUBLIC_LATENCY_PROBE", "true");
+    freshGrant();
+    const handlers = roomWithHandlers();
+
+    const { unmount } = render(<LiveScreen sessionId="ses-1" />);
+    await screen.findByRole("timer");
+    expect(handlers.get("trackSubscribed")?.size).toBeGreaterThan(0);
+    expect(reader()).toBeTypeOf("function");
+    unmount();
+
+    expect(reader()).toBeUndefined();
+  });
+
+  it("never runs in an ordinary build", async () => {
+    freshGrant();
+    roomWithHandlers();
+
+    render(<LiveScreen sessionId="ses-1" />);
+    await screen.findByRole("timer");
+
+    expect(reader()).toBeUndefined();
+  });
+});
+
 describe("leaving releases everything", () => {
   it("the end button confirms mode-aware, ends the connection, seals at the cursor, and lands on the receipt", async () => {
     freshGrant();

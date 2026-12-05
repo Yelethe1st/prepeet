@@ -19,6 +19,11 @@ import {
   type HealthRoom,
   type LiveHealth,
 } from "@/lib/rtc/health";
+import {
+  latencyProbeEnabled,
+  startLatencyProbe,
+  type ProbeRoom,
+} from "@/lib/rtc/latency-probe";
 import { Recovery, type RecoveryPhase } from "@/lib/rtc/recovery";
 import { claimLiveTab, type Claim } from "@/lib/rtc/tab-lock";
 import { Timeline } from "@/lib/rtc/timeline";
@@ -111,7 +116,12 @@ export function startLiveConnection({
       // stays on its plain connected state, which is at least honest.
       return;
     }
-    stopHealth.current = observeHealth(room as HealthRoom, "interviewer", {
+    // ICT-21's latency probe, in a harness build only. Started and stopped
+    // with the health watcher, since both live exactly as long as one room.
+    const stopProbe = latencyProbeEnabled()
+      ? startLatencyProbe(live.room as unknown as ProbeRoom, "interviewer")
+      : undefined;
+    const stopObserving = observeHealth(room as HealthRoom, "interviewer", {
       // No cancelled guard: every path that cancels stops this watcher
       // first, so a reading never arrives after the screen has gone.
       onChange: (next) => {
@@ -123,6 +133,10 @@ export function startLiveConnection({
         void timeline.current?.flush().catch(() => undefined);
       },
     });
+    stopHealth.current = () => {
+      stopObserving();
+      stopProbe?.();
+    };
   };
 
   // Opens the control timeline at the epoch the server says this

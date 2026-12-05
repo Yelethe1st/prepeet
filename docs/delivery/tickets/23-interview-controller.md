@@ -787,6 +787,32 @@ Nothing here has run against a live vendor yet. Still open: a first live session
 and cost per session; the browser probe; the measurements and transcript-fidelity comparison; and
 the questionnaire.
 
+**Browser latency probe, 2026-12-05.** `lib/rtc/latency-probe.ts` sits beside `health.ts` and is
+started and stopped with the health watcher, only in a build made with
+`NEXT_PUBLIC_LATENCY_PROBE=true`. An ordinary build never runs it, which is proven at the screen.
+It reads the RMS level of two tracks every 10ms through Web Audio analysers: the local microphone
+and the interviewer's subscribed audio. From those it records each reply's latency, from the last
+microphone sound to the first interviewer onset (two consecutive audible samples). The harness reads
+the report from `window.__prepeetLatency()`; it holds the count, each latency, p50 and p95
+(nearest rank), talk-overs and the sampling interval, and nothing else.
+
+Rules the tests pin:
+- The opening, and the interviewer resuming its own turn, are not replies.
+- A gap shorter than 250ms does not split one utterance.
+- While the interviewer is audible, the microphone is not read as the candidate, so the reply's
+  echo neither opens an answer nor reads as talk-over.
+- A reply that starts within 50ms of the candidate's last sound is talk-over, not a fast answer.
+
+Limits:
+- The interviewer's level is read before the output device, so the device's playback buffer is
+  not counted. That holds equally for both arms.
+- Resolution is about 20ms: one sample interval plus one 512-sample analyser window.
+- A cough after the answer ends shortens that reply's latency.
+
+The probe is the instrument, not the run. The real-stack harness that drives it (RTC-01's first
+box: Playwright with a fake microphone file against LiveKit, the agent and the platform) is not
+built, so no number has been taken yet.
+
 **Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
 [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md) ·
 [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md)

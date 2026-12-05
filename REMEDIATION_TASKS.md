@@ -130,7 +130,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
   - Acceptance: each at depth 4 or less; `make lint-py` and `make cover-py` pass.
   - Depends on: T-06
 
-- [ ] **T-15: Split the three largest React components**
+- [x] **T-15: Split the three largest React components** · Done: `DeliveryBody` 505 → 164 lines, `InterviewSurface` 641 → 298, `LiveScreen` 556 → under 273. Sections, single-concern hooks and the phase notices moved unchanged into sibling files (`DeliverySections.tsx`, `InterviewSurfaceParts.tsx`, `LiveScreenParts.tsx`). The live connection's body became `startLiveConnection`, a plain function the screen's effect calls with its original dependencies, because the React hooks linter rightly refuses a hook that writes to refs it is handed. All 1,371 web tests pass unedited, coverage 96.84 → 96.88%, and the 320px layout spec passes. `Wizard` (302 lines) was not one of the three and is left as found.
   - Finding: R2, S2 (`InterviewSurface` 641 lines, `LiveScreen` 556, `DeliveryBody` 505)
   - Severity: Medium · Effort: L
   - Files: `apps/web/src/features/live/InterviewSurface.tsx`, `apps/web/src/features/live/LiveScreen.tsx`,

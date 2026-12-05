@@ -49,7 +49,7 @@ class RetakeController:
         self.proposed: list[dict[str, object]] = []
         self.endings: list[str] = []
 
-    async def post(self, events: list[dict[str, object]]) -> None:
+    async def post(self, events: list[dict[str, object]], *, return_context: bool = False) -> None:
         """Accept what was said."""
         return None
 
@@ -66,7 +66,9 @@ class RetakeController:
             "fallbacks": {"opening": QUESTION},
         }
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Authorize, and stop owing a disclosure once it is given."""
         self.proposed.append(proposal)
         if proposal.get("action") == ACTION_GIVE_DISCLOSURE:

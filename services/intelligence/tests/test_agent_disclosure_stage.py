@@ -115,13 +115,15 @@ class _Interviewer:
 
 
 class _Timeline:
-    async def post(self, events: list[dict[str, object]]) -> None:
+    async def post(self, events: list[dict[str, object]], *, return_context: bool = False) -> None:
         return None
 
     async def context(self) -> dict[str, Any]:
         return AT_A_STAGE_BOUNDARY
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         return {"result": "accepted"}
 
 
@@ -178,13 +180,15 @@ class _RecordingController:
     def __init__(self) -> None:
         self.proposed: list[dict[str, object]] = []
 
-    async def post(self, events: list[dict[str, object]]) -> None:
+    async def post(self, events: list[dict[str, object]], *, return_context: bool = False) -> None:
         return None
 
     async def context(self) -> dict[str, Any]:
         return OWING_BOTH
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         self.proposed.append(proposal)
         return {
             "result": "accepted",

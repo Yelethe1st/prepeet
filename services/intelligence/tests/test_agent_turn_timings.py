@@ -33,7 +33,7 @@ class TimedController(FakeController):
         super().__init__()
         self._clock = clock
 
-    async def post(self, events: list[dict[str, object]]) -> None:
+    async def post(self, events: list[dict[str, object]], *, return_context: bool = False) -> None:
         """Posting takes POST_MS."""
         self._clock.advance(POST_MS)
         await super().post(events)
@@ -43,7 +43,9 @@ class TimedController(FakeController):
         self._clock.advance(CONTEXT_MS)
         return await super().context()
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Judging a proposal takes PROPOSE_MS."""
         self._clock.advance(PROPOSE_MS)
         return await super().propose(proposal)

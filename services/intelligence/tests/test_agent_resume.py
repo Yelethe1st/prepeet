@@ -58,7 +58,9 @@ class ProjectedTimeline(FakeTimeline):
         """The session as the platform holds it."""
         return dict(self._projection)
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Accept, as a session with room for the question would."""
         self.proposals.append(proposal)
         return {

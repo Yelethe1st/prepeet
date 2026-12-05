@@ -2,9 +2,13 @@
 
 Speaks the internal ingest surface (ADR-0019): a service bearer token, the
 session and the candidate identity from the room, and events without
-sequences, because the server assigns them. Built on the standard library
-so the agent's tests need no network stack; the request is small and
-infrequent enough that a blocking call in a thread is honest.
+sequences, because the server assigns them.
+
+The calls on a turn's path (posting events, proposing, reporting speech,
+ending) share one kept-alive aiohttp session per conversation (ICT-17,
+ADR-0023): a fresh connection per call was a TCP handshake on every step of
+every reply. The startup reads (brief, context) stay on the standard library,
+because they run once or as a fallback and need no session.
 """
 
 from __future__ import annotations
@@ -15,6 +19,8 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+
+import aiohttp
 
 
 class TimelineRefusedError(Exception):
@@ -50,6 +56,14 @@ class PlatformTimeline:
     def __init__(self, target: TimelineTarget) -> None:
         """Bind to one session's target."""
         self._target = target
+        self._session: aiohttp.ClientSession | None = None
+        self._session_loop: asyncio.AbstractEventLoop | None = None
+
+    async def aclose(self) -> None:
+        """Close the kept-alive connection; call when the conversation ends."""
+        if self._session is not None and not self._session.closed:
+            await self._session.close()
+        self._session = None
 
     @property
     def url(self) -> str:
@@ -63,11 +77,24 @@ class PlatformTimeline:
         base = self._target.api_url.rstrip("/")
         return f"{base}/api/v1/internal/interviews/{self._target.session_id}/end"
 
-    async def post(self, events: list[dict[str, object]]) -> None:
-        """Land one batch. Raises TimelineRefusedError on any non-200 answer."""
-        await asyncio.to_thread(self._post_blocking, events)
+    async def post(
+        self, events: list[dict[str, object]], *, return_context: bool = False
+    ) -> dict[str, object]:
+        """Land one batch and answer the acknowledgment.
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+        With return_context the acknowledgment carries the controller context
+        as it stands after this batch folds (ICT-17), which saves the read the
+        conversation would otherwise make right after a turn boundary. Raises
+        TimelineRefusedError on any non-200 answer.
+        """
+        body: dict[str, object] = {"candidate_id": self._target.candidate_id, "events": events}
+        if return_context:
+            body["return_context"] = True
+        return await self._send(self.url, body)
+
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Submit one typed proposal and answer what Go decided.
 
         The only route from a model to a candidate's ears. Nothing here is
@@ -79,8 +106,18 @@ class PlatformTimeline:
         while the model was thinking and the agent recomputes, while
         `refused_terminal` means it will never be admissible and the agent
         falls back to an approved template.
+
+        With claim_for_speech an accepted directive is also claimed in the
+        same transaction (ICT-17), and the answer's `claimed` says whether this
+        caller is the one to speak it.
         """
-        return await asyncio.to_thread(self._propose_blocking, proposal)
+        base = self._target.api_url.rstrip("/")
+        body: dict[str, object] = {"candidate_id": self._target.candidate_id, "proposal": proposal}
+        if claim_for_speech:
+            body["claim_for_speech"] = True
+        return await self._send(
+            f"{base}/api/v1/internal/interviews/{self._target.session_id}/proposals", body
+        )
 
     async def context(self) -> dict[str, object]:
         """Re-read the controller's projection as it now stands.
@@ -112,8 +149,14 @@ class PlatformTimeline:
         caller got it. A worker that did not claim must not speak: that is
         what stops a redelivered directive reaching the candidate twice.
         """
-        return await asyncio.to_thread(
-            self._report_speech_blocking, directive_id, event, heard_text
+        base = self._target.api_url.rstrip("/")
+        body: dict[str, object] = {"candidate_id": self._target.candidate_id, "event": event}
+        if heard_text:
+            body["heard_text"] = heard_text
+        return await self._send(
+            f"{base}/api/v1/internal/interviews/"
+            f"{self._target.session_id}/directives/{directive_id}/speech",
+            body,
         )
 
     async def end(self, reason: str) -> None:
@@ -129,63 +172,32 @@ class PlatformTimeline:
         seals at what is accepted now, which is what puts a final segment
         landing during the request under the seal rather than after it.
         """
-        await asyncio.to_thread(self._end_blocking, reason)
-
-    def _post_blocking(self, events: list[dict[str, object]]) -> None:
-        self._send(
-            self.url,
-            {"candidate_id": self._target.candidate_id, "events": events},
+        await self._send(
+            self.end_url, {"candidate_id": self._target.candidate_id, "reason": reason}
         )
 
-    def _end_blocking(self, reason: str) -> None:
-        self._send(
-            self.end_url,
-            {"candidate_id": self._target.candidate_id, "reason": reason},
-        )
+    def _client(self) -> aiohttp.ClientSession:
+        """The kept-alive session for this conversation's event loop.
 
-    def _propose_blocking(self, proposal: dict[str, object]) -> dict[str, object]:
-        base = self._target.api_url.rstrip("/")
-        return self._send(
-            f"{base}/api/v1/internal/interviews/{self._target.session_id}/proposals",
-            {"candidate_id": self._target.candidate_id, "proposal": proposal},
-        )
+        Recreated if the loop changed, because an aiohttp session belongs to
+        the loop it was made on; the agent runs one loop, and tests run one
+        per call.
+        """
+        loop = asyncio.get_running_loop()
+        if self._session is None or self._session.closed or self._session_loop is not loop:
+            self._session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=10),
+                headers={"Authorization": f"Bearer {self._target.service_token}"},
+            )
+            self._session_loop = loop
+        return self._session
 
-    def _report_speech_blocking(
-        self, directive_id: str, event: str, heard_text: str
-    ) -> dict[str, object]:
-        base = self._target.api_url.rstrip("/")
-        body: dict[str, object] = {
-            "candidate_id": self._target.candidate_id,
-            "event": event,
-        }
-        if heard_text:
-            body["heard_text"] = heard_text
-        return self._send(
-            f"{base}/api/v1/internal/interviews/"
-            f"{self._target.session_id}/directives/{directive_id}/speech",
-            body,
-        )
-
-    def _send(self, url: str, body: dict[str, object]) -> dict[str, object]:
+    async def _send(self, url: str, body: dict[str, object]) -> dict[str, object]:
         """POST one document to the internal surface, raising on any refusal."""
-        request = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode(),
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self._target.service_token}",
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=10) as response:
-                raw = response.read()
-        except urllib.error.HTTPError as error:
-            try:
-                detail = error.read().decode(errors="replace")
-            except OSError:
-                detail = ""
-            raise TimelineRefusedError(error.code, detail) from error
+        async with self._client().post(url, json=body) as response:
+            raw = await response.read()
+            if response.status >= 400:
+                raise TimelineRefusedError(response.status, raw.decode(errors="replace"))
         if not raw:
             return {}
         try:

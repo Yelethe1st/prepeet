@@ -91,10 +91,12 @@ class _Controller:
     async def context(self) -> dict[str, Any]:
         return self._serves
 
-    async def post(self, events: list[dict[str, object]]) -> None:
+    async def post(self, events: list[dict[str, object]], *, return_context: bool = False) -> None:
         return None
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         return {"result": "accepted"}
 
 

@@ -300,6 +300,9 @@ class Conversation:
         # moment it closed (ICT-16). None before the first answer and after
         # each reply has been heard.
         self._timing: _TurnTiming | None = None
+        # The controller context a boundary's acknowledgment brought back,
+        # until the next refresh uses it or another post makes it stale.
+        self._boundary_context: dict[str, object] | None = None
         # Assembly runs under the projection's pacing, or the platform's
         # defaults where there is none. Unlike interruption there is no safe
         # "off": an assembler with no tolerance closes the answer the instant
@@ -387,9 +390,15 @@ class Conversation:
         authorized. A stale projection costs a refused proposal; an absent one
         costs the guarantee the controller exists for.
         """
-        started = self._clock.now_ms()
-        fetched = await self._controller.context()
-        self._lap("context", started)
+        if self._boundary_context is not None:
+            # Already in hand from the boundary that closed the answer, and
+            # nothing has been posted since, so it is the state as it is.
+            fetched: dict[str, object] = self._boundary_context
+            self._boundary_context = None
+        else:
+            started = self._clock.now_ms()
+            fetched = await self._controller.context()
+            self._lap("context", started)
         if fetched:
             self._context = dict(fetched)
             # Told, rather than left to share a dictionary. This used to
@@ -617,7 +626,12 @@ class Conversation:
             authorized = str(directive.get("content") or turn.text)
             turn = replace(turn, text=authorized)
         directive_id = str(directive.get("directive_id")) if directive else ""
-        if directive_id:
+        claimed_with_proposal = directive.get("claimed") if directive else None
+        if directive_id and claimed_with_proposal is False:
+            # Claimed in the proposal's own transaction by another worker.
+            # Speaking anyway is how a candidate hears the same question twice.
+            return
+        if directive_id and claimed_with_proposal is None:
             started = self._clock.now_ms()
             claim = await self._controller.report_speech(directive_id, "started")
             self._lap("claim", started)
@@ -647,7 +661,7 @@ class Conversation:
         # interrupted answers a duration and everything below is unchanged.
         heard, duration_ms, interrupted = _heard(turn.text, spoken)
         segment = spoken_segment(heard, start_ms, duration_ms)
-        await self._timeline.post(
+        await self._post(
             [
                 _event(
                     "transcript.segment.final",
@@ -855,7 +869,7 @@ class Conversation:
         candidate spent not speaking, whatever the wall clock did in between.
         """
         event = _event("transcript.segment.final", segment_payload(heard))
-        await self._timeline.post([event])
+        await self._post([event])
 
         closed: list[CandidateTurn] = []
 
@@ -905,7 +919,7 @@ class Conversation:
         The answer closed now, so this is where its reply's timing starts.
         """
         closed_at = self._clock.now_ms()
-        await self._timeline.post(
+        ack = await self._post(
             [
                 _event(
                     "turn.boundary",
@@ -920,8 +934,14 @@ class Conversation:
                         "effective_silence_ms": turn.effective_silence_ms,
                     },
                 )
-            ]
+            ],
+            return_context=self._controlled,
         )
+        # The context after this boundary folded, when the platform sent it
+        # (ICT-17): the read the reply would otherwise make next.
+        returned = ack.get("context") if isinstance(ack, dict) else None
+        if isinstance(returned, dict) and returned:
+            self._boundary_context = cast(dict[str, object], dict(returned))
         timing = _TurnTiming(
             closed_at_ms=closed_at,
             speech_end_ms=turn.end_ms,
@@ -929,6 +949,15 @@ class Conversation:
         )
         timing.add("answer_closed_to_boundary", self._clock.now_ms() - closed_at)
         self._timing = timing
+
+    async def _post(
+        self, events: list[dict[str, object]], *, return_context: bool = False
+    ) -> dict[str, object] | None:
+        """Post to the timeline. Any post makes a held boundary context stale."""
+        self._boundary_context = None
+        if return_context:
+            return await self._timeline.post(events, return_context=True)
+        return await self._timeline.post(events)
 
     def _lap(self, step: str, started_ms: int) -> None:
         """Charge the time since started_ms to one step of the pending reply."""
@@ -938,8 +967,12 @@ class Conversation:
     async def _propose(self, turn: Turn) -> dict[str, object]:
         """Submit a proposal, timing the round trip to Go (ICT-16)."""
         started = self._clock.now_ms()
-        outcome = await self._controller.propose(self._proposal(turn))
+        outcome = await self._controller.propose(self._proposal(turn), claim_for_speech=True)
         self._lap("propose", started)
+        directive = outcome.get("directive")
+        if isinstance(directive, dict) and isinstance(outcome.get("claimed"), bool):
+            # Carried on the directive, because that is what reaches _say.
+            outcome = {**outcome, "directive": {**directive, "claimed": outcome["claimed"]}}
         return outcome
 
     async def _decide(self, candidate_said: str) -> Turn | None:
@@ -1155,7 +1188,7 @@ class Conversation:
             return
         cursor = self._context.get("based_on_cursor")
         if isinstance(cursor, int) and cursor > 0:
-            await self._timeline.post([_event("agent.resumed", {"cursor": cursor})])
+            await self._post([_event("agent.resumed", {"cursor": cursor})])
 
     def _take_up(self) -> tuple[str, str]:
         """Decide how to enter the interview, restoring what it already holds.

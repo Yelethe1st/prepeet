@@ -316,7 +316,11 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         elif signal == "push_to_talk_released":
             conversation.push_to_talk_released()
 
-    await conversation.run()
+    try:
+        await conversation.run()
+    finally:
+        # The conversation's kept-alive connection to the platform (ICT-17).
+        await timeline.aclose()
 
 
 _CONTROLLER_SIGNALS = frozenset({"done_answering", "push_to_talk_released"})

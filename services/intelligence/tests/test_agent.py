@@ -128,11 +128,13 @@ class FakeTimeline:
         self._outcome = outcome or {}
         self.claims_refused = False
 
-    async def post(self, events: list[dict[str, object]]) -> None:
+    async def post(self, events: list[dict[str, object]], *, return_context: bool = False) -> None:
         """Keep the batch."""
         self.batches.append(events)
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Keep the proposal and answer what the platform decided."""
         self.proposals.append(proposal)
         return self._outcome
@@ -357,7 +359,7 @@ class FakeController(FakeTimeline):
         # by the digest check even if it somehow guessed the cursor.
         return f"sha256:state-{self.cursor}"
 
-    async def post(self, events: list[dict[str, object]]) -> None:
+    async def post(self, events: list[dict[str, object]], *, return_context: bool = False) -> None:
         """Fold the batch, advancing the cursor per event as the server does."""
         await super().post(events)
         self.cursor += len(events)
@@ -370,7 +372,9 @@ class FakeController(FakeTimeline):
             "expected_state_digest": self._digest(),
         }
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Judge the proposal against the state as it now stands."""
         self.proposals.append(proposal)
         if (
@@ -396,7 +400,9 @@ class FakeRacingController(FakeController):
         super().__init__()
         self.raced = False
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Let a pause land between the agent's read and its proposal."""
         if not self.raced:
             self.raced = True
@@ -1204,7 +1210,9 @@ class ObligatedController(FakeController):
             ]
         return base
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Judge the proposal against what is owed, then as the controller would."""
         if proposal["action"] == "give_obliged_disclosure":
             self.proposals.append(proposal)

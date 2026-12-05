@@ -249,8 +249,16 @@ class Interviewer(Protocol):
 class Timeline(Protocol):
     """The durable timeline the agent is the source of truth for."""
 
-    async def post(self, events: list[dict[str, object]]) -> None:
-        """Land a batch of control events; the server assigns sequences."""
+    async def post(
+        self, events: list[dict[str, object]], *, return_context: bool = False
+    ) -> dict[str, object] | None:
+        """Land a batch of control events; the server assigns sequences.
+
+        Answers the acknowledgment, which carries the controller context after
+        the fold when return_context asked for it (ICT-17). A timeline that
+        answers nothing, or no context, leaves the conversation to read the
+        context separately, as it always did.
+        """
         ...
 
     async def end(self, reason: str) -> None:
@@ -279,8 +287,15 @@ class ControllerTimeline(Timeline, Protocol):
     declares the set so that absence is a type error.
     """
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
-        """Submit one typed proposal; the answer authorizes speech or refuses."""
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
+        """Submit one typed proposal; the answer authorizes speech or refuses.
+
+        With claim_for_speech an accepted directive is claimed in the same call
+        (ICT-17) and the answer's `claimed` says whether to speak it. An answer
+        without `claimed` leaves the conversation to claim separately.
+        """
         ...
 
     async def report_speech(

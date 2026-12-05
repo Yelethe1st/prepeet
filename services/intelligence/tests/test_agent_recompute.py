@@ -43,7 +43,9 @@ class MovingTimeline(FakeTimeline):
         self.cursor += 1
         return {**LIVE_CONTEXT, "based_on_cursor": self.cursor, "obligations_owed": []}
 
-    async def propose(self, proposal: dict[str, object]) -> dict[str, object]:
+    async def propose(
+        self, proposal: dict[str, object], *, claim_for_speech: bool = False
+    ) -> dict[str, object]:
         """Answer the next scripted outcome, or accept."""
         self.proposals.append(proposal)
         if self._outcomes:

@@ -259,15 +259,9 @@ func (d *documents) ReviewFact(ctx context.Context, request prepeetapi.ReviewFac
 }
 
 func (d *documents) authenticated(ctx context.Context) (Principal, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refused := d.authentication.rejectedSession(ctx)
-		return Principal{}, &refused
-	}
-	principal, err := d.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		refused := d.authentication.failed(ctx, err)
-		return Principal{}, &refused
+	principal, refused := d.authentication.signedIn(ctx)
+	if refused != nil {
+		return Principal{}, refused
 	}
 	return principal, nil
 }

@@ -84,16 +84,9 @@ type appealHandlers struct {
 // the campaign is what makes those routes work and what makes an assignment
 // mean something.
 func (h *appealHandlers) callerIn(ctx context.Context, campaignID string) (Principal, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return Principal{}, &refusal
-	}
-	principal, err := h.authentication.identity.AuthorizeIn(
-		ctx, presented, requiredCapabilityFrom(ctx), campaignID)
-	if err != nil {
-		refusal := h.authentication.failed(ctx, err)
-		return Principal{}, &refusal
+	principal, refused := h.authentication.authorizeIn(ctx, requiredCapabilityFrom(ctx), campaignID)
+	if refused != nil {
+		return Principal{}, refused
 	}
 	return principal, nil
 }

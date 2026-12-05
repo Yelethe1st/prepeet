@@ -24,15 +24,9 @@ import (
 // authorization for the operation's own capability (so a step-up the
 // capability requires is enforced here), or answers the refusal to send.
 func (i *interviews) authorizedCaller(ctx context.Context) (string, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := i.authentication.rejectedSession(ctx)
-		return "", &refusal
-	}
-	principal, err := i.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		refusal := i.authentication.failed(ctx, err)
-		return "", &refusal
+	principal, refused := i.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return "", refused
 	}
 	return principal.UserID, nil
 }

@@ -99,15 +99,9 @@ type campaignHandlers struct {
 // caller authorizes the request with the capability the contract declares and
 // answers the principal, or the refusal to return.
 func (h *campaignHandlers) caller(ctx context.Context) (Principal, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return Principal{}, &refusal
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		refusal := h.authentication.failed(ctx, err)
-		return Principal{}, &refusal
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return Principal{}, refused
 	}
 	return principal, nil
 }
@@ -120,16 +114,9 @@ func (h *campaignHandlers) caller(ctx context.Context) (Principal, *failure) {
 // follows is still there and still load-bearing; this is the line of defence
 // it was previously standing in for on its own.
 func (h *campaignHandlers) callerIn(ctx context.Context, campaignID string) (Principal, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return Principal{}, &refusal
-	}
-	principal, err := h.authentication.identity.AuthorizeIn(
-		ctx, presented, requiredCapabilityFrom(ctx), campaignID)
-	if err != nil {
-		refusal := h.authentication.failed(ctx, err)
-		return Principal{}, &refusal
+	principal, refused := h.authentication.authorizeIn(ctx, requiredCapabilityFrom(ctx), campaignID)
+	if refused != nil {
+		return Principal{}, refused
 	}
 	return principal, nil
 }

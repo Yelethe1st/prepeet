@@ -843,13 +843,9 @@ type interviews struct {
 
 // CreateInterview creates a practice session from a catalogue selection.
 func (i *interviews) CreateInterview(ctx context.Context, request prepeetapi.CreateInterviewRequestObject) (prepeetapi.CreateInterviewResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	// The contract's enum names practice alone, and the check is enforced
@@ -1022,13 +1018,9 @@ func interviewSessionBody(session InterviewSession) (prepeetapi.InterviewSession
 
 // GetInterview answers one session for the prepare screen.
 func (i *interviews) GetInterview(ctx context.Context, request prepeetapi.GetInterviewRequestObject) (prepeetapi.GetInterviewResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	session, err := i.flows.GetPractice(ctx, principal.UserID, request.SessionID.String())
@@ -1047,13 +1039,9 @@ func (i *interviews) GetInterview(ctx context.Context, request prepeetapi.GetInt
 
 // StartInterview starts a ready session and answers with its room grant.
 func (i *interviews) StartInterview(ctx context.Context, request prepeetapi.StartInterviewRequestObject) (prepeetapi.StartInterviewResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	var adjustments *SessionAdjustments
@@ -1094,13 +1082,9 @@ func (i *interviews) StartInterview(ctx context.Context, request prepeetapi.Star
 // ResumeInterview opens the next connection attempt for a dropped session
 // and answers with the recovery cursor and a fresh room grant.
 func (i *interviews) ResumeInterview(ctx context.Context, request prepeetapi.ResumeInterviewRequestObject) (prepeetapi.ResumeInterviewResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	resumed, err := i.flows.ResumePractice(ctx, principal.UserID, request.SessionID.String())
@@ -1158,13 +1142,9 @@ type BriefView struct {
 
 // CreateRedo creates the retake session for one of the caller's answers.
 func (i *interviews) CreateRedo(ctx context.Context, request prepeetapi.CreateRedoRequestObject) (prepeetapi.CreateRedoResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	created, err := i.flows.CreateRedo(ctx, principal.UserID, request.SessionID.String(), request.TurnID)
 	if err != nil {
@@ -1313,13 +1293,9 @@ func (i *interviews) IngestServiceEvents(ctx context.Context, request prepeetapi
 
 // IngestControlEvents accepts a control event batch.
 func (i *interviews) IngestControlEvents(ctx context.Context, request prepeetapi.IngestControlEventsRequestObject) (prepeetapi.IngestControlEventsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	events := make([]ControlEventIn, 0, len(request.Body.Events))
@@ -1356,13 +1332,9 @@ func (i *interviews) IngestControlEvents(ctx context.Context, request prepeetapi
 
 // ReplayControlEvents answers the timeline after a cursor.
 func (i *interviews) ReplayControlEvents(ctx context.Context, request prepeetapi.ReplayControlEventsRequestObject) (prepeetapi.ReplayControlEventsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	afterEpoch, afterSequence := 0, 0
@@ -1417,13 +1389,9 @@ func (i *interviews) ReplayControlEvents(ctx context.Context, request prepeetapi
 
 // CompleteInterview seals the session.
 func (i *interviews) CompleteInterview(ctx context.Context, request prepeetapi.CompleteInterviewRequestObject) (prepeetapi.CompleteInterviewResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	receipt, err := i.flows.CompleteInterview(ctx, principal.UserID, request.SessionID.String(),
@@ -1677,13 +1645,9 @@ func (i *interviews) EndInterviewAsService(ctx context.Context, request prepeeta
 // something different to the person asking and only one of them is a
 // fault: "you chose not to record this" is a promise kept.
 func (i *interviews) GetRecording(ctx context.Context, request prepeetapi.GetRecordingRequestObject) (prepeetapi.GetRecordingResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	recording, err := i.flows.Recording(ctx, principal.UserID, request.SessionID.String())
@@ -1716,13 +1680,9 @@ func (i *interviews) GetRecording(ctx context.Context, request prepeetapi.GetRec
 
 // GetTranscript answers the assembled transcript.
 func (i *interviews) GetTranscript(ctx context.Context, request prepeetapi.GetTranscriptRequestObject) (prepeetapi.GetTranscriptResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	transcript, err := i.flows.Transcript(ctx, principal.UserID, request.SessionID.String())
@@ -1787,13 +1747,9 @@ func (i *interviews) GetTranscript(ctx context.Context, request prepeetapi.GetTr
 
 // GetResults answers the stored evaluation with sufficiency and coverage.
 func (i *interviews) GetResults(ctx context.Context, request prepeetapi.GetResultsRequestObject) (prepeetapi.GetResultsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	result, err := i.flows.Results(ctx, principal.UserID, request.SessionID.String())
@@ -1970,13 +1926,9 @@ func (i *interviews) GetResults(ctx context.Context, request prepeetapi.GetResul
 
 // GetDeliveryBaseline answers the caller's personal delivery ranges.
 func (i *interviews) GetDeliveryBaseline(ctx context.Context, _ prepeetapi.GetDeliveryBaselineRequestObject) (prepeetapi.GetDeliveryBaselineResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	baseline, err := i.flows.DeliveryBaseline(ctx, principal.UserID)
 	if err != nil {
@@ -2004,13 +1956,9 @@ func (i *interviews) GetDeliveryBaseline(ctx context.Context, _ prepeetapi.GetDe
 
 // GetDelivery answers the stored delivery analysis.
 func (i *interviews) GetDelivery(ctx context.Context, request prepeetapi.GetDeliveryRequestObject) (prepeetapi.GetDeliveryResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	delivery, err := i.flows.Delivery(ctx, principal.UserID, request.SessionID.String())
 	if err != nil {
@@ -2077,13 +2025,9 @@ func insightVerdicts(given []InsightVerdictView) *[]prepeetapi.InsightVerdict {
 // about the coaching, not a way to edit it, and returning the coaching again
 // would suggest otherwise.
 func (i *interviews) RecordInsightFeedback(ctx context.Context, request prepeetapi.RecordInsightFeedbackRequestObject) (prepeetapi.RecordInsightFeedbackResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	if request.Body == nil {
 		return i.authentication.failed(ctx, ErrFeedbackMissingBody), nil
@@ -2093,7 +2037,7 @@ func (i *interviews) RecordInsightFeedback(ctx context.Context, request prepeeta
 	if request.Body.Dimension != nil {
 		dimension = *request.Body.Dimension
 	}
-	err = i.flows.RecordInsightFeedback(ctx, principal.UserID, request.SessionID.String(),
+	err := i.flows.RecordInsightFeedback(ctx, principal.UserID, request.SessionID.String(),
 		InsightFeedbackInput{
 			Kind:      string(request.Body.InsightKind),
 			Key:       request.Body.InsightKey,
@@ -2110,13 +2054,9 @@ func (i *interviews) RecordInsightFeedback(ctx context.Context, request prepeeta
 
 // GetReview answers the derived coaching review.
 func (i *interviews) GetReview(ctx context.Context, request prepeetapi.GetReviewRequestObject) (prepeetapi.GetReviewResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	review, err := i.flows.Review(ctx, principal.UserID, request.SessionID.String())
@@ -2179,13 +2119,9 @@ func (i *interviews) GetReview(ctx context.Context, request prepeetapi.GetReview
 
 // ListMySessions answers the caller's whole session history.
 func (i *interviews) ListMySessions(ctx context.Context, _ prepeetapi.ListMySessionsRequestObject) (prepeetapi.ListMySessionsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	sessions, err := i.flows.MySessions(ctx, principal.UserID)
@@ -2210,12 +2146,8 @@ func (i *interviews) ListMySessions(ctx context.Context, _ prepeetapi.ListMySess
 
 // GetPracticeConsent answers the current consent text with its version.
 func (i *interviews) GetPracticeConsent(ctx context.Context, _ prepeetapi.GetPracticeConsentRequestObject) (prepeetapi.GetPracticeConsentResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	if _, err := i.authentication.identity.Lookup(ctx, presented); err != nil {
-		return i.authentication.failed(ctx, err), nil
+	if _, refused := i.authentication.signedIn(ctx); refused != nil {
+		return *refused, nil
 	}
 
 	consent, err := i.flows.PracticeConsent(ctx)
@@ -2327,13 +2259,9 @@ func jobDescriptionFrom(supplied *string) string {
 // GetRequirementOutcomes answers what a practice session showed about the
 // personal requirements it pinned.
 func (i *interviews) GetRequirementOutcomes(ctx context.Context, request prepeetapi.GetRequirementOutcomesRequestObject) (prepeetapi.GetRequirementOutcomesResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	outcomes, err := i.flows.RequirementOutcomes(ctx, principal.UserID, request.SessionID.String())
 	if err != nil {

@@ -83,15 +83,9 @@ type catalog struct {
 
 // catalogue authenticates and resolves the caller's view.
 func (c *catalog) catalogue(ctx context.Context) (CatalogueView, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refused := c.authentication.rejectedSession(ctx)
-		return CatalogueView{}, &refused
-	}
-	principal, err := c.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		refused := c.authentication.failed(ctx, err)
-		return CatalogueView{}, &refused
+	principal, refused := c.authentication.signedIn(ctx)
+	if refused != nil {
+		return CatalogueView{}, refused
 	}
 
 	view, err := c.source.Catalogue(ctx, principal.ActiveTenantID)

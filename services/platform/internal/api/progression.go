@@ -88,13 +88,9 @@ type progression struct {
 
 // GetMySkills answers every competency with the evidence behind it.
 func (p *progression) GetMySkills(ctx context.Context, _ prepeetapi.GetMySkillsRequestObject) (prepeetapi.GetMySkillsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return p.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := p.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return p.authentication.failed(ctx, err), nil
+	principal, refused := p.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	history, err := p.history.Skills(ctx, principal.UserID)
@@ -136,13 +132,9 @@ func (p *progression) GetMySkills(ctx context.Context, _ prepeetapi.GetMySkillsR
 
 // GetMyReadiness answers one reading per role.
 func (p *progression) GetMyReadiness(ctx context.Context, _ prepeetapi.GetMyReadinessRequestObject) (prepeetapi.GetMyReadinessResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return p.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := p.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return p.authentication.failed(ctx, err), nil
+	principal, refused := p.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	readings, err := p.history.Readiness(ctx, principal.UserID)

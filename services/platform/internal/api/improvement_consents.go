@@ -66,13 +66,9 @@ type improvementConsents struct {
 }
 
 func (i *improvementConsents) caller(ctx context.Context) (string, failure, bool) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return "", i.authentication.rejectedSession(ctx), false
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return "", i.authentication.failed(ctx, err), false
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return "", *refused, false
 	}
 	return principal.UserID, failure{}, true
 }

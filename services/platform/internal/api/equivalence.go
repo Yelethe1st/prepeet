@@ -72,15 +72,9 @@ type equivalenceHandlers struct {
 }
 
 func (h *equivalenceHandlers) caller(ctx context.Context) (Principal, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return Principal{}, &refusal
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		refusal := h.authentication.failed(ctx, err)
-		return Principal{}, &refusal
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return Principal{}, refused
 	}
 	return principal, nil
 }

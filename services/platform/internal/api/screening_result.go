@@ -160,14 +160,9 @@ func screeningStatus(outcome ScreeningOutcome) prepeetapi.ScreeningResultStatus 
 
 // GetScreeningResult serves the candidate their permitted view.
 func (h *screeningHandlers) GetScreeningResult(ctx context.Context, request prepeetapi.GetScreeningResultRequestObject) (prepeetapi.GetScreeningResultResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return refusal, nil
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return h.authentication.failed(ctx, err), nil
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	// ErrSessionMissing, for a session that is not the caller's own screening

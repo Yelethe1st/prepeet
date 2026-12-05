@@ -50,15 +50,9 @@ func (b *billingHandlers) usage(ctx context.Context) (TenantUsage, *failure) {
 		return TenantUsage{}, &refused
 	}
 
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refused := b.authentication.rejectedSession(ctx)
-		return TenantUsage{}, &refused
-	}
-	principal, err := b.authentication.identity.Authorize(ctx, presented, capability)
-	if err != nil {
-		refused := b.authentication.failed(ctx, err)
-		return TenantUsage{}, &refused
+	principal, refused := b.authentication.authorize(ctx, capability)
+	if refused != nil {
+		return TenantUsage{}, refused
 	}
 	answer, err := b.ledger.Usage(ctx, principal.ActiveTenantID)
 	if err != nil {

@@ -234,14 +234,9 @@ func (a *authentication) GetCurrentUser(ctx context.Context, _ prepeetapi.GetCur
 
 // ListMemberships answers which workspaces this person belongs to.
 func (a *authentication) ListMemberships(ctx context.Context, _ prepeetapi.ListMembershipsRequestObject) (prepeetapi.ListMembershipsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return a.rejectedSession(ctx), nil
-	}
-
-	principal, err := a.identity.Lookup(ctx, presented)
-	if err != nil {
-		return a.failed(ctx, err), nil
+	principal, refused := a.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	user, err := a.identity.Describe(ctx, principal.UserID)
@@ -792,14 +787,9 @@ func (a *authentication) CompleteOAuth(ctx context.Context, request prepeetapi.C
 func (a *authentication) SaveMyName(
 	ctx context.Context, request prepeetapi.SaveMyNameRequestObject,
 ) (prepeetapi.SaveMyNameResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return a.rejectedSession(ctx), nil
-	}
-
-	principal, err := a.identity.Lookup(ctx, presented)
-	if err != nil {
-		return a.failed(ctx, err), nil
+	principal, refused := a.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	first, last, err := a.identity.SaveName(

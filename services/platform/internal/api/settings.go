@@ -60,17 +60,12 @@ type settingsHandlers struct {
 // role name. A browser deciding would be a second copy of the authorization
 // rules, and the copy that drifts is the one nobody re-reads.
 func (s *settingsHandlers) GetTenantSettings(ctx context.Context, _ prepeetapi.GetTenantSettingsRequestObject) (prepeetapi.GetTenantSettingsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return s.authentication.rejectedSession(ctx), nil
-	}
-
 	// The capability the contract declares for this operation, which is the
 	// read one. Asking for manage here would put the page behind the authority
 	// to change it, which is the bug this ticket is about.
-	principal, err := s.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return s.authentication.failed(ctx, err), nil
+	principal, refused := s.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	current, err := s.settings.Current(ctx, principal.ActiveTenantID)
@@ -81,7 +76,7 @@ func (s *settingsHandlers) GetTenantSettings(ctx context.Context, _ prepeetapi.G
 	// A different question, and deliberately not an authorization: may this
 	// caller change what they are reading. Its answer is a boolean and never a
 	// refusal, which is why it does not go through Authorize.
-	editable := s.authentication.identity.Holds(ctx, presented, string(authz.TenantSettingsManage))
+	editable := s.authentication.identity.Holds(ctx, sessionTokenFromContext(ctx), string(authz.TenantSettingsManage))
 
 	body := prepeetapi.TenantSettings{
 		Version: current.Version, Editable: editable,
@@ -120,13 +115,9 @@ func requiredCapabilityFrom(ctx context.Context) string {
 // operation, so the read capability admits somebody to the page and to nothing
 // else.
 func (s *settingsHandlers) SaveTenantSettings(ctx context.Context, request prepeetapi.SaveTenantSettingsRequestObject) (prepeetapi.SaveTenantSettingsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return s.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := s.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return s.authentication.failed(ctx, err), nil
+	principal, refused := s.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	saved, err := s.settings.Save(ctx, principal.ActiveTenantID, principal.UserID, TenantSettings{

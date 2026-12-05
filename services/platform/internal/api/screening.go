@@ -219,14 +219,9 @@ func (f failure) VisitDeclineScreeningInvitationResponse(w http.ResponseWriter) 
 
 // StartScreeningSession begins the interview an accepted invitation admits.
 func (h *screeningHandlers) StartScreeningSession(ctx context.Context, request prepeetapi.StartScreeningSessionRequestObject) (prepeetapi.StartScreeningSessionResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return refusal, nil
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return h.authentication.failed(ctx, err), nil
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	input := ScreeningStart{

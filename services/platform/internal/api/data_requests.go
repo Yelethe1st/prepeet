@@ -81,15 +81,9 @@ type dataRequestHandlers struct {
 
 // person resolves the session to the person, or the refusal to send.
 func (h *dataRequestHandlers) person(ctx context.Context) (string, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return "", &refusal
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		refusal := h.authentication.failed(ctx, err)
-		return "", &refusal
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return "", refused
 	}
 	return principal.UserID, nil
 }

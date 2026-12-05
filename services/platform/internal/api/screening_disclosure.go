@@ -38,14 +38,9 @@ type DisclosurePurpose struct {
 // starting. Its refusals are the start's, because a disclosure for a session
 // the candidate cannot start is nothing to consent to.
 func (h *screeningHandlers) GetScreeningDisclosure(ctx context.Context, request prepeetapi.GetScreeningDisclosureRequestObject) (prepeetapi.GetScreeningDisclosureResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return refusal, nil
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return h.authentication.failed(ctx, err), nil
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	disclosure, err := h.invitations.Disclosure(ctx, principal.UserID, request.Params.CampaignID.String())

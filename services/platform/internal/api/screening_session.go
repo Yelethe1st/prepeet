@@ -28,14 +28,9 @@ type ScreeningSessionView struct {
 // else's, or a practice session, is ErrSessionMissing: existence is not
 // answered across candidates, nor across modes.
 func (h *screeningHandlers) GetScreeningSession(ctx context.Context, request prepeetapi.GetScreeningSessionRequestObject) (prepeetapi.GetScreeningSessionResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return refusal, nil
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return h.authentication.failed(ctx, err), nil
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	view, err := h.invitations.ScreeningSession(ctx, principal.UserID, request.SessionID.String())

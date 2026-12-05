@@ -137,13 +137,9 @@ type goals struct {
 
 // ListMyGoals answers the caller's goals and their standing.
 func (g *goals) ListMyGoals(ctx context.Context, _ prepeetapi.ListMyGoalsRequestObject) (prepeetapi.ListMyGoalsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return g.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := g.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return g.authentication.failed(ctx, err), nil
+	principal, refused := g.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	tracked, err := g.goals.MyGoals(ctx, principal.UserID)
@@ -166,13 +162,9 @@ func (g *goals) ListMyGoals(ctx context.Context, _ prepeetapi.ListMyGoalsRequest
 
 // CreateGoal sets a goal from a gap, a drill or a competency.
 func (g *goals) CreateGoal(ctx context.Context, request prepeetapi.CreateGoalRequestObject) (prepeetapi.CreateGoalResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return g.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := g.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return g.authentication.failed(ctx, err), nil
+	principal, refused := g.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	if request.Body == nil {
 		return g.authentication.failed(ctx, ErrGoalRequestEmpty), nil
@@ -203,13 +195,9 @@ func (g *goals) CreateGoal(ctx context.Context, request prepeetapi.CreateGoalReq
 
 // SetGoalStatus pauses, resumes or retires one goal.
 func (g *goals) SetGoalStatus(ctx context.Context, request prepeetapi.SetGoalStatusRequestObject) (prepeetapi.SetGoalStatusResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return g.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := g.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return g.authentication.failed(ctx, err), nil
+	principal, refused := g.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	if request.Body == nil {
 		return g.authentication.failed(ctx, ErrGoalRequestEmpty), nil
@@ -297,13 +285,9 @@ func (f failure) VisitGetMyPracticeCadenceResponse(w http.ResponseWriter) error 
 // not-found: having no history is a state, not an error, and the screen
 // says something kind about it rather than something broken.
 func (g *goals) GetMyPracticeCadence(ctx context.Context, _ prepeetapi.GetMyPracticeCadenceRequestObject) (prepeetapi.GetMyPracticeCadenceResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return g.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := g.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return g.authentication.failed(ctx, err), nil
+	principal, refused := g.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	cadence, err := g.goals.Cadence(ctx, principal.UserID)

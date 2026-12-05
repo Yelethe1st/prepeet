@@ -38,13 +38,9 @@ var ErrConfidenceInvalid = errors.New("api: a confidence rating is one to five, 
 // GetSessionConfidence answers the caller's own ratings for one of their
 // practice sessions.
 func (i *interviews) GetSessionConfidence(ctx context.Context, request prepeetapi.GetSessionConfidenceRequestObject) (prepeetapi.GetSessionConfidenceResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	confidence, err := i.flows.Confidence(ctx, principal.UserID, request.SessionID.String())
 	if err != nil {
@@ -63,13 +59,9 @@ func (i *interviews) GetSessionConfidence(ctx context.Context, request prepeetap
 // out-of-range answer is a validation failure with the rule in it rather
 // than a constraint error from the database.
 func (i *interviews) RateSessionConfidence(ctx context.Context, request prepeetapi.RateSessionConfidenceRequestObject) (prepeetapi.RateSessionConfidenceResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return i.authentication.rejectedSession(ctx), nil
-	}
-	principal, err := i.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return i.authentication.failed(ctx, err), nil
+	principal, refused := i.authentication.signedIn(ctx)
+	if refused != nil {
+		return *refused, nil
 	}
 	phase := string(request.Phase)
 	if request.Body == nil || request.Body.Rating < 1 || request.Body.Rating > 5 ||

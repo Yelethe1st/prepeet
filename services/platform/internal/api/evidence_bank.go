@@ -81,13 +81,9 @@ type evidenceBank struct {
 }
 
 func (e *evidenceBank) caller(ctx context.Context) (string, failure, bool) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return "", e.authentication.rejectedSession(ctx), false
-	}
-	principal, err := e.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return "", e.authentication.failed(ctx, err), false
+	principal, refused := e.authentication.signedIn(ctx)
+	if refused != nil {
+		return "", *refused, false
 	}
 	return principal.UserID, failure{}, true
 }

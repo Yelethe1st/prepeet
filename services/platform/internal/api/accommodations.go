@@ -57,14 +57,9 @@ type RecruiterAccommodations interface {
 
 // RequestAccommodation records the candidate's request.
 func (h *screeningHandlers) RequestAccommodation(ctx context.Context, request prepeetapi.RequestAccommodationRequestObject) (prepeetapi.RequestAccommodationResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return refusal, nil
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return h.authentication.failed(ctx, err), nil
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	accommodation, err := h.accommodations.RequestAccommodation(ctx,
@@ -80,14 +75,9 @@ func (h *screeningHandlers) RequestAccommodation(ctx context.Context, request pr
 
 // ListAccommodations answers the candidate's own requests.
 func (h *screeningHandlers) ListAccommodations(ctx context.Context, request prepeetapi.ListAccommodationsRequestObject) (prepeetapi.ListAccommodationsResponseObject, error) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refusal := h.authentication.rejectedSession(ctx)
-		return refusal, nil
-	}
-	principal, err := h.authentication.identity.Authorize(ctx, presented, requiredCapabilityFrom(ctx))
-	if err != nil {
-		return h.authentication.failed(ctx, err), nil
+	principal, refused := h.authentication.authorize(ctx, requiredCapabilityFrom(ctx))
+	if refused != nil {
+		return *refused, nil
 	}
 
 	accommodations, err := h.accommodations.ListAccommodations(ctx, principal.UserID, request.Params.CampaignID.String())

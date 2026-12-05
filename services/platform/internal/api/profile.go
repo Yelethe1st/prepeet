@@ -122,15 +122,9 @@ func (p *profile) SaveProfile(ctx context.Context, request prepeetapi.SaveProfil
 
 // authenticated resolves the session, or produces the refusal.
 func (p *profile) authenticated(ctx context.Context) (Principal, *failure) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refused := p.authentication.rejectedSession(ctx)
-		return Principal{}, &refused
-	}
-	principal, err := p.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		refused := p.authentication.failed(ctx, err)
-		return Principal{}, &refused
+	principal, refused := p.authentication.signedIn(ctx)
+	if refused != nil {
+		return Principal{}, refused
 	}
 	return principal, nil
 }

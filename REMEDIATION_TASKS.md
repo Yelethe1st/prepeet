@@ -63,7 +63,7 @@ Each task is done only when `make lint`, the type checkers, every test suite and
 
 ## Structure
 
-- [ ] **T-07: One caller resolver for the HTTP handlers**
+- [x] **T-07: One caller resolver for the HTTP handlers** · Done: `internal/api/caller.go` answers the three questions handlers ask (`signedIn`, `authorize`, `authorizeIn`); 53 inline blocks and the three `(string, failure, bool)` helpers now use them, rewritten by pattern so only the exact shapes changed. Five sites in `auth.go` keep reading the token because they act on the session itself (re-authenticate, revoke, switch workspace, describe it), not to identify the caller. No test changed; `internal/api`, isolation and `cmd/api` suites pass.
   - Finding: S4
   - Severity: Medium · Effort: M
   - Files: `services/platform/internal/api/*.go`

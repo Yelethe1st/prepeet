@@ -228,13 +228,9 @@ func (p *personalRequirements) EraseRequirement(ctx context.Context, request pre
 
 // caller answers the signed-in user, or the failure to send instead.
 func (p *personalRequirements) caller(ctx context.Context) (string, failure, bool) {
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		return "", p.authentication.rejectedSession(ctx), false
-	}
-	principal, err := p.authentication.identity.Lookup(ctx, presented)
-	if err != nil {
-		return "", p.authentication.failed(ctx, err), false
+	principal, refused := p.authentication.signedIn(ctx)
+	if refused != nil {
+		return "", *refused, false
 	}
 	return principal.UserID, failure{}, true
 }

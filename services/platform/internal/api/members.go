@@ -72,15 +72,9 @@ func (m *members) authorized(ctx context.Context) (Principal, *failure) {
 		return Principal{}, &refused
 	}
 
-	presented := sessionTokenFromContext(ctx)
-	if presented == "" {
-		refused := m.authentication.rejectedSession(ctx)
-		return Principal{}, &refused
-	}
-	principal, err := m.authentication.identity.Authorize(ctx, presented, capability)
-	if err != nil {
-		refused := m.authentication.failed(ctx, err)
-		return Principal{}, &refused
+	principal, refused := m.authentication.authorize(ctx, capability)
+	if refused != nil {
+		return Principal{}, refused
 	}
 	return principal, nil
 }

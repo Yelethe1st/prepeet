@@ -4794,6 +4794,14 @@ export interface components {
              * @description The room participant, the only identity the agent observes.
              */
             candidate_id: string;
+            /**
+             * @description Accept and claim the directive for speech in one transaction
+             *     (ICT-17, ADR-0023), so the agent need not report "started"
+             *     separately. The outcome's `claimed` says whether this caller won
+             *     the claim; a redelivery that finds the directive already speaking
+             *     is told it did not, exactly as a second "started" report is.
+             */
+            claim_for_speech?: boolean;
             proposal: {
                 schema_version: string;
                 /** Format: uuid */
@@ -4892,6 +4900,11 @@ export interface components {
              */
             detail?: string;
             directive?: components["schemas"]["AcceptedDirective"];
+            /**
+             * @description Present only when the submission asked to claim. True when this
+             *     caller is the one to speak the directive.
+             */
+            claimed?: boolean;
         };
         AcceptedDirective: {
             /** Format: uuid */
@@ -4959,6 +4972,13 @@ export interface components {
              *     cannot assert an authority it has no way of knowing.
              */
             candidate_id: string;
+            /**
+             * @description Answer the controller context as it stands after this batch
+             *     folds, in the acknowledgment (ICT-17, ADR-0023). It saves the
+             *     agent the separate context read it would otherwise make after
+             *     posting a turn boundary.
+             */
+            return_context?: boolean;
             events: {
                 /** Format: uuid */
                 event_id: string;
@@ -4989,6 +5009,15 @@ export interface components {
                 status: "accepted" | "duplicate" | "refused";
                 reason?: string;
             }[];
+            /**
+             * @description The controller context after the batch folded, when the service
+             *     batch asked for it with return_context. The same document the
+             *     context operation answers, versioned by its own schema_version.
+             *     Absent otherwise, and never sent to the browser.
+             */
+            context?: {
+                [key: string]: unknown;
+            };
         };
         ControlEventList: {
             events: {

@@ -7411,6 +7411,14 @@ components:
           type: string
           format: uuid
           description: The room participant, the only identity the agent observes.
+        claim_for_speech:
+          type: boolean
+          description: |
+            Accept and claim the directive for speech in one transaction
+            (ICT-17, ADR-0023), so the agent need not report "started"
+            separately. The outcome's `claimed` says whether this caller won
+            the claim; a redelivery that finds the directive already speaking
+            is told it did not, exactly as a second "started" report is.
         proposal:
           type: object
           required:
@@ -7539,6 +7547,11 @@ components:
             never carries raw provider text.
         directive:
           $ref: "#/components/schemas/AcceptedDirective"
+        claimed:
+          type: boolean
+          description: |
+            Present only when the submission asked to claim. True when this
+            caller is the one to speak the directive.
 
     AcceptedDirective:
       type: object
@@ -7620,6 +7633,13 @@ components:
             identity the agent can observe. Mode and tenant are not stated
             here: the server reads both from the session, so the agent
             cannot assert an authority it has no way of knowing.
+        return_context:
+          type: boolean
+          description: |
+            Answer the controller context as it stands after this batch
+            folds, in the acknowledgment (ICT-17, ADR-0023). It saves the
+            agent the separate context read it would otherwise make after
+            posting a turn boundary.
         events:
           type: array
           items:
@@ -7669,6 +7689,14 @@ components:
                 type: string
                 enum: [accepted, duplicate, refused]
               reason: { type: string }
+        context:
+          type: object
+          additionalProperties: true
+          description: |
+            The controller context after the batch folded, when the service
+            batch asked for it with return_context. The same document the
+            context operation answers, versioned by its own schema_version.
+            Absent otherwise, and never sent to the browser.
 
     ControlEventList:
       type: object

@@ -1246,3 +1246,33 @@ see.
 - [ ] The owner confirms or replaces this position.
 
 **Spec** [0012-livekit-carries-live-voice.md](../../architecture/decisions/0012-livekit-carries-live-voice.md)
+
+---
+
+### DEC-41 · Decide who may take part in the engine comparison, and what its sessions count for
+
+**Depends on** ADR-0012, ADR-0019 · **Blocks** ICT-21 · **Provisional** 2026-12-05
+
+ICT-21 sends real voices to a native speech-to-speech engine that the controller does not govern.
+Two questions have to be settled before anyone speaks to it: whose voice may go to that vendor, and
+whether an interview the controller did not run may shape a candidate's record.
+
+**Participants are people who opted into the study, never candidates in the ordinary flow.** Until
+the vendor's terms are on file beside ADR-0019 (zero retention, no training, UK or EU processing, a
+compatible processing agreement), the native arm runs only with the owner and team members who
+consent in writing. Students join only once those terms are recorded. The composed arm's providers
+have the same open item in ADR-0019, so the same gate applies to student sessions on both arms.
+
+**Study sessions are sealed and receipted, but do not count.** Their results do not enter skills,
+progression, goals or readiness, on either arm, so the comparison never changes a person's record
+and an ungoverned interview never becomes evidence. Their recordings and transcripts follow the
+practice retention schedule and are deletable on request like any other.
+
+Screening is excluded entirely. Nothing in this study runs under employer authority.
+
+**Done when**
+- [ ] The study's consent wording and the exclusion from progression are implemented and tested.
+- [ ] The owner confirms or replaces this position.
+
+**Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
+[data-classification.md](../../security/data-classification.md)

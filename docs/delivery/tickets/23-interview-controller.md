@@ -606,3 +606,77 @@ configured model before writing the test, rather than relying on remembered valu
 
 **Spec** [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md) ·
 [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md)
+
+---
+
+### ICT-21 · Compare the composed loop with a native speech-to-speech engine, before arguing about it
+
+**Depends on** ICT-16, DEC-41 · **Blocks** nothing
+
+ADR-0012 rejected a vendor's native realtime API (OpenAI Realtime, Gemini Live) as the foundation,
+and kept it as an engine that can join the same LiveKit room if measurement ever says the composed
+loop does not feel right. Nobody has measured it. This ticket runs both engines on the same plan,
+persona and participants, and records what each costs in feel, control, evidence and money, so the
+next argument about engines starts from numbers.
+
+It is an experiment, not a product path. The composed loop stays the default and the only engine a
+student meets outside the study. Nothing here weakens the rule that no model output is spoken
+before Go commits the directive; the native arm cannot keep that rule, which is exactly what it is
+there to measure.
+
+**The two arms**
+
+| | Composed (today) | Native |
+|---|---|---|
+| Hears and speaks | Deepgram, the configured model, Cartesia, behind the agent's ports | One vendor realtime model, through its livekit-agents plugin |
+| Who approves speech | Go, before any audio | Nobody; the model speaks directly |
+| Plan, time, coverage | Enforced by the controller | Given to the model as instructions, with tool calls to report coverage and request the end; Go records what it is told and enforces the hard deadline by ending the session |
+| Room, grants, recording | Ours | Ours, unchanged |
+
+**Done when**
+- [ ] `PREPEET_INTERVIEW_ENGINE` selects `composed` (the default) or one named native engine.
+      An incomplete choice is refused at start, by name, exactly as ADR-0019 refuses an incomplete
+      model choice. A session's engine is recorded on every turn's `model_version` and on
+      `interview.loop_metrics`, so no native turn can be mistaken for a controller turn.
+- [ ] The native arm runs only for sessions DEC-41 admits to the study, and its sessions are
+      treated as DEC-41 says, proven by tests at the seal and at the progression boundary.
+- [ ] One measurement is taken the same way for both arms: end of the candidate's speech to the
+      first audible interviewer frame, measured in the browser harness ADR-0012 names, from the
+      local microphone track and the remote audio track. ICT-16's agent-side steps are reported for
+      the composed arm alongside, not instead.
+- [ ] Each arm records, per session and as counts and durations only: median and p95 response
+      latency; interviewer talk-over and false barge-in counts; required disclosures delivered in
+      their pinned words; coverage obligations given an opportunity; follow-up limits and the time
+      limit respected; and cost per interview minute from provider usage. A test encodes the
+      derived document and proves it holds no transcript text.
+- [ ] Transcript fidelity is compared: for the native arm, the vendor's transcript against a
+      Deepgram transcript of the same egress recording, with word-level disagreement counted and
+      a sample read by a person.
+- [ ] Each participant answers the same short questionnaire after every session: how natural it
+      felt, whether they felt heard, whether the pacing suited them, and which they would practise
+      with again. Questions and answers are stored with the study, not with the candidate's record.
+- [ ] At least ten sessions per arm, same plan, persona role and duration, with each participant
+      taking both arms in counterbalanced order. The voices differ between arms and cannot be
+      matched; that is recorded as a limit of the study, not hidden.
+- [ ] A findings note in this ticket gives the numbers per arm and a recommendation. If it
+      recommends a native engine for any persona or shape, the recommendation is a proposed ADR
+      that names which ADR-0012 lock-in it accepts (turn-taking, voice, transcript authority,
+      tuning, the loss of a local path). If it does not, ADR-0012's escape-hatch paragraph is
+      amended with the measured result and a date.
+
+**Out of scope.** A hybrid that uses a native model in text-out mode behind our own TTS keeps the
+approval rule but gives back most of the latency it was chosen for; it is worth a ticket only if the
+findings say understanding, rather than speed, is where the composed loop loses.
+
+**Implementation notes.** The native engine is a second implementation of the conversation's entry
+point in `agent/worker.py`, selected at start, not a branch inside `Conversation`: the composed path
+must not grow conditions for an experiment. Use LiveKit's `AgentSession` with the vendor plugin for
+the native arm, and give it the pinned plan's stages, disclosures and limits as instructions plus two
+tools, `record_coverage` and `request_end`, that post the same events the composed arm would. Check
+each vendor's current documentation for its plugin, session limits, turn detection settings and EU
+processing options before writing the adapter, rather than relying on remembered values. The browser
+latency probe belongs beside `lib/rtc/health.ts` and runs only in the harness.
+
+**Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
+[ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md) ·
+[ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md)

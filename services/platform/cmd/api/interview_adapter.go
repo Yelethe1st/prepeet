@@ -15,6 +15,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/config"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/objectstore"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/realtime"
@@ -25,6 +26,9 @@ import (
 // the catalogue and the interview context, so the selection is validated
 // against the former before the latter ever hears about it.
 type interviewAdapter struct {
+	// profile is the deployment's operating profile (ADR-0025). Under
+	// practice no screening session is started, whatever reaches here.
+	profile   config.Profile
 	catalogue *catalog.Service
 	sessions  *interview.Store
 	registry  *content.Store
@@ -312,6 +316,9 @@ func (a interviewAdapter) recordImprovementConsent(ctx context.Context, userID, 
 // StartScreening runs the start command for the caller's own screening
 // session under the employer's tenant, where the quota it reserves lives.
 func (a interviewAdapter) StartScreening(ctx context.Context, userID, sessionID string) (api.StartedInterview, error) {
+	if !a.profile.OffersScreening() {
+		return api.StartedInterview{}, api.ErrScreeningNotOffered
+	}
 	session, err := a.screeningOwned(ctx, userID, sessionID)
 	if err != nil {
 		return api.StartedInterview{}, err

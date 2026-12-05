@@ -29,6 +29,18 @@ type authentication struct {
 	// limits counts attempts at the endpoints an attacker gets unlimited
 	// tries at (SEC-10).
 	limits limits
+	// operating is the deployment's profile, and employer what the practice
+	// profile switches off (ADR-0025). The session view withholds employer
+	// capabilities under practice, so no interface offers a control that is
+	// gone.
+	operating config.Profile
+	employer  profileSurface
+}
+
+// offering is the user as the profile lets the session view describe them.
+func (a *authentication) offering(user User) User {
+	user.Capabilities = offered(a.operating, a.employer, user.Capabilities)
+	return user
 }
 
 // Register creates an account, and says the same thing either way.
@@ -222,7 +234,7 @@ func (a *authentication) GetCurrentUser(ctx context.Context, _ prepeetapi.GetCur
 	// authority without any indication of which workspace it applied to.
 	user.ActiveTenantID = principal.ActiveTenantID
 
-	body, err := currentUserBody(user)
+	body, err := currentUserBody(a.offering(user))
 	if err != nil {
 		return a.failed(ctx, err), nil
 	}
@@ -244,7 +256,7 @@ func (a *authentication) ListMemberships(ctx context.Context, _ prepeetapi.ListM
 		return a.failed(ctx, err), nil
 	}
 
-	body, err := currentUserBody(user)
+	body, err := currentUserBody(a.offering(user))
 	if err != nil {
 		return a.failed(ctx, err), nil
 	}
@@ -512,6 +524,9 @@ var (
 // domainRefusals are the product's own refusals, asked before the rate
 // limits and the identity errors, as they were in the switch.
 var domainRefusals = []refusal{
+	// ADR-0025: a screen-mode session under the practice profile.
+	{err: ErrScreeningNotOffered, status: http.StatusForbidden, code: "SCREENING_NOT_OFFERED",
+		message: "This service does not offer screening interviews."},
 	{err: ErrDocumentMissing, status: http.StatusNotFound, code: notFound,
 		message: "There is no document at that identifier."},
 	{err: ErrFactMissing, status: http.StatusNotFound, code: notFound,

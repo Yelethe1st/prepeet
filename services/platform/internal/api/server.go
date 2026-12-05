@@ -88,6 +88,9 @@ type ServerConfig struct {
 	// Appeals serves REV-06's re-review workflow.
 	Appeals     Appeals
 	Environment config.Environment
+	// Profile is what this deployment offers (ADR-0025). Unset behaves as
+	// screening, so every existing caller is unchanged.
+	Profile config.Profile
 	// WebOrigin is the scheme and host this deployment's application is served
 	// from, such as https://app.prepeet.com.
 	//
@@ -510,6 +513,13 @@ func contractMiddlewares(cfg ServerConfig, auth *authentication) ([]prepeetapi.S
 	if err != nil {
 		return nil, err
 	}
+	// ADR-0025. Read here, where the gate is built, so an untagged operation
+	// stops the server; the session view reads the same surface through auth.
+	employer, err := employerSurface()
+	if err != nil {
+		return nil, err
+	}
+	auth.operating, auth.employer = cfg.Profile, employer
 
 	// Which reads are events. Refused at construction rather than at the first
 	// read, for the same reason: a contract declaring an audit the deployment
@@ -528,5 +538,8 @@ func contractMiddlewares(cfg ServerConfig, auth *authentication) ([]prepeetapi.S
 		auditSensitiveReads(cfg.SensitiveReads, cfg.Identity, auditable, cfg.Environment),
 		requireCaller(auth, declarations, cfg.AgentToken),
 		carryCredentials(cfg.TrustProxyHeaders, required),
+		// Last, so outermost: an employer operation under practice is not
+		// found before anything authenticates it (ADR-0025).
+		profileGate(cfg.Profile, employer, auth),
 	}, nil
 }

@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +64,9 @@ type Config struct {
 	// Environment names the deployment. Behaviour that differs by environment
 	// reads this rather than sniffing hostnames.
 	Environment Environment
+	// Profile is what the deployment offers: screening (everything) or
+	// practice (no employer surface). ADR-0025.
+	Profile Profile
 	// DatabaseURL is the PostgreSQL connection string. It has no default: a
 	// default would let a process start pointed at nothing and fail later,
 	// further from the cause.
@@ -359,9 +361,8 @@ func Load(lookup Lookup) (Config, error) {
 	}
 	cfg.TraceSampleRatio = ratio
 
-	if !slices.Contains(environments, cfg.Environment) {
-		return Config{}, fmt.Errorf("config: PREPEET_ENVIRONMENT is %q, want one of %v",
-			cfg.Environment, environments)
+	if err := cfg.readNames(lookup); err != nil {
+		return Config{}, err
 	}
 
 	// The namespace follows the environment. An override is permitted because

@@ -1,6 +1,6 @@
 # ADR-0025: Production runs a practice-only profile until screening is genuinely close
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Owner:** olabode omoyele  
 **Decision date:** 2026-12-05  
 **Review date:** 2027-06-05  
@@ -53,6 +53,35 @@ All of these, each recorded where it belongs:
 3. The REL screening release gate passed.
 4. A new ADR revisiting ADR-0024's hosting for screening's availability and assurance needs.
 5. QUA-04's second approver in place for plans and rubrics used in screening.
+
+## Implementation notes
+
+Built as decided, with these readings recorded:
+
+- **Where it lives.** `PREPEET_PROFILE` is read by `platform/config` (`Profile`, default
+  `screening`; an unknown value stops the process). The gate is `profileGate` in
+  `internal/api/operating_profile.go`, the outermost strict middleware, so an employer operation is
+  not found before anything authenticates the caller. The surface is read from the embedded
+  contract's tags once per process, and an operation with no tag stops the server.
+- **The session view.** Under `practice` the current-user response leaves out every capability that
+  only `recruiting` or `tenant` operations require, so the web's capability-gated navigation hides
+  recruiter and workspace links without a second flag and without a web change. A capability that
+  some practice operation also needs is kept.
+- **Screen-mode sessions.** Both are created and started only through `recruiting` operations, so the
+  gate answers 404 first. Behind it, the two adapters that create and start a screen-mode session
+  refuse with `SCREENING_NOT_OFFERED` (403) before touching any store. That code joins others the
+  handlers already return outside the contract's `ErrorCode` enum; that enum's drift predates this
+  ADR.
+- **The worker.** It registers no screening-only workflow today. Composition, grace, deadline,
+  evaluation and extraction all serve practice. There is nothing to switch off yet. The first
+  screening-only workflow must be registered behind the profile.
+- **Both profiles in CI.** Everything that depends on the profile is tested under both: the gate,
+  the served router, the session view and the adapters. The full suite is not run twice; that would
+  double CI to re-run code the profile does not touch.
+- **Production.** No production deploy configuration exists yet; it comes with
+  [ADR-0024](0024-one-host-in-london-until-a-trigger-says-otherwise.md).
+  [deployment-topology.md](../../operations/deployment-topology.md) records that production sets
+  `PREPEET_PROFILE=practice`.
 
 ## Alternatives considered
 

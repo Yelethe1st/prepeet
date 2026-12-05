@@ -15,7 +15,7 @@
     {
       "key": "cmd/api.buildHandler",
       "metric": "lines",
-      "value": 107,
+      "value": 106,
       "reason": "moved unchanged out of main in T-12; it is one ServerConfig literal wiring every port, and splitting it would scatter the composition root (was part of main's 289 lines)"
     },
     {
@@ -501,7 +501,7 @@
     {
       "key": "platform/config.Load",
       "metric": "lines",
-      "value": 130,
+      "value": 129,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {

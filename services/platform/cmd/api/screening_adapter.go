@@ -14,6 +14,7 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/tenantadmin"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/config"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/token"
 )
@@ -27,6 +28,9 @@ import (
 // candidate sees. The token is hashed here and the hash is all that travels on;
 // the plaintext is read once from the request and never stored.
 type screeningAdapter struct {
+	// profile is the deployment's operating profile (ADR-0025). Under
+	// practice no screening session is created, whatever reaches here.
+	profile   config.Profile
 	store     *recruiting.Store
 	identity  *identity.Service
 	settings  *tenantadmin.SettingsStore
@@ -147,6 +151,9 @@ func screeningError(err error) error {
 // the session is created and moved to composing in the same shape a practice
 // session is, so the worker composes it against the campaign's pins.
 func (a screeningAdapter) StartScreeningSession(ctx context.Context, candidateID string, input api.ScreeningStart) (api.StartedScreeningSession, error) {
+	if !a.profile.OffersScreening() {
+		return api.StartedScreeningSession{}, api.ErrScreeningNotOffered
+	}
 	accepted, _, err := a.openCampaignFor(ctx, candidateID, input.CampaignID)
 	if err != nil {
 		return api.StartedScreeningSession{}, err

@@ -262,6 +262,9 @@ func buildHandler(
 		tenantadmin.NewSettingsStore(pool),
 		catalog.NewService(registrySource{registry: content.NewStore(pool)}),
 		interview.NewStore(pool), evaluation.NewStore(pool), content.NewStore(pool))
+	// Set rather than passed: the constructor is already at its parameter
+	// limit (ADR-0027), and the zero value is screening.
+	screening.profile = cfg.Profile
 
 	return api.NewServer(api.ServerConfig{
 		Identity: identityAdapter{
@@ -280,10 +283,7 @@ func buildHandler(
 		Progression: newProgressionAdapter(progression.NewStore(pool)),
 		// Goals see two contexts: progression owns them, and evaluation
 		// owns the delivery history a drill's goal is tracked from.
-		Goals: goalsAdapter{
-			history:  progression.NewStore(pool),
-			delivery: evaluation.NewStore(pool),
-		},
+		Goals: goalsAdapter{history: progression.NewStore(pool), delivery: evaluation.NewStore(pool)},
 		PersonalRequirements: personalRequirementsAdapter{
 			history:   progression.NewStore(pool),
 			sessions:  interview.NewStore(pool),
@@ -348,6 +348,7 @@ func buildHandler(
 		Appeals:     newAppealAdapter(interview.NewStore(pool), recruiting.NewStore(pool)),
 		Interviews:  newInterviewAdapter(cfg, pool, uploads, grants, candidateStore),
 		Environment: cfg.Environment,
+		Profile:     cfg.Profile,
 		// Where this deployment's application is served from. Unsafe requests
 		// naming another origin are refused, as the second control beside
 		// SameSite. Derived from the same value emailed links are built with,
@@ -377,7 +378,10 @@ func serve(ctx context.Context, cfg config.Config, handler http.Handler, shutdow
 	go func() {
 		log.Info("api listening",
 			slog.String("address", cfg.Address),
-			slog.String("environment", string(cfg.Environment)))
+			slog.String("environment", string(cfg.Environment)),
+			// ADR-0025: which product this deployment offers, said where
+			// anyone checking production will look first.
+			slog.String("profile", string(cfg.Profile)))
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("api stopped serving", slog.String("error", err.Error()))
 			os.Exit(1)
@@ -420,6 +424,7 @@ func newInterviewAdapter(
 	candidateStore *candidate.Store,
 ) interviewAdapter {
 	return interviewAdapter{
+		profile:   cfg.Profile,
 		catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
 		sessions:  interview.NewStore(pool),
 		registry:  content.NewStore(pool),

@@ -34,6 +34,18 @@ The browser connects to the realtime provider directly with ephemeral Go-issued 
 
 Production, staging, and development use separate accounts/projects, networks, databases, buckets, credentials, and provider keys. Production data never seeds lower environments. Ephemeral preview environments use synthetic data.
 
+### Operating profile
+
+Production sets `PREPEET_PROFILE=practice`
+([ADR-0025](../architecture/decisions/0025-practice-first-operating-profile.md)). Every other
+environment leaves it unset, which means `screening`, so every path stays exercised. Under
+`practice`, every operation the contract tags `recruiting` or `tenant` answers 404 before
+authentication. Screen-mode sessions are refused with `SCREENING_NOT_OFFERED`, and the session
+view withholds employer capabilities, which hides the recruiter and workspace navigation. The API
+logs the profile it serves at startup. Production moves to `screening` only through a reviewed
+change to its deploy configuration that links ADR-0025, once all five of its exit conditions are
+recorded as met. An unknown value stops the process.
+
 ## Network and identity
 
 - Public exposure only at edge/web/API and explicitly approved webhook egress.

@@ -173,19 +173,32 @@ test("one practice session, measured as the candidate hears it", async ({
   await page.getByRole("button", { name: "Start interview" }).click();
 
   await page.waitForURL(`**/session/${sessionId}`);
-  await page
+  // The probe starts once the room is joined. If it does not, the page says
+  // why: a room that failed to connect names its failure, and only a page
+  // with no such notice means the web is not a harness build. One run on a
+  // loaded machine blamed the flag for what was a join that timed out.
+  const started = await page
     .waitForFunction(
       () => Boolean((window as unknown as Probed).__prepeetLatency),
       null,
-      {
-        timeout: 30_000,
-      },
+      { timeout: 30_000 },
     )
-    .catch(() => {
+    .then(() => true)
+    .catch(() => false);
+  if (!started) {
+    const notice = page
+      .getByRole("main")
+      .getByRole("alert")
+      .getByRole("heading");
+    if (await notice.count()) {
       throw new Error(
-        "The probe never started. Start the stack with NEXT_PUBLIC_LATENCY_PROBE=true make dev, so the web it serves is a harness build.",
+        `The room did not connect: "${await notice.first().textContent()}". Check LiveKit, and that the machine is not too loaded to join.`,
       );
-    });
+    }
+    throw new Error(
+      "The probe never started. Start the stack with NEXT_PUBLIC_LATENCY_PROBE=true make dev, so the web it serves is a harness build.",
+    );
+  }
 
   // The last report read, kept because the probe's global goes when the
   // room does, and an interview that ends itself takes it with it.

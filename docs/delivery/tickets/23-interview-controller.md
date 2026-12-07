@@ -863,6 +863,17 @@ What is proven:
   start, the room join and `connection.established`. The probe started and the candidate stopped
   on silence.
 
+The first live attempt with the composed interviewer, on 2026-12-07, produced no numbers:
+- The machine's load average was 20 with almost no free memory, mostly from unrelated containers
+  on the same Docker VM.
+- The browser's join to LiveKit timed out repeatedly.
+- The agent accepted the job, but each job process overran its 10-second start window and was
+  killed.
+
+A latency measured on a machine in that state describes the machine, not the interviewer, so a
+study run needs one that is otherwise idle. The harness now reports the room's own failure notice
+rather than blaming the probe flag.
+
 Still open: a first run with an interviewer in the room, and so the first numbers. Two problems in
 the local stack were found on the way, and neither is from this work:
 - `make publish-content` refuses the legacy `plan/shape_technical@1.0.0`, whose stages are bare

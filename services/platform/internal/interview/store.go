@@ -491,17 +491,6 @@ func ReadyEvent(session Session, effects Effects, actor Actor) (*outbox.Event, e
 	}, nil
 }
 
-// SaveRuntimeSnapshot writes the controller's folded state for a session,
-// replacing whatever was there.
-//
-// The digest the fold produced is stored beside the state rather than
-// recomputed on read, which is what makes the check on the way back mean
-// anything: a row edited by a migration, a manual fix, or a version that
-// folded differently disagrees with it and is discarded.
-//
-// One row per session. Snapshot history would be a second record of the
-// interview, and a second record is a second thing to disagree with the
-// events; if a snapshot is ever wrong the answer is the event stream.
 // GroundingPin answers the facts a session is pinned to, and whether it has
 // been pinned at all.
 func (s *Store) GroundingPin(ctx context.Context, session Session) ([]GroundingFact, bool, error) {
@@ -574,6 +563,17 @@ func (s *Store) PinGrounding(ctx context.Context, session Session, facts []Groun
 	return pinned, nil
 }
 
+// SaveRuntimeSnapshot writes the controller's folded state for a session,
+// replacing whatever was there.
+//
+// The digest the fold produced is stored beside the state rather than
+// recomputed on read, which is what makes the check on the way back mean
+// anything: a row edited by a migration, a manual fix, or a version that
+// folded differently disagrees with it and is discarded.
+//
+// One row per session. Snapshot history would be a second record of the
+// interview, and a second record is a second thing to disagree with the
+// events; if a snapshot is ever wrong the answer is the event stream.
 func (s *Store) SaveRuntimeSnapshot(ctx context.Context, session Session, state RuntimeState) error {
 	body, err := json.Marshal(state)
 	if err != nil {

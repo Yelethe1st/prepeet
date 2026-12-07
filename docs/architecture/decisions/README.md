@@ -32,13 +32,13 @@ This directory contains approved Architecture Decision Records (ADRs). Proposed 
 | [0023](0023-voice-loop-keeps-approval-and-hides-its-cost.md) | The voice loop keeps Go's approval before speech and meets the latency budget by halving calls to Go, per-step timings, closing finished answers early on a text-only signal and caching the stable prompt. Decision 4 (generating during the pause under a compatible-advance rule) is still proposed | 2026-12-05 |
 | [0029](0029-providers-enforce-the-schema-and-we-still-validate.md) | Routes marked native send the stage schema to the provider (Anthropic `output_config.format`, OpenAI strict JSON schema) with locally enforced bounds removed, the gateway still validates every reply, and a native route that cannot take a stage schema refuses startup. Decision 2 (native by default) waits on the QUA suite | 2026-12-05 |
 | [0025](0025-practice-first-operating-profile.md) | Production runs `PREPEET_PROFILE=practice`: every operation tagged `recruiting` or `tenant` answers 404 before authentication, screen-mode sessions are refused with `SCREENING_NOT_OFFERED`, and the session view withholds employer capabilities, until five named exit conditions are met | 2026-12-05 |
+| [0026](0026-go-toolchain-stays-on-the-latest-patch.md) | Pull requests still only report standard-library advisories, but a weekly job opens one pull request moving `go.mod` and the build image together, a deploy is refused once a reachable fix has been out for more than 14 days (with a logged override), and a test holds the toolchain and the image in agreement | 2026-12-05 |
 
 ## Proposed
 
 | ADR | Decision | Date |
 |---|---|---|
 | [0024](0024-one-host-in-london-until-a-trigger-says-otherwise.md) | Production is one UK VM running the container set under Docker Compose, with S3 in eu-west-2, PostgreSQL with WAL backups, Temporal on the same server, LiveKit on host networking and Caddy at the edge; Fargate, multi-AZ RDS, Secrets Manager and CloudFront are dropped until named triggers | 2026-12-05 |
-| [0026](0026-go-toolchain-stays-on-the-latest-patch.md) | Pull requests still only report standard-library advisories, but a weekly job opens the toolchain bump and a deploy is refused once a fix has been out for 14 days | 2026-12-05 |
 
 ## Required initial ADRs
 

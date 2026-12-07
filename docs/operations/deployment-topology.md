@@ -102,6 +102,10 @@ deployment that intended to be encrypted and silently was not.
 - Feature flags separate deploy from exposure and include mode/tenant scope.
 - Progressive rollout: synthetic/internal → practice → controlled screening.
 - Maintain application/database compatibility windows for rollback.
+- Every deploy runs `make audit-go-deploy` first (ADR-0026). It refuses a build whose Go toolchain has a
+  reachable standard-library advisory fixed more than 14 days earlier. `DEPLOY_OVERRIDE="<reason>"`
+  passes it and prints the reason into the deploy log; each use is reviewed in the monthly operations
+  check.
 
 ## Scaling
 

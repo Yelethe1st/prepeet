@@ -1,0 +1,86 @@
+# ADR-0026, decision 2: the Go toolchain is moved by a job, not by memory.
+#
+# Pull requests report standard library advisories without failing, for the
+# reason tools/vulncheck gives: a new Go patch would otherwise fail every
+# unrelated change on the day it ships. Left at that, nothing made anyone move,
+# and the toolchain fell eleven patches behind with no red build. This job runs
+# weekly against main and, when a reachable standard library advisory has a fix,
+# opens one pull request that moves services/platform/go.mod and the Dockerfile's
+# digest-pinned golang image together. The same branch is reused, so a second
+# run updates that pull request rather than opening another.
+#
+# The deploy is the other half: `make audit-go-deploy` refuses a deploy once
+# such a fix has been out for more than 14 days, so this pull request is the
+# easy way to keep deploying.
+#
+# One limit, recorded in ADR-0026's implementation notes: a pull request opened
+# with the default GITHUB_TOKEN does not start other workflows, so CI will not
+# run on it by itself. Set the TOOLCHAIN_BUMP_TOKEN secret (a fine-grained
+# token with contents and pull request write on this repository) and it will;
+# without it, close and reopen the pull request to start CI.
+name: Toolchain
+
+on:
+  schedule:
+    # Mondays, early, so the pull request is waiting at the start of a week.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: toolchain-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump the Go toolchain when an advisory needs it
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.TOOLCHAIN_BUMP_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOOLCHAIN_BUMP_TOKEN || github.token }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/platform/go.mod
+          cache-dependency-path: services/platform/go.sum
+      - name: Which Go release clears the reachable advisories
+        id: fix
+        run: |
+          version=$(make -s toolchain-fix | tail -n 1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -z "$version" ]; then
+            echo "No reachable standard library advisory: nothing to bump."
+          else
+            echo "Go $version clears the reachable standard library advisories."
+          fi
+      - name: Move the toolchain and the build image together
+        if: steps.fix.outputs.version != ''
+        run: make toolchain-bump VERSION=${{ steps.fix.outputs.version }}
+      - name: Open or update the pull request
+        if: steps.fix.outputs.version != ''
+        env:
+          VERSION: ${{ steps.fix.outputs.version }}
+        run: |
+          branch=toolchain/go-bump
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$branch"
+          git commit -am "Move the Go toolchain and build image to $VERSION" \
+            -m "Opened by the Toolchain workflow (ADR-0026): a reachable standard library advisory is fixed in Go $VERSION."
+          git push --force origin "$branch"
+          title="Move the Go toolchain to $VERSION"
+          body=$(printf '%s\n\n%s\n\n%s' \
+            "A reachable standard library advisory is fixed in Go $VERSION. This moves \`services/platform/go.mod\` and the Dockerfile's \`golang\` image together (ADR-0026)." \
+            "A deploy is refused once the fix has been out for more than 14 days, so merge this before then." \
+            "Run \`make audit-go-verbose\` for the traces.")
+          if gh pr view "$branch" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$branch" --title "$title" --body "$body"
+          else
+            gh pr create --head "$branch" --base main --title "$title" --body "$body"
+          fi

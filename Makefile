@@ -465,6 +465,33 @@ audit-go-verbose: tools-audit ## Show every Go advisory with its call traces
 	@# not gate, and this target exists to look at exactly those.
 	-cd $(GO_DIR) && $(TOOLS_BIN)/govulncheck ./...
 
+# ADR-0026: pull requests report standard library advisories without failing,
+# which let the toolchain fall eleven patches behind with no red build. The
+# deploy is where that stops: it is refused once a reachable advisory's fixed
+# Go release has been out for more than 14 days. DEPLOY_OVERRIDE passes it,
+# and the reason given is printed into the deploy's log for the monthly
+# operations check, so an override is a decision on record rather than a habit.
+DEPLOY_OVERRIDE ?=
+
+.PHONY: audit-go-deploy
+audit-go-deploy: tools-audit ## Refuse a deploy on a toolchain with a stale reachable advisory
+	cd $(GO_DIR) && $(TOOLS_BIN)/govulncheck -format json ./... | \
+		$(TOOLS_BIN)/vulncheck -deploy -override "$(DEPLOY_OVERRIDE)"
+
+.PHONY: toolchain-fix
+toolchain-fix: tools-audit ## Print the Go release that clears the reachable stdlib advisories, if any
+	@cd $(GO_DIR) && $(TOOLS_BIN)/govulncheck -format json ./... | $(TOOLS_BIN)/vulncheck -toolchain-fix
+
+# Moves services/platform/go.mod and the Dockerfile's golang image together,
+# which is the only way ADR-0026 lets them move. The digest is resolved here
+# rather than typed, because a hand-copied digest is the line most likely to
+# be wrong. Needs Docker for `buildx imagetools`.
+.PHONY: toolchain-bump
+toolchain-bump: tools-audit ## Move the Go toolchain and its build image to VERSION, e.g. VERSION=1.26.12
+	@test -n "$(VERSION)" || { echo "VERSION is required, e.g. make toolchain-bump VERSION=1.26.12" >&2; exit 2; }
+	digest=$$(docker buildx imagetools inspect golang:$(VERSION)-alpine --format '{{json .Manifest.Digest}}' | tr -d '"') && \
+		$(TOOLS_BIN)/vulncheck bump -root $(CURDIR) -version $(VERSION) -digest "$$digest"
+
 .PHONY: audit-py
 # --no-deps because uv's lock has already resolved the whole graph: letting
 # pip-audit resolve it again would audit a different set from the one that

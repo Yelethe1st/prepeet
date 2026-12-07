@@ -1,6 +1,6 @@
 # ADR-0026: The Go toolchain stays on the latest patch release, and an old one blocks a deploy
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Owner:** olabode omoyele  
 **Decision date:** 2026-12-05  
 **Review date:** 2027-06-05  
@@ -61,3 +61,38 @@ Trivial: remove the schedule and the deploy policy.
   branch.
 - The deploy job refuses a build whose toolchain has a reachable advisory fixed more than 14 days
   earlier, proven by `tools/vulncheck`'s tests.
+
+## Implementation notes
+
+Built as decided in `tools/vulncheck`, the `audit-go-deploy`, `toolchain-fix` and `toolchain-bump` make
+targets, and `.github/workflows/toolchain.yml`, with these readings recorded:
+
+- **The fix's release date is the advisory's publication date.** `govulncheck`'s report carries each
+  advisory's OSV `published` time and nothing about Go release dates, and the Go download index has no
+  dates either. Go's standard library advisories are published when the fixing release ships, so the
+  two are the same day in practice, and where they differ the advisory is the later one, which makes
+  the gate slightly more lenient rather than stricter. An advisory with no readable date refuses the
+  deploy rather than being read as recent.
+- **"More than 14 days" is exclusive of the fourteenth day.** A fix exactly 14 days old still deploys.
+- **The flag is `-deploy`, not `--deploy`,** because the tool uses Go's standard flag package, which
+  accepts both spellings. The override is `-override "<reason>"`, set through `DEPLOY_OVERRIDE`; it is
+  printed as an `OVERRIDE` line naming the advisories and the reason. It covers the toolchain only: a
+  called dependency vulnerability refuses a deploy with or without it, as it refuses every pull request.
+- **Only `services/platform/go.mod` and its Dockerfile move.** The decision says "every `go.mod`", but
+  every CI job installs Go from `services/platform/go.mod` (`setup-go`'s `go-version-file`), and the
+  other modules' `go 1.25` and `go 1.26` lines are language minimums compiled by that same toolchain.
+  Moving them would change nothing that runs. The agreement test is
+  `TestTheToolchainAndTheBuildImageAgree` in `tools/vulncheck`, run by `make test-tools`.
+- **The bump resolves the image digest itself,** through `docker buildx imagetools inspect`, because a
+  hand-copied digest is the line most likely to be wrong, and refuses a version that is not a patch
+  release or a digest that is not `sha256:<hex>`.
+- **A pull request opened with the default `GITHUB_TOKEN` does not start CI.** GitHub does not let that
+  token trigger other workflows. The workflow uses a `TOOLCHAIN_BUMP_TOKEN` secret when one is set and
+  falls back to the default token otherwise, in which case closing and reopening the pull request starts
+  CI. The secret is not configured yet.
+- **No deploy job exists yet to call the gate.** Production deployment arrives with ADR-0024, and its
+  deploy step must run `make audit-go-deploy` before anything ships. Until then the gate is a target an
+  operator runs, which is recorded here so ADR-0024's implementation does not miss it.
+- **The first validation is still owed.** The workflow has not yet been run against a deliberately old
+  toolchain on a test branch, because that run happens on GitHub after a push. The deploy refusal is
+  proven by `tools/vulncheck`'s tests.

@@ -7,6 +7,7 @@ import {
   startLatencyProbe,
   webAudioLevel,
   type LatencyReport,
+  type ProbeHandle,
   type ProbeRoom,
 } from "./latency-probe";
 
@@ -134,6 +135,18 @@ describe("the latency meter", () => {
     expect(report.p95Ms).toBe(1210);
   });
 
+  it("says whether the interviewer is speaking, for the scripted candidate", () => {
+    const meter = new LatencyMeter();
+    expect(meter.interviewerAudible()).toBe(false);
+    feed(meter, 0, 300, QUIET, LOUD);
+    expect(meter.interviewerAudible()).toBe(true);
+    // A pause between words is still the same utterance.
+    feed(meter, 300, 400, QUIET, QUIET);
+    expect(meter.interviewerAudible()).toBe(true);
+    feed(meter, 400, 700, QUIET, QUIET);
+    expect(meter.interviewerAudible()).toBe(false);
+  });
+
   it("holds counts and durations only, never anything that was said", () => {
     const meter = new LatencyMeter();
     feed(meter, 0, 300, LOUD, QUIET);
@@ -215,7 +228,7 @@ function track(id: string): MediaStreamTrack {
 
 describe("the probe in a room", () => {
   let levels: Map<string, FakeLevel>;
-  let published: (() => LatencyReport) | undefined;
+  let published: ProbeHandle | undefined;
   let clock: number;
 
   const options = () => ({
@@ -230,8 +243,8 @@ describe("the probe in a room", () => {
       };
     },
     now: () => clock,
-    publish: (report: (() => LatencyReport) | undefined) => {
-      published = report;
+    publish: (probe: ProbeHandle | undefined) => {
+      published = probe;
     },
   });
 
@@ -274,7 +287,8 @@ describe("the probe in a room", () => {
     tick(300);
 
     // Last loud microphone sample at 500, first loud interviewer one at 1110.
-    expect(published?.().latenciesMs).toEqual([610]);
+    expect(published?.report().latenciesMs).toEqual([610]);
+    expect(published?.interviewerAudible()).toBe(true);
     stop();
   });
 
@@ -307,7 +321,7 @@ describe("the probe in a room", () => {
     tick(400);
     levels.get("voice")!.level = LOUD;
     tick(200);
-    expect(published?.().responses).toBe(1);
+    expect(published?.report().responses).toBe(1);
     stop();
   });
 
@@ -340,7 +354,7 @@ describe("the probe in a room", () => {
     const stop = startLatencyProbe(room, "interviewer", options());
     tick(200);
 
-    expect(published?.().responses).toBe(0);
+    expect(published?.report().responses).toBe(0);
     stop();
   });
 
@@ -371,10 +385,12 @@ describe("the probe in a room", () => {
     const stop = startLatencyProbe(room, "interviewer", {
       levelOf: options().levelOf,
     });
-    const reader = (
-      window as unknown as { __prepeetLatency?: () => LatencyReport }
+    const probe = (
+      window as unknown as {
+        __prepeetLatency?: { report(): LatencyReport };
+      }
     ).__prepeetLatency;
-    expect(reader?.().responses).toBe(0);
+    expect(probe?.report().responses).toBe(0);
 
     stop();
     expect(

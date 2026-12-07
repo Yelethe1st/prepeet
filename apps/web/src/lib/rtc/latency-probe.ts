@@ -157,6 +157,16 @@ export class LatencyMeter {
     this.latencies.push(latency);
   }
 
+  /**
+   * Whether the interviewer is speaking now, gaps inside an utterance
+   * included. The harness's scripted candidate waits on it, so it answers
+   * after the interviewer has finished rather than on a fixed clock that
+   * would talk over a long question.
+   */
+  interviewerAudible(): boolean {
+    return this.remoteAudible;
+  }
+
   report(): LatencyReport {
     return {
       responses: this.latencies.length,
@@ -247,19 +257,23 @@ export interface ProbeRoom {
   off(event: string, handler: (...args: never[]) => void): unknown;
 }
 
-type Reader = () => LatencyReport;
+/** What the harness reads: the measurement, and whether to answer yet. */
+export interface ProbeHandle {
+  report(): LatencyReport;
+  interviewerAudible(): boolean;
+}
 
 interface ProbeOptions {
   levelOf?: (track: MediaStreamTrack) => Level;
   now?: () => number;
-  publish?: (report: Reader | undefined) => void;
+  publish?: (probe: ProbeHandle | undefined) => void;
 }
 
-/** Where the harness reads the report: `window.__prepeetLatency()`. */
-function publishOnWindow(report: Reader | undefined): void {
-  const target = window as unknown as { __prepeetLatency?: Reader };
-  if (report) {
-    target.__prepeetLatency = report;
+/** Where the harness reads it: `window.__prepeetLatency`. */
+function publishOnWindow(probe: ProbeHandle | undefined): void {
+  const target = window as unknown as { __prepeetLatency?: ProbeHandle };
+  if (probe) {
+    target.__prepeetLatency = probe;
   } else {
     delete target.__prepeetLatency;
   }
@@ -344,7 +358,10 @@ export function startLatencyProbe(
       meter.sample(now(), mic.read(), voice.read());
     }
   }, DEFAULTS.sampleIntervalMs);
-  publish(() => meter.report());
+  publish({
+    report: () => meter.report(),
+    interviewerAudible: () => meter.interviewerAudible(),
+  });
 
   return () => {
     clearInterval(interval);

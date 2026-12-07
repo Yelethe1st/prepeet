@@ -810,7 +810,7 @@ started and stopped with the health watcher, only in a build made with
 It reads the RMS level of two tracks every 10ms through Web Audio analysers: the local microphone
 and the interviewer's subscribed audio. From those it records each reply's latency, from the last
 microphone sound to the first interviewer onset (two consecutive audible samples). The harness reads
-the report from `window.__prepeetLatency()`; it holds the count, each latency, p50 and p95
+the report from `window.__prepeetLatency.report()`; it holds the count, each latency, p50 and p95
 (nearest rank), talk-overs and the sampling interval, and nothing else.
 
 Rules the tests pin:
@@ -829,6 +829,46 @@ Limits:
 The probe is the instrument, not the run. The real-stack harness that drives it (RTC-01's first
 box: Playwright with a fake microphone file against LiveKit, the agent and the platform) is not
 built, so no number has been taken yet.
+
+**Real-stack latency harness, 2026-12-07.** `apps/web/e2e-latency/` is a Playwright run with its
+own config (`make latency-harness`). It is never part of CI, because it spends vendor minutes and
+lasts as long as an interview. It works as follows:
+- It signs in a prepared account and creates a practice session through the API.
+- It passes the real prepare screen's microphone check and presses start.
+- It plays a scripted candidate into the room, then writes one JSON file per session: the session
+  id, what was sat, turn counts and the probe's report.
+- The probe's global is now `window.__prepeetLatency` with `report()` and `interviewerAudible()`.
+
+Decisions:
+- **Scripted microphone, not Chromium's fake capture file.** The file loops on a fixed clock and
+  would talk over long questions. Only `getUserMedia` is replaced; the device check, LiveKit and
+  everything after them are the product's own path. Each answer clip starts after two seconds of
+  interviewer quiet. The run stops after two unanswered answers in a row, because more clips would
+  only spend minutes confirming the interviewer is not listening.
+- **It drives the stack's own web.** The API refuses an unsafe request whose Origin is not the
+  configured web, so the harness cannot serve a build of its own. The stack is started as
+  `NEXT_PUBLIC_LATENCY_PROBE=true make dev`, and the spec says so by name if it was not.
+- **The arm is not in the result.** The server assigns it and the study records it, so the
+  findings join on the session id. Set the selection variables so both arms sit the same
+  interview.
+- **Synthetic voice.** The clips come from macOS `say` (`make latency-clips`), so no recording of a
+  person is kept, and both arms hear the same candidate. Any folder of WAV files also works.
+
+What is proven:
+- The selection, the turn-taking and the result document are tested in
+  `lib/rtc/latency-harness.ts`, at 100%. A test shows the document holds no speech.
+- A stack-free spec shows, in real Chromium, that a clip reaches the stream above both the
+  device check's and the probe's thresholds, and that the stream is silent between clips.
+- A dry run without the agent went through sign-in, creation, composition, the device check,
+  start, the room join and `connection.established`. The probe started and the candidate stopped
+  on silence.
+
+Still open: a first run with an interviewer in the room, and so the first numbers. Two problems in
+the local stack were found on the way, and neither is from this work:
+- `make publish-content` refuses the legacy `plan/shape_technical@1.0.0`, whose stages are bare
+  strings.
+- The local worker's composition took from three and a half minutes to never, because its
+  workflow polls timed out against a long-running Temporal.
 
 **Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
 [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md) ·

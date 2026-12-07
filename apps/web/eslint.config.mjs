@@ -31,7 +31,12 @@ const config = [
     // does not start with "use". Turning the rule off for these files is
     // narrower than renaming a Playwright API, and these files contain no
     // components for it to be right about.
-    files: ["e2e/**/*.ts", "playwright.config.ts"],
+    files: [
+      "e2e/**/*.ts",
+      "e2e-latency/**/*.ts",
+      "playwright.config.ts",
+      "playwright.latency.config.ts",
+    ],
     rules: {
       "react-hooks/rules-of-hooks": "off",
     },

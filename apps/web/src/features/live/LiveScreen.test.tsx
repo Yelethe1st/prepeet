@@ -428,7 +428,7 @@ describe("the engine comparison's latency probe (ICT-21)", () => {
     });
     return handlers;
   };
-  const reader = () =>
+  const probe = () =>
     (window as unknown as { __prepeetLatency?: unknown }).__prepeetLatency;
 
   afterEach(() => {
@@ -443,10 +443,10 @@ describe("the engine comparison's latency probe (ICT-21)", () => {
     const { unmount } = render(<LiveScreen sessionId="ses-1" />);
     await screen.findByRole("timer");
     expect(handlers.get("trackSubscribed")?.size).toBeGreaterThan(0);
-    expect(reader()).toBeTypeOf("function");
+    expect(probe()).toHaveProperty("report");
     unmount();
 
-    expect(reader()).toBeUndefined();
+    expect(probe()).toBeUndefined();
   });
 
   it("never runs in an ordinary build", async () => {
@@ -456,7 +456,7 @@ describe("the engine comparison's latency probe (ICT-21)", () => {
     render(<LiveScreen sessionId="ses-1" />);
     await screen.findByRole("timer");
 
-    expect(reader()).toBeUndefined();
+    expect(probe()).toBeUndefined();
   });
 });
 

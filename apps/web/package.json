@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:browser": "playwright test",
-    "test:browser:update": "playwright test --update-snapshots"
+    "test:browser:update": "playwright test --update-snapshots",
+    "test:latency": "playwright test --config playwright.latency.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",

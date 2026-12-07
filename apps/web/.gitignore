@@ -2,3 +2,7 @@
 /playwright-report
 /blob-report
 /playwright/.cache
+
+# The real-stack latency harness: generated clips and per-session results.
+/e2e-latency/clips
+/latency-results

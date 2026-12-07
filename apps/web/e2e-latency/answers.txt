@@ -1,0 +1,8 @@
+Thanks for having me. I'm a software engineer with about six years of experience, mostly building backend services and the tooling around them. Most recently I led a small team that rebuilt our payments reconciliation system.
+The hardest part of that project was the migration. We had years of records in the old format, so we ran both systems side by side for a month and compared every result before we switched anything off.
+When we disagreed on the design, I wrote up the two options with their costs, and we tried the riskier one on a single customer first. The data settled it within a week, and nobody had to win an argument.
+A mistake I learned from was shipping a change on a Friday without a way to roll it back. It broke reporting for a weekend. Since then every change I make can be switched off without a deploy.
+I measure success by whether the people using the system stop thinking about it. For the reconciliation work, support tickets about mismatched payments fell from about forty a week to two or three.
+I'd like my next role to have more ownership of the product decisions, not just the engineering ones. I enjoy talking to the people who use what I build, and I want that to be part of the job.
+Under pressure I slow down on purpose. I write down what I know and what I'm guessing, decide what has to be true by the end of the day, and tell people early if that changes.
+I think that covers it from my side. I'd be interested to hear what the team is working on this year, and what a good first three months would look like.

@@ -122,6 +122,17 @@ test-browser-update: ## Accept the current appearance as the new baseline
 	@echo "  the product looks."
 	cd $(WEB_DIR) && pnpm test:browser:update
 
+.PHONY: latency-clips
+latency-clips: ## Generate the latency harness's scripted candidate voice (macOS)
+	$(WEB_DIR)/e2e-latency/make-clips.sh
+
+.PHONY: latency-harness
+# Not part of test or ci: it runs one real interview, spends vendor minutes
+# and needs a stack started with NEXT_PUBLIC_LATENCY_PROBE=true. See
+# apps/web/e2e-latency/README.md.
+latency-harness: ## Measure one live session's reply latency in the browser (ICT-21)
+	cd $(WEB_DIR) && pnpm test:latency latency.spec
+
 .PHONY: test-browser-baselines
 test-browser-baselines: ## Regenerate Linux baselines in the container CI uses
 	@# Screenshots differ between operating systems, so Playwright names them per

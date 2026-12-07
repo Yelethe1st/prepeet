@@ -154,7 +154,6 @@ type Repository interface {
 	// ClaimRefresh retires a live refresh token and answers its row in one
 	// statement. ErrNotFound when the token is not live, for any reason.
 	ClaimRefresh(ctx context.Context, tokenHash string, at time.Time) (SessionRow, error)
-	RetireSession(ctx context.Context, sessionID string, at time.Time) error
 	// RevokeSession ends one session and leaves its family alone.
 	RevokeSession(ctx context.Context, sessionID, reason string, at time.Time) error
 	RevokeFamily(ctx context.Context, familyID, reason string, at time.Time) error

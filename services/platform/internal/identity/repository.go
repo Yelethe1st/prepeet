@@ -656,17 +656,6 @@ func (r *PostgresRepository) ClaimRefresh(ctx context.Context, tokenHash string,
 	return SessionRow(row), nil
 }
 
-// RetireSession marks a session superseded by a rotation.
-//
-// Retired is not revoked. A retired row stays valid to look up precisely so
-// that presenting its refresh token can be recognised as reuse.
-func (r *PostgresRepository) RetireSession(ctx context.Context, sessionID string, at time.Time) error {
-	if err := r.q.RetireSession(ctx, db.RetireSessionParams{ID: sessionID, RetiredAt: &at}); err != nil {
-		return fmt.Errorf("identity: retiring session: %w", err)
-	}
-	return nil
-}
-
 // RevokeFamily revokes every session descended from one login.
 //
 // Whole family rather than one row, because a reused refresh token means we

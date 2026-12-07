@@ -1287,22 +1287,6 @@ func (q *Queries) ReinviteMembership(ctx context.Context, arg ReinviteMembership
 	return result.RowsAffected(), nil
 }
 
-const retireSession = `-- name: RetireSession :exec
-UPDATE identity.sessions SET retired_at = $2 WHERE id = $1 AND retired_at IS NULL
-`
-
-type RetireSessionParams struct {
-	ID        string
-	RetiredAt *time.Time
-}
-
-// Retired is not revoked. A retired row stays valid to look up precisely so
-// that presenting its refresh token can be recognised as reuse.
-func (q *Queries) RetireSession(ctx context.Context, arg RetireSessionParams) error {
-	_, err := q.db.Exec(ctx, retireSession, arg.ID, arg.RetiredAt)
-	return err
-}
-
 const revokeAllSessions = `-- name: RevokeAllSessions :exec
 UPDATE identity.sessions
 SET revoked_at = $1::timestamptz,

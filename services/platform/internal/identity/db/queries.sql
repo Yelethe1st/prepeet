@@ -215,11 +215,6 @@ SELECT c.id::text AS id, c.user_id::text AS user_id, c.family_id::text AS family
 FROM claimed c
 JOIN identity.users u ON u.id = c.user_id;
 
--- name: RetireSession :exec
--- Retired is not revoked. A retired row stays valid to look up precisely so
--- that presenting its refresh token can be recognised as reuse.
-UPDATE identity.sessions SET retired_at = $2 WHERE id = $1 AND retired_at IS NULL;
-
 -- name: RevokeSession :exec
 -- One row, for the one case where the rest of the family must survive it.
 --

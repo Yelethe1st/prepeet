@@ -1,0 +1,28 @@
+# LiveKit on the production host (ADR-0012, placed by ADR-0024).
+#
+# Keys come from LIVEKIT_KEYS in /etc/prepeet/livekit.env, never from here.
+# Single node, no Redis: ADR-0006 names multi-node LiveKit as the one thing
+# that brings Redis in.
+
+# Signalling, reached only through Caddy at PREPEET_RTC_DOMAIN. The host
+# firewall does not open it, so nothing reaches it directly from outside.
+port: 7880
+
+rtc:
+  # One UDP port for all media rather than a range, so the firewall opens a
+  # single port, and TCP as the fallback for networks that drop UDP.
+  udp_port: 7882
+  tcp_port: 7881
+  # The server's public address is discovered by STUN, which on a Hetzner
+  # server is its own interface address anyway.
+  use_external_ip: true
+
+# TURN over UDP for clients behind NAT that cannot reach 7882 directly.
+# TURN over TLS waits for RTC-01's restrictive-network matrix: 443 belongs to
+# Caddy, and ADR-0024's mitigation for a failing matrix is a second IPv4.
+turn:
+  enabled: true
+  udp_port: 3478
+
+logging:
+  level: info

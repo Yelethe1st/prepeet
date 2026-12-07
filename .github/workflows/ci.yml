@@ -286,13 +286,28 @@ jobs:
   images:
     name: Container images
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Raised from 15 when ADR-0024 added the web, migrate, content and
+    # postgres images. Not yet measured on a runner: set this back to about
+    # three times the worst observed run once four green runs exist.
+    timeout-minutes: 25
+    # Pushing to GitHub's registry needs package write, and only main pushes.
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
+      # For tools/singlehost, which checks the release before it is kept.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/platform/go.mod
+          cache-dependency-path: tools/singlehost/go.sum
       # Inputs first, because a build that succeeds from a moving tag has
       # proved nothing about what it will produce tomorrow.
       - name: Every base image is pinned by digest
         run: make check-images
+      # The production compose file parses with its templates (ADR-0024).
+      - name: The production compose file parses
+        run: make check-single-host
       # Then that the Dockerfiles actually build. They were written against
       # three real builds rather than from memory, and this is what keeps them
       # true: a change to go.mod or uv.lock that breaks the image otherwise
@@ -321,6 +336,26 @@ jobs:
             exit 1
           fi
           echo "PASS the binary is reproducible: $first"
+      # On main only: push the images and record the release that names them
+      # by digest (ADR-0024). The Deploy workflow ships exactly this file, so
+      # what runs in production is what this job built and tested.
+      - name: Publish the images and the release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          tools/images/publish.sh "ghcr.io/$owner" "${{ github.sha }}" release.env
+          (cd tools/singlehost && go run . check-release ../../release.env)
+      - name: Keep the release for the Deploy workflow
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release.env
+          retention-days: 90
 
   docs:
     name: Documentation links

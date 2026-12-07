@@ -5,7 +5,8 @@
 **Decision date:** 2026-08-26  
 **Review date:** 2027-02-26  
 **Supersedes:** None  
-**Superseded by:** None
+**Superseded by:** None  
+**Amended by:** [ADR-0024](0024-one-host-in-germany-until-a-trigger-says-otherwise.md), on 2026-12-07: LiveKit runs on the production host on host networking, media on one UDP port with TCP fallback and TURN over UDP, signalling reached only through Caddy.
 
 Closes DEC-06: the realtime provider, the media topology, the authorization
 model for media, and what happens when the transport degrades mid-interview.

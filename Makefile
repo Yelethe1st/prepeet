@@ -94,7 +94,7 @@ test-go: ## Run the Go suite with the race detector
 # files under the package being tested and cannot see those change, so a cached
 # run reports a pass after the very drift the test exists to catch. Verified by
 # deleting a schema and watching a cached run say ok.
-TOOL_MODULES := tools/authzgen tools/eventgen tools/apicompat tools/vulncheck tools/golimits
+TOOL_MODULES := tools/authzgen tools/eventgen tools/apicompat tools/vulncheck tools/golimits tools/singlehost
 
 .PHONY: test-tools
 test-tools: ## Run the generators' tests, uncached
@@ -253,15 +253,42 @@ check-images: ## Every container base image is pinned by digest
 .PHONY: build-images
 build-images: ## Build every deployable image, reporting each digest
 	@set -eu; \
-	for target in api worker; do \
+	for target in api worker migrate; do \
 		printf 'building %s\n' "$$target"; \
 		docker build -q -f services/platform/Dockerfile \
 			--build-arg COMMAND="$$target" -t prepeet-$$target:local . ; \
 	done; \
+	printf 'building content\n'; \
+	docker build -q -f services/platform/Dockerfile --build-arg COMMAND=contentctl \
+		--target content -t prepeet-content:local . ; \
+	printf 'building postgres\n'; \
+	docker build -q -f infrastructure/single-host/postgres/Dockerfile -t prepeet-postgres:local . ; \
 	printf 'building intelligence\n'; \
 	docker build -q -f services/intelligence/Dockerfile -t prepeet-intelligence:local . ; \
+	printf 'building web\n'; \
+	docker build -q -f apps/web/Dockerfile -t prepeet-web:local . ; \
 	docker images --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' \
-		| grep -E '^prepeet-(api|worker|intelligence):local '
+		| grep -E '^prepeet-(api|worker|migrate|content|postgres|intelligence|web):local '
+
+# ADR-0024: the production compose file must parse and interpolate exactly as
+# the host will run it. The host's /etc/prepeet files exist only on the host,
+# so a copy of the directory points at the templates instead; the copy lives
+# in .tools and is overwritten each run. The rules on what the file may
+# contain are tools/singlehost's tests, run by test-tools.
+SINGLE_HOST_CHECK = $(TOOLS_BIN)/single-host-check
+
+.PHONY: check-single-host
+check-single-host: ## The production compose file parses with its templates and an example release
+	@set -eu; mkdir -p $(SINGLE_HOST_CHECK); \
+	cp -R infrastructure/single-host/. $(SINGLE_HOST_CHECK)/; \
+	for template in $(SINGLE_HOST_CHECK)/env/*.env.example; do \
+		cp "$$template" "$(SINGLE_HOST_CHECK)/$$(basename "$$template" .example)"; \
+	done; \
+	sed "s|/etc/prepeet/|$(SINGLE_HOST_CHECK)/|g" infrastructure/single-host/compose.yaml \
+		> $(SINGLE_HOST_CHECK)/compose.yaml; \
+	docker compose -f $(SINGLE_HOST_CHECK)/compose.yaml \
+		--env-file $(SINGLE_HOST_CHECK)/release.env.example config --quiet; \
+	printf '\033[32mPASS\033[0m the production compose file parses\n'
 
 .PHONY: check-docs
 check-docs: ## Fail if an internal documentation link does not resolve
@@ -482,12 +509,17 @@ audit-go-verbose: tools-audit ## Show every Go advisory with its call traces
 # Go release has been out for more than 14 days. DEPLOY_OVERRIDE passes it,
 # and the reason given is printed into the deploy's log for the monthly
 # operations check, so an override is a decision on record rather than a habit.
+#
+# Read from the environment by the shell rather than expanded by make, so a
+# reason with quotes in it stays a reason. Exported so a value given on the
+# command line (make audit-go-deploy DEPLOY_OVERRIDE="...") arrives the same way.
 DEPLOY_OVERRIDE ?=
+export DEPLOY_OVERRIDE
 
 .PHONY: audit-go-deploy
 audit-go-deploy: tools-audit ## Refuse a deploy on a toolchain with a stale reachable advisory
 	cd $(GO_DIR) && $(TOOLS_BIN)/govulncheck -format json ./... | \
-		$(TOOLS_BIN)/vulncheck -deploy -override "$(DEPLOY_OVERRIDE)"
+		$(TOOLS_BIN)/vulncheck -deploy -override "$$DEPLOY_OVERRIDE"
 
 .PHONY: toolchain-fix
 toolchain-fix: tools-audit ## Print the Go release that clears the reachable stdlib advisories, if any

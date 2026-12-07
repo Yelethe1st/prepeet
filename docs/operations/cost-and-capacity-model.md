@@ -4,7 +4,7 @@
 **Owner:** Platform, AI engineering, product, and finance  
 **Last updated:** 2026-08-23
 
-Infrastructure is priced against AWS `eu-west-2` London per [ADR-0001](../architecture/decisions/0001-hosting-platform-and-regional-topology.md), which runs roughly 5 to 10 percent above `us-east-1` for equivalent resources. Model and realtime provider spend is expected to dominate infrastructure spend, so that premium is not the first number to optimise.
+Infrastructure was priced against AWS `eu-west-2` London per [ADR-0001](../architecture/decisions/0001-hosting-platform-and-regional-topology.md). Since [ADR-0024](../architecture/decisions/0024-one-host-in-germany-until-a-trigger-says-otherwise.md) it is one Hetzner Cloud server in Germany plus pay-per-use S3 in Frankfurt, and the price paid is recorded at purchase rather than estimated here. Model and realtime provider spend is expected to dominate infrastructure spend even more clearly than before.
 
 ## Demand inputs
 

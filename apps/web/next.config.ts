@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 /**
@@ -10,6 +11,19 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+
+  /**
+   * The production image ships the standalone server rather than node_modules.
+   * Next traces exactly which files the server touches and copies only those,
+   * so the image carries no dev dependencies and no package manager.
+   *
+   * The tracing root is the repository root because the app imports the
+   * generated contracts from packages/generated, outside apps/web. Rooted at
+   * the app, the trace would stop at that boundary and Next would guess the
+   * root from whichever lockfile it found first.
+   */
+  output: "standalone",
+  outputFileTracingRoot: path.join(__dirname, "../.."),
 
   /**
    * The API is reached on the same origin as the page, and this is what makes

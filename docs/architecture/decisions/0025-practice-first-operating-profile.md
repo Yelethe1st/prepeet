@@ -41,7 +41,7 @@ disclosure for model and speech providers, and every isolation guarantee. Nothin
 code, tests and CI keep running so the profile switch stays a configuration change.
 
 **Infrastructure follows the profile.** `practice` runs on
-[ADR-0024](0024-one-host-in-london-until-a-trigger-says-otherwise.md)'s single host, with recovery
+[ADR-0024](0024-one-host-in-germany-until-a-trigger-says-otherwise.md)'s single host, with recovery
 objectives stated plainly to students.
 
 ### Exit conditions for `screening` in production
@@ -79,7 +79,7 @@ Built as decided, with these readings recorded:
   the served router, the session view and the adapters. The full suite is not run twice; that would
   double CI to re-run code the profile does not touch.
 - **Production.** No production deploy configuration exists yet; it comes with
-  [ADR-0024](0024-one-host-in-london-until-a-trigger-says-otherwise.md).
+  [ADR-0024](0024-one-host-in-germany-until-a-trigger-says-otherwise.md).
   [deployment-topology.md](../../operations/deployment-topology.md) records that production sets
   `PREPEET_PROFILE=practice`.
 

@@ -145,7 +145,10 @@ type Config struct {
 	// always or never. Empty is auto, which asks the writer.
 	LogColour string
 
-	S3Endpoint     string
+	S3Endpoint string
+	// S3Region defaults to eu-west-2, the region the local stack's LocalStack
+	// buckets were made in. Production sets eu-central-1 in its env file
+	// (ADR-0024), so moving the default would only break existing local stacks.
 	S3Region       string
 	S3Bucket       string
 	S3AccessKey    string

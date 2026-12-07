@@ -301,11 +301,14 @@ func (s *Service) WithScopes(source ScopeSource) *Service {
 
 // DefaultRegion is where a tenant is created unless told otherwise.
 //
-// eu-west-2 per ADR-0001. A constant rather than configuration because a second
-// region is a project rather than a setting, and a configurable value here would
-// let a misconfigured process silently create tenants outside the residency
-// commitment candidates were shown.
-const DefaultRegion = "eu-west-2"
+// eu-central-1 per ADR-0024, which moved production from London to Germany:
+// the host in Hetzner's German sites, objects and backups in S3 Frankfurt.
+// The label names where a tenant's data is stored, so it follows the data,
+// not the compute provider's own location names. A constant rather than
+// configuration because a second region is a project rather than a setting,
+// and a configurable value here would let a misconfigured process silently
+// create tenants outside the residency commitment candidates were shown.
+const DefaultRegion = "eu-central-1"
 
 // clock is the only way this service reads the time.
 //

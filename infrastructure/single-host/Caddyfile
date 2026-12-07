@@ -1,0 +1,30 @@
+# The edge (ADR-0024): TLS from Let's Encrypt, one origin for the product and
+# one for LiveKit's signalling. CloudFront and WAF are dropped; rate limiting
+# already lives in PostgreSQL (ADR-0006), and the API believes Caddy's
+# X-Forwarded-For because PREPEET_TRUST_PROXY_HEADERS is true in api.env.
+#
+# The two names come from /etc/prepeet/caddy.env.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$PREPEET_DOMAIN} {
+	encode zstd gzip
+
+	# Same origin for the browser and the API, which is what the contract's
+	# relative server URL (/api/v1) states and what the session cookie needs.
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# Signalling only. Media never passes through here: it goes to LiveKit's
+# own UDP and TCP ports, opened in the host firewall.
+{$PREPEET_RTC_DOMAIN} {
+	reverse_proxy host.docker.internal:7880
+}

@@ -5,9 +5,15 @@
 **Decision date:** 2026-08-23  
 **Review date:** 2027-02-23  
 **Supersedes:** None  
-**Superseded by:** None
+**Superseded by:** In part, by [ADR-0024](0024-one-host-in-germany-until-a-trigger-says-otherwise.md)
 
 Implements [DEC-01](../../delivery/tickets/01-decisions-and-adrs.md).
+
+**Amended by [ADR-0024](0024-one-host-in-germany-until-a-trigger-says-otherwise.md) on 2026-12-07.**
+Production runs on one Hetzner Cloud host in Germany, with objects and backups in S3 `eu-central-1`
+(Frankfurt). The residency commitment below holds with Germany as the region rather than London; the
+first-region paragraph and the Compute, Database, Object storage, Secrets and Edge rows of the service
+table describe the original decision and are superseded. Point-in-time recovery is kept.
 
 ## Context
 

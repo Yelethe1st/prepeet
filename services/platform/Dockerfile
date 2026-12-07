@@ -35,6 +35,20 @@ ARG COMMAND=api
 RUN cd services/platform && CGO_ENABLED=0 GOOS=linux \
     go build -trimpath -ldflags="-s -w -buildid=" -o /out/service ./cmd/${COMMAND}
 
+# The content publisher (ADR-0024): contentctl with the git-authored artifacts
+# it publishes, so a deploy publishes exactly the rubrics and plans of the
+# commit it deploys. A named target rather than a second Dockerfile, built with
+#   --build-arg COMMAND=contentctl --target content
+# and placed before the default stage so a plain build still produces a
+# service image. The artifacts are in no other image.
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS content
+
+COPY --from=build /out/service /service
+COPY services/intelligence/artifacts /artifacts
+
+USER nonroot:nonroot
+ENTRYPOINT ["/service"]
+
 # Distroless: no shell, no package manager, nothing to exec into. A static Go
 # binary needs none of it, and every binary that is not there is one that cannot
 # be used against us. nonroot because nothing here needs to be root, and the

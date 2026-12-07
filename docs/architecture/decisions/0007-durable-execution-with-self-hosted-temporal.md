@@ -5,7 +5,8 @@
 **Decision date:** 2026-08-24  
 **Review date:** 2027-02-24  
 **Supersedes:** None  
-**Superseded by:** None
+**Superseded by:** None  
+**Amended by:** [ADR-0024](0024-one-host-in-germany-until-a-trigger-says-otherwise.md), on 2026-12-07: on the single production host Temporal's persistence is its own role and its own two databases on the shared PostgreSQL server rather than a separate instance, and its schema is applied by `temporal-sql-tool` on every deploy. The namespace and retention below are unchanged.
 
 Closes [DEC-04](../../delivery/tickets/01-decisions-and-adrs.md) and unblocks
 [PLT-06](../../delivery/tickets/02-platform-foundation.md).

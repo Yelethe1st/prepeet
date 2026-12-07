@@ -1,0 +1,34 @@
+# The production collector (ADR-0024).
+#
+# Every process exports OTLP here, so where telemetry goes is decided in this
+# file and nowhere in the application. The vendor is still deferred under
+# SEC-08, as ADR-0001 left it. Until it is chosen, traces and metrics are
+# summarised into this container's own capped log: enough to see that they
+# arrive, nothing that grows without bound.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch: {}
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]

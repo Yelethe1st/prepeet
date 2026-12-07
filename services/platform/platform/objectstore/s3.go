@@ -51,7 +51,8 @@ func IsNotFound(err error) bool {
 
 // S3Config configures the adapter.
 //
-// The same struct serves MinIO locally and S3 in eu-west-2, per ADR-0001. Only
+// The same struct serves LocalStack locally and S3 in eu-central-1, per
+// ADR-0024 (ADR-0001 chose eu-west-2 before production moved to Germany). Only
 // Endpoint, credentials and UsePathStyle differ between them, which is what
 // keeps this package free of a local versus deployed branch.
 type S3Config struct {

@@ -34,8 +34,11 @@ text creates a new version and never rewrites what somebody already agreed to.
 
 We recommend determining **the United Kingdom only**, and leaving every other jurisdiction genuinely
 blocked rather than speculatively answered. [ADR-0001](../architecture/decisions/0001-hosting-platform-and-regional-topology.md)
-commits production to `eu-west-2`, London, and names a UK healthcare provider as the shape of the
-first buyer. The release gate for screening already requires the pilot be limited to named tenants,
+names a UK healthcare provider as the shape of the first buyer. Production no longer runs in London:
+[ADR-0024](../architecture/decisions/0024-one-host-in-germany-until-a-trigger-says-otherwise.md) moved it
+to Germany (a Hetzner host, S3 in Frankfurt) on 2026-12-07, relying on the UK's adequacy regulations for
+the EEA. Counsel's view on whether a UK screening buyer would accept EEA storage, and on how candidate
+disclosure should state the location, is part of what we are asking. The release gate for screening already requires the pilot be limited to named tenants,
 roles and jurisdictions, and that limit is now enforced by the code rather than by a checklist.
 
 ### 1. What must a candidate be told before an AI-assisted screening interview?

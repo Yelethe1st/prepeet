@@ -82,10 +82,13 @@ These are invariants rather than preferences, and a change that breaks one is a 
 
 ## Where this runs
 
-AWS, `eu-west-2` London, ECS on Fargate, with candidate recordings, transcripts and evaluations stored
-and processed in the tenant's region. Model and transcription providers are named sub-processors and may
-process content elsewhere under contract, which is disclosed to candidates rather than buried in an
-annex. See [ADR-0001](docs/architecture/decisions/0001-hosting-platform-and-regional-topology.md).
+One Hetzner Cloud server in Germany running the container set under Docker Compose, with recordings,
+documents and database backups in S3 `eu-central-1` (Frankfurt), so every stored copy of candidate data
+is in one jurisdiction. Model and transcription providers are named sub-processors and may process
+content elsewhere under contract, which is disclosed to candidates rather than buried in an annex. See
+[ADR-0024](docs/architecture/decisions/0024-one-host-in-germany-until-a-trigger-says-otherwise.md), which
+amends [ADR-0001](docs/architecture/decisions/0001-hosting-platform-and-regional-topology.md)'s London
+region, and [infrastructure/single-host](infrastructure/single-host/README.md) for the runbook.
 
 ## Status
 

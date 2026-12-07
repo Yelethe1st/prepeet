@@ -1,0 +1,287 @@
+# Production: one host, one container set (ADR-0024).
+#
+# The host is a Hetzner Cloud server in Germany, with object storage and
+# backups in S3 eu-central-1 (Frankfurt), so every copy of candidate data is
+# stored in one jurisdiction. ADR-0024 records why Hetzner and why Germany.
+#
+# What this file promises, held by tools/singlehost's tests:
+#
+#   - Only caddy publishes ports. PostgreSQL, Temporal and the API answer on
+#     the compose network alone, so a firewall mistake cannot expose them.
+#   - Every third-party image is pinned by digest. Every one of ours comes
+#     from the release file, which a deploy writes and checks, by digest:
+#     `${PREPEET_X_IMAGE:?...}` refuses to start without it.
+#   - Secrets reach a container through its root-owned file in /etc/prepeet,
+#     rendered from the SOPS file kept outside this repository. Nothing
+#     secret is written here, where `docker compose config` would print it.
+#   - Logs are capped, because a full disk stops PostgreSQL first.
+#
+# Run by deploy.sh, never by hand with a different release:
+#   docker compose --env-file release.env -f compose.yaml up -d
+
+name: prepeet
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+# The host's own address as seen from a container. LiveKit runs on host
+# networking, so Caddy, the API and the agent reach it through the host.
+x-host-gateway: &host-gateway
+  - "host.docker.internal:host-gateway"
+
+services:
+  caddy:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - /etc/prepeet/caddy.env
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    extra_hosts: *host-gateway
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_started
+      web:
+        condition: service_started
+
+  web:
+    image: ${PREPEET_WEB_IMAGE:?set by the release file}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+
+  # Schema first, as the migrator role. It also sets the application role's
+  # password, which is why it has an environment file of its own.
+  migrate:
+    image: ${PREPEET_MIGRATE_IMAGE:?set by the release file}
+    restart: "no"
+    logging: *logging
+    env_file:
+      - /etc/prepeet/migrate.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Publishes the git-authored artifacts (rubrics, plans, policy) baked into
+  # the image. Idempotent, so it runs on every deploy.
+  content:
+    image: ${PREPEET_CONTENT_IMAGE:?set by the release file}
+    restart: "no"
+    logging: *logging
+    command: ["-dir", "/artifacts"]
+    env_file:
+      - /etc/prepeet/content.env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    image: ${PREPEET_API_IMAGE:?set by the release file}
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - /etc/prepeet/api.env
+    extra_hosts: *host-gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      content:
+        condition: service_completed_successfully
+
+  worker:
+    image: ${PREPEET_WORKER_IMAGE:?set by the release file}
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - /etc/prepeet/worker.env
+    extra_hosts: *host-gateway
+    volumes:
+      - /etc/prepeet/pki/worker:/pki:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal-namespace:
+        condition: service_completed_successfully
+      intelligence:
+        condition: service_started
+
+  # The worker's hop to here carries interview briefs out and transcripts
+  # back, so it is mutually authenticated TLS even on one host: the
+  # certificates come from pki.sh, run once when the host is built.
+  intelligence:
+    image: ${PREPEET_INTELLIGENCE_IMAGE:?set by the release file}
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - /etc/prepeet/intelligence.env
+    volumes:
+      - /etc/prepeet/pki/intelligence:/pki:ro
+
+  # The voice interviewer: the intelligence image, the LiveKit worker entry.
+  agent:
+    image: ${PREPEET_INTELLIGENCE_IMAGE:?set by the release file}
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["python", "-m", "prepeet_ai.agent.worker"]
+    command: ["start"]
+    env_file:
+      - /etc/prepeet/agent.env
+    extra_hosts: *host-gateway
+    depends_on:
+      api:
+        condition: service_started
+      livekit:
+        condition: service_started
+
+  # One server, two databases: prepeet and temporal (plus Temporal's
+  # visibility store), each with its own roles. ADR-0024 amends ADR-0007's
+  # separate instance; the reasons ADR-0007 gave are met by separate
+  # databases and owners rather than a second server.
+  #
+  # WAL is archived continuously to S3 by WAL-G, so recovery is to a point
+  # in time, as ADR-0001 promised.
+  postgres:
+    image: ${PREPEET_POSTGRES_IMAGE:?set by the release file}
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - /etc/prepeet/postgres.env
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/usr/local/bin/wal-g wal-push %p
+      - -c
+      - archive_timeout=60
+      - -c
+      - shared_buffers=1GB
+    shm_size: 256m
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d prepeet"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # A nightly base backup to S3 and the retention that prunes old ones. The
+  # healthcheck turns unhealthy when the last base backup is older than 26
+  # hours, so a backup that silently stopped shows in `docker compose ps`.
+  backup:
+    image: ${PREPEET_POSTGRES_IMAGE:?set by the release file}
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["/usr/local/bin/backup-loop.sh"]
+    env_file:
+      - /etc/prepeet/postgres.env
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - backup-state:/var/lib/backup
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/backup-fresh.sh"]
+      interval: 15m
+      timeout: 30s
+      start_period: 26h
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Temporal's schema, by its own tool, before the server starts. A one-shot
+  # rather than the auto-setup image, which Temporal does not support in
+  # production.
+  temporal-schema:
+    image: temporalio/admin-tools:1.29.7-tctl-1.18.4-cli-1.7.2@sha256:4a17b5be706c56a9238fb7b5b32a36966cee14939658b20597837b2443b277c8
+    restart: "no"
+    logging: *logging
+    entrypoint: ["/bin/sh", "/temporal-schema.sh"]
+    env_file:
+      - /etc/prepeet/temporal.env
+    volumes:
+      - ./temporal/temporal-schema.sh:/temporal-schema.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Self-hosted, as ADR-0007 decided. Its UI is not run: an operator reaches
+  # the server through an SSH tunnel and the temporal CLI.
+  temporal:
+    image: temporalio/server:1.29.7@sha256:688da708d0daca6ff8083334a4a7fbbdbc7e70d1cca8e2eda8c05b21fdbd601e
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - /etc/prepeet/temporal.env
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: postgres
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "tctl", "--address", "temporal:7233", "cluster", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  # One namespace per environment, thirty days of history (ADR-0007).
+  temporal-namespace:
+    image: temporalio/admin-tools:1.29.7-tctl-1.18.4-cli-1.7.2@sha256:4a17b5be706c56a9238fb7b5b32a36966cee14939658b20597837b2443b277c8
+    restart: "no"
+    logging: *logging
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        temporal operator namespace describe --address temporal:7233 -n prepeet-production >/dev/null 2>&1
+        || temporal operator namespace create --address temporal:7233 -n prepeet-production --retention 720h
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+  # Host networking, as LiveKit's self-hosting guidance recommends: media
+  # arrives on one UDP port and TCP fallback, both opened in the host
+  # firewall, and signalling on 7880 is reached only through Caddy.
+  livekit:
+    image: livekit/livekit-server:v1.13.7@sha256:6fd3b7088874c4d119160dd688798dfec852bc014786d392caad15f6f63912a3
+    restart: unless-stopped
+    logging: *logging
+    network_mode: host
+    command: ["--config", "/etc/livekit.yaml"]
+    env_file:
+      - /etc/prepeet/livekit.env
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+
+  # Receives OTLP from every process. Where telemetry goes from here is still
+  # deferred under SEC-08, as ADR-0001 left it; until then it is summarised
+  # into this container's capped log.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1@sha256:d2da12c4336a79758826700be9e21ecf4a9f7d945b7f8a58ba55ee3fa45427c8
+    restart: unless-stopped
+    logging: *logging
+    command: ["--config=/etc/otel/collector.yaml"]
+    volumes:
+      - ./otel/collector.yaml:/etc/otel/collector.yaml:ro
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  backup-state:

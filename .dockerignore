@@ -1,0 +1,25 @@
+# What never belongs in a build context.
+#
+# Every image copies named paths rather than the whole tree, so this file is not
+# what keeps these out of an image. It keeps them out of the context the daemon
+# receives: the host's node_modules and pnpm store are well over a gigabyte,
+# their symlinks point at paths that do not exist inside a container, and .env
+# holds local secrets that have no reason to leave the machine at all.
+
+.git
+.env
+.env.*
+!.env.example
+
+**/node_modules
+.pnpm-store
+**/.next
+**/coverage
+**/test-results
+**/*.tsbuildinfo
+
+**/.venv
+**/__pycache__
+.mypy_cache
+.ruff_cache
+.tools

@@ -117,7 +117,7 @@ Consider only when service count/traffic, specialized scheduling, multi-region c
 
 ## Decided
 
-Cloud, first region, managed container product, PostgreSQL topology and region-loss strategy are settled in [ADR-0001](../architecture/decisions/0001-hosting-platform-and-regional-topology.md): AWS, `eu-west-2` London, ECS on Fargate, multi-AZ RDS for PostgreSQL with PITR, and a single region.
+Production's shape is settled in [ADR-0024](../architecture/decisions/0024-one-host-in-germany-until-a-trigger-says-otherwise.md), which amends [ADR-0001](../architecture/decisions/0001-hosting-platform-and-regional-topology.md): one Hetzner Cloud server in Germany running the container set under Docker Compose, PostgreSQL in a container with WAL-G point-in-time recovery to S3 `eu-central-1`, and a single region. ADR-0001's original choice (AWS `eu-west-2` London, ECS on Fargate, multi-AZ RDS) is the shape ADR-0024's growth triggers lead back towards. The runbook is [infrastructure/single-host/README.md](../../infrastructure/single-host/README.md).
 
 Local development runs PostgreSQL, LocalStack and Temporal in containers. LocalStack provides S3, Secrets Manager and KMS, so adapters are written once against the AWS APIs and differ only by endpoint and credentials between local and deployed environments. LocalStack was chosen over MinIO by measurement; see [ADR-0001](../architecture/decisions/0001-hosting-platform-and-regional-topology.md).
 

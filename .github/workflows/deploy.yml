@@ -1,0 +1,98 @@
+# Deploy a release to the production host (ADR-0024).
+#
+# Run by hand, from the Actions tab, naming the commit. Nothing deploys on
+# push: one person runs this, and a deploy they did not start is one they are
+# not watching. The `production` environment can require approval and holds
+# the secrets.
+#
+# What it ships is exactly what CI built and tested on main: the release file
+# CI kept for that commit, naming every image by digest, and the
+# infrastructure/single-host directory from the same commit.
+#
+# Before anything ships, ADR-0026's gate refuses a toolchain with a reachable
+# standard library advisory fixed more than 14 days ago. The override is an
+# input here, and its reason is printed into this run's log.
+#
+# Secrets, in the production environment, not yet configured:
+#   DEPLOY_HOST            the server's address
+#   DEPLOY_SSH_KEY         the private half of the deploy user's key (cloud-init)
+#   DEPLOY_KNOWN_HOSTS     the server's host key line, so the first connection
+#                          is verified rather than trusted
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit on main to deploy (its CI run must have passed)"
+        required: true
+      toolchain_override:
+        description: "Reason to deploy past a stale Go toolchain (ADR-0026); leave empty normally"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/platform/go.mod
+          cache-dependency-path: services/platform/go.sum
+
+      # Inputs reach the shell through the environment, never interpolated
+      # into the script, so a reason containing quotes cannot become a command.
+      - name: The Go toolchain is not stale (ADR-0026)
+        env:
+          DEPLOY_OVERRIDE: ${{ inputs.toolchain_override }}
+        run: make audit-go-deploy
+
+      - name: Fetch the release CI kept for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -eu
+          run=$(gh run list --workflow CI --branch main --commit "$COMMIT" \
+            --status success --json databaseId --jq '.[0].databaseId')
+          if [ -z "$run" ]; then
+            echo "no successful CI run on main for $COMMIT; nothing to deploy" >&2
+            exit 1
+          fi
+          gh run download "$run" --name release --dir release
+          (cd tools/singlehost && go run . check-release ../../release/release.env)
+
+      - name: Ship and start the release
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          install -d -m 0700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 0600 ~/.ssh/deploy
+          ssh_opts=(-i "$HOME/.ssh/deploy" -o StrictHostKeyChecking=yes)
+          # The compose directory from this commit, then the release. The
+          # host's previous release.env is left for deploy.sh to keep as the
+          # rollback target.
+          rsync -az --exclude release.env --exclude 'release.*.env' \
+            -e "ssh -i $HOME/.ssh/deploy -o StrictHostKeyChecking=yes" \
+            infrastructure/single-host/ "deploy@$DEPLOY_HOST:/opt/prepeet/"
+          scp "${ssh_opts[@]}" release/release.env "deploy@$DEPLOY_HOST:/opt/prepeet/release.next.env"
+          ssh "${ssh_opts[@]}" "deploy@$DEPLOY_HOST" /opt/prepeet/deploy.sh /opt/prepeet/release.next.env

@@ -1,0 +1,73 @@
+#cloud-config
+# The production host, built from nothing (ADR-0024).
+#
+# Paste as user data when creating the Hetzner Cloud server (Ubuntu 24.04,
+# Falkenstein or Nuremberg), with the operator's SSH key in the console. What
+# it does, so the host is rebuilt from this file rather than remembered:
+#
+#   - a `deploy` user that holds the Deploy workflow's key and may run docker;
+#   - SSH by key only, no root login;
+#   - Docker Engine and the compose plugin from Docker's own repository;
+#   - the host firewall (nftables.conf), behind Hetzner's Cloud Firewall;
+#   - security updates applied automatically, with reboots at 03:30 UTC,
+#     outside student hours;
+#   - /opt/prepeet for the compose directory and /etc/prepeet for secrets.
+#
+# Not done here, and listed in the README's runbook: rendering
+# /etc/prepeet/*.env from the SOPS file, and running host/pki.sh.
+
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - curl
+  - nftables
+  - unattended-upgrades
+  - age
+
+users:
+  - name: deploy
+    shell: /bin/bash
+    groups: [docker]
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "ssh-ed25519 REPLACE-WITH-THE-DEPLOY-WORKFLOW-PUBLIC-KEY deploy@prepeet"
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-prepeet.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin prohibit-password
+  - path: /etc/apt/apt.conf.d/52prepeet-unattended
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "03:30";
+  - path: /etc/docker/daemon.json
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "20m", "max-file": "5" },
+        "live-restore": true
+      }
+
+runcmd:
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - >-
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc]
+    https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable"
+    > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+  - usermod -aG docker deploy
+  - install -d -m 0755 -o deploy -g deploy /opt/prepeet
+  - install -d -m 0750 -o root -g docker /etc/prepeet
+  - systemctl restart ssh
+# The host firewall is installed from /opt/prepeet/host/nftables.conf after
+# the first copy of this directory arrives (README, step 4), so the rules on
+# the host are the reviewed ones in the repository rather than a second copy
+# here that could drift. Until then Hetzner's Cloud Firewall is the only layer,
+# which is why it is created before the server.

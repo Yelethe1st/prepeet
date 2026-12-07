@@ -41,7 +41,10 @@ while IFS= read -r dockerfile; do
         ;;
     esac
   done < "$dockerfile"
-done < <(find services apps -name Dockerfile -not -path '*/node_modules/*' 2>/dev/null)
+# infrastructure too: the production database image (ADR-0024) is built from
+# a Dockerfile there, and an unpinned base under it would be the one image
+# nobody checked.
+done < <(find services apps infrastructure -name Dockerfile -not -path '*/node_modules/*' 2>/dev/null)
 
 # A run that checked nothing is a failure rather than a pass, for the reason
 # tools/docs/links.sh gives: a check that silently found no work to do is

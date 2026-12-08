@@ -138,7 +138,12 @@ function fakeRoom(options: {
   };
 }
 
-const policy = { settleMs: 1500, replyTimeoutMs: 10_000, pollMs: 100 };
+const policy = {
+  settleMs: 1500,
+  openingSettleMs: 8000,
+  replyTimeoutMs: 10_000,
+  pollMs: 100,
+};
 
 describe("the scripted candidate", () => {
   it("answers each question only after the interviewer has finished it", async () => {
@@ -158,8 +163,8 @@ describe("the scripted candidate", () => {
     const outcome = await converse(room, 3, policy);
 
     expect(outcome).toEqual({ answered: 3, unanswered: 0, endedBy: "turns" });
-    // The first answer waits for the opening plus the settle window.
-    expect(room.said[0]!.at).toBeGreaterThanOrEqual(3000 + 1500);
+    // The first answer waits for the opening plus the opening's settle window.
+    expect(room.said[0]!.at).toBeGreaterThanOrEqual(3000 + 8000);
     for (let index = 1; index < room.said.length; index += 1) {
       const previousEnd = room.said[index - 1]!.at + 1000;
       expect(room.said[index]!.at).toBeGreaterThanOrEqual(
@@ -167,6 +172,22 @@ describe("the scripted candidate", () => {
       );
     }
     expect(room.said.map((each) => each.clip)).toEqual([0, 1, 2]);
+  });
+
+  it("waits out the pause between the disclosure and the greeting", async () => {
+    // As measured on the first live run: the pinned disclosure, five seconds
+    // while the model writes the greeting, then the greeting. The agent does
+    // not listen until the greeting ends, so an answer in that pause is lost.
+    const room = fakeRoom({
+      speech: () => [
+        [200, 7900],
+        [13_000, 23_600],
+      ],
+    });
+
+    await converse(room, 1, policy);
+
+    expect(room.said[0]!.at).toBeGreaterThanOrEqual(23_600 + 8000);
   });
 
   it("does not answer into a pause in the middle of a question", async () => {
@@ -197,7 +218,9 @@ describe("the scripted candidate", () => {
   });
 
   it("stops when the interview ends, whoever ended it", async () => {
-    const room = fakeRoom({ speech: () => [[0, 1000]], endsAt: 4000 });
+    // Ends just after the first answer: opening to 1s, settled by 9s,
+    // the answer runs to 10s.
+    const room = fakeRoom({ speech: () => [[0, 1000]], endsAt: 10_500 });
 
     const outcome = await converse(room, 5, policy);
 

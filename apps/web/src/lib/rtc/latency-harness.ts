@@ -133,14 +133,30 @@ export interface TurnPolicy {
    * so this wait is not part of any latency.
    */
   settleMs: number;
-  /** How long to wait for the interviewer before counting no reply. */
+  /**
+   * The same, for the opening, which is two utterances: the pinned
+   * disclosure, then the model's greeting once it is written. The first live
+   * run measured five seconds between them, and the agent does not listen
+   * until the greeting ends, so an answer given in that pause is never heard
+   * and every later turn runs one step out of phase. Longer than the model's
+   * slowest greeting, at the cost of a few idle seconds once per session.
+   */
+  openingSettleMs: number;
+  /**
+   * How long to wait for the interviewer before counting no reply. Long,
+   * because a candidate who gives up and speaks again lands an answer in a
+   * turn still being decided: the second live run did that at 30 seconds,
+   * against a reasoning model that took 43, and both that turn's numbers
+   * measured the harness instead of the interviewer.
+   */
   replyTimeoutMs: number;
   pollMs: number;
 }
 
 export const DEFAULT_POLICY: TurnPolicy = {
   settleMs: 2000,
-  replyTimeoutMs: 30_000,
+  openingSettleMs: 12_000,
+  replyTimeoutMs: 120_000,
   pollMs: 100,
 };
 
@@ -170,6 +186,7 @@ type TurnOutcome = "finished" | "silent" | "ended";
 async function waitForInterviewer(
   driver: CandidateDriver,
   policy: TurnPolicy,
+  settleMs: number,
 ): Promise<TurnOutcome> {
   const started = driver.now();
   let heard = false;
@@ -184,7 +201,7 @@ async function waitForInterviewer(
       quietSince = undefined;
     } else if (heard) {
       quietSince ??= now;
-      if (now - quietSince >= policy.settleMs) {
+      if (now - quietSince >= settleMs) {
         return "finished";
       }
     } else if (now - started >= policy.replyTimeoutMs) {
@@ -207,7 +224,11 @@ export async function converse(
   clips: number,
   policy: TurnPolicy = DEFAULT_POLICY,
 ): Promise<Conversation> {
-  const opening = await waitForInterviewer(driver, policy);
+  const opening = await waitForInterviewer(
+    driver,
+    policy,
+    policy.openingSettleMs,
+  );
   if (opening !== "finished") {
     return {
       answered: 0,
@@ -221,7 +242,7 @@ export async function converse(
   let silentRun = 0;
   for (let clip = 0; clip < clips; clip += 1) {
     await driver.say(clip);
-    const reply = await waitForInterviewer(driver, policy);
+    const reply = await waitForInterviewer(driver, policy, policy.settleMs);
     if (reply === "ended") {
       return { answered, unanswered, endedBy: "ended" };
     }

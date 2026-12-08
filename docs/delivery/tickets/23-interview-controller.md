@@ -889,7 +889,42 @@ A latency measured on a machine in that state describes the machine, not the int
 study run needs one that is otherwise idle. The harness now reports the room's own failure notice
 rather than blaming the probe flag.
 
-Still open: a first run with an interviewer in the room, and so the first numbers. Two problems in
+**First live measurement, 2026-12-08.** Three more runs of the composed arm on the local stack,
+after the unrelated containers were stopped. The interviewer was the local `.env` route,
+`openai:gpt-5.5`; this is one machine and one model choice, not the study.
+
+The first run exposed a harness fault rather than an interviewer fault. The opening is two
+utterances: the pinned disclosure, then about five seconds while the model writes the greeting,
+then the greeting. A two-second settle answered into that pause. The agent does not listen until
+the greeting ends, so that answer was never heard, and every later turn ran one step out of phase.
+Four replies were counted as talk-over. The opening now has its own 12-second settle.
+
+The second run gave one clean reply:
+
+| Measure | Value |
+|---|---|
+| Browser: end of answer to first audible frame | 16,550 ms |
+| Agent (ICT-16): end of answer to first audio | 16,430 ms |
+| Model step | 13,538 ms |
+| Silence wait | 2,582 ms |
+| Context | 394 ms |
+| First audio from speech synthesis | 225 ms |
+| Proposal | 42 ms |
+
+- The two instruments agree to 120 ms, which is the network back plus playout: the share the
+  probe exists to add. That validates the probe against the agent's own clock.
+- Nearly all of the latency is the model step. A reasoning model as the interviewer misses the
+  loop's 900 ms median target by itself, whatever the architecture.
+- The second reply took 43 s of model time. The harness had given up at 30 s and played its next
+  answer into a turn still being decided, so that turn measured the harness. The reply timeout is
+  now 120 s.
+
+The third run got no interviewer. The agent worker's LiveKit pings kept timing out while its event
+loop stalled, so the worker re-registered every couple of minutes, and the session was dispatched
+during a gap. This laptop, under its other work, is not a fit place for the study's runs. They need
+an otherwise idle machine, and an interviewer route the comparison actually means to test.
+
+Still open: the study's runs, on a quiet machine with the intended model route. Two problems in
 the local stack were found on the way, and neither is from this work:
 - `make publish-content` refuses the legacy `plan/shape_technical@1.0.0`, whose stages are bare
   strings.

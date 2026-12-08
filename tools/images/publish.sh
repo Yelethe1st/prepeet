@@ -30,7 +30,22 @@ for entry in "${images[@]}"; do
   read -r variable name <<<"$entry"
   remote="$registry/$name"
   docker tag "$name:local" "$remote:$tag"
-  docker push --quiet "$remote:$tag" >/dev/null
+  # Retried, because GitHub's registry denies the first push of a package it
+  # has just created to the workflow token that created it, then accepts the
+  # same push moments later: on main, each run got one package further than
+  # the last until every package existed. A push that is still denied after
+  # the last attempt is a real refusal and fails the job.
+  for attempt in 1 2 3 4; do
+    if docker push --quiet "$remote:$tag" >/dev/null; then
+      break
+    fi
+    if [ "$attempt" -eq 4 ]; then
+      echo "publish: $remote:$tag was refused four times" >&2
+      exit 1
+    fi
+    echo "publish: $remote:$tag was refused; trying again in $((attempt * 10))s" >&2
+    sleep $((attempt * 10))
+  done
   # The digest the registry stored, read back rather than computed locally:
   # it is the one a pull by digest will match.
   digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$remote:$tag" \

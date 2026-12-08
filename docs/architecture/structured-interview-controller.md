@@ -131,6 +131,9 @@ ports, and the loop is now:
    is silence rather than a third guess. Nothing is spoken until Go has
    validated the proposal and durably accepted a directive, and the model's
    history records what the candidate heard, never a draft.
+   [ADR-0030](decisions/0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md)
+   (proposed) would answer a second refusal with the plan's fallback question
+   instead, because the silence leaves a waiting candidate with no signal.
 4. Go enforces the plan: stages and budgets, coverage as a ledger the model can
    only claim into with the candidate's own words, follow-up limits per item,
    required disclosures in their pinned words before a stage may be left or the

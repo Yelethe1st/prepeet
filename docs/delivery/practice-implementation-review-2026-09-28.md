@@ -118,7 +118,10 @@ having nothing to decide. The model no longer records its drafts: `Interviewer.h
 candidate heard after speech, interrupted questions as far as they got, and only heard questions
 spend the cap. Evidence: [test_agent_recompute.py](../../services/intelligence/tests/test_agent_recompute.py).
 Not yet done: a visible state for the candidate when both proposals are refused, which belongs with
-the provider-failure blocker below.
+the provider-failure blocker below. The first live harness run hit it on 2026-12-08;
+[ADR-0030](../architecture/decisions/0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md)
+proposes the plan's fallback question as the answer, and the reconsideration now carries the
+platform's explanation and the actions the moment would accept.
 
 ### P1 — Provider failures still resemble ordinary completion
 

@@ -39,6 +39,7 @@ This directory contains approved Architecture Decision Records (ADRs). Proposed 
 
 | ADR | Decision | Date |
 |---|---|---|
+| [0030](0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md) | After a reconsidered proposal is also refused, the agent proposes the plan's own fallback question once, through Go, when the moment admits a question, instead of leaving a waiting candidate in silence; amends rule 3 of the controller design | 2026-12-08 |
 
 ## Required initial ADRs
 

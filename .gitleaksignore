@@ -12,3 +12,6 @@
 69e45306ce35cbe927d6acf3809a4f61257121cf:services/platform/platform/telemetry/scanner_test.go:generic-api-key:114
 69e45306ce35cbe927d6acf3809a4f61257121cf:services/platform/platform/telemetry/scanner_test.go:generic-api-key:92
 e1e2d124561cb51ea358d0fc48e53f90c10d765a:services/platform/platform/temporal/converter_test.go:generic-api-key:74
+# Not a credential: a list of environment variable names, where the one after
+# POSTGRES_PASSWORD (WALG_S3_PREFIX) reads to the generic rule like its value.
+305c85ad616c3b5a1ab8503f684075c0d35678ef:tools/singlehost/rules_test.go:generic-api-key:93

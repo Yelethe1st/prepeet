@@ -9,7 +9,7 @@ import pytest
 
 from prepeet_ai.agent.conversation import Conversation
 from prepeet_ai.agent.model import Completion, ModelInterviewer, system_prompt
-from prepeet_ai.agent.ports import InterviewerUnavailableError, Turn
+from prepeet_ai.agent.ports import InterviewerUnavailableError, Refusal, Turn
 from test_agent import FakeClock, FakeSTT, FakeTimeline, FakeTTS
 from test_model_interviewer import BRIEF, CONTEXT, FakeModel
 
@@ -141,7 +141,7 @@ def test_live_loop_refreshes_after_the_answer_before_calling_the_model() -> None
         def heard(self, text: str, action: str) -> None:
             pass
 
-        async def reconsider(self, reason: str) -> Turn | None:
+        async def reconsider(self, refusal: Refusal) -> Turn | None:
             return None
 
         async def opening(self) -> Turn:

@@ -30,6 +30,7 @@ from prepeet_ai.agent.ports import (
     EndOfTurn,
     Interviewer,
     InterviewerUnavailableError,
+    Refusal,
     SpeechActivity,
     SpeechToText,
     Spoken,
@@ -236,6 +237,23 @@ def _recomputable(outcome: dict[str, object]) -> bool:
     if result == RESULT_STALE:
         return True
     return result == RESULT_TERMINAL and outcome.get("reason_code") not in _NOT_RECOMPUTABLE
+
+
+def _refusal(outcome: dict[str, object]) -> Refusal:
+    """The refusal as the interviewer is told it, from the platform's answer.
+
+    Read defensively: the explanation and the admissible actions are extras
+    the platform adds when it has them, and a reconsideration told only the
+    code is still a reconsideration.
+    """
+    admissible = outcome.get("admissible")
+    return Refusal(
+        reason_code=str(outcome.get("reason_code") or outcome.get("result") or ""),
+        detail=str(outcome.get("detail") or ""),
+        admissible=tuple(str(action) for action in admissible)
+        if isinstance(admissible, list)
+        else (),
+    )
 
 
 def _heard(authorized: str, spoken: int | Spoken) -> tuple[str, int, bool]:
@@ -608,9 +626,8 @@ class Conversation:
                     return turn, directive
         elif _recomputable(outcome):
             await self._refresh_context()
-            reason = str(outcome.get("reason_code") or outcome.get("result") or "")
             started = self._clock.now_ms()
-            again = await self._interviewer.reconsider(reason)
+            again = await self._interviewer.reconsider(_refusal(outcome))
             self._lap("model", started)
             if again is not None:
                 turn = self._bound(again)

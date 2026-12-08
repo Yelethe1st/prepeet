@@ -282,6 +282,44 @@ func TestAnActionTheCurrentPhaseDoesNotAdmitIsRefused(t *testing.T) {
 	}
 }
 
+func TestAPhaseRefusalNamesWhatThePhaseWouldHaveAccepted(t *testing.T) {
+	// The agent decides again once after a refusal, and a model told only a
+	// code guesses at what went wrong. Told what this moment admits, it can
+	// propose one of those instead of a second refusal, which is silence for
+	// a candidate waiting for a question. Ending is always among them,
+	// because an interview that cannot be stopped is worse than one that
+	// cannot continue.
+	inputs := interview.RuntimeInputs{
+		SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: unobligatedPlan(t),
+	}
+	listening, err := interview.Fold(inputs, aFullInterview()[:2])
+	if err != nil {
+		t.Fatalf("folding: %v", err)
+	}
+	outcome := validation(t, listening).Validate(aProposal(t, listening))
+	assertAdmissible(t, outcome, interview.ActionEndSession, interview.ActionWait)
+
+	paused, err := interview.Fold(inputs, aFullInterview()[:8])
+	if err != nil {
+		t.Fatalf("folding: %v", err)
+	}
+	assertAdmissible(t, validation(t, paused).Validate(aProposal(t, paused)),
+		interview.ActionEndSession)
+}
+
+// assertAdmissible checks a refusal names exactly these actions, in order.
+func assertAdmissible(t *testing.T, outcome interview.ProposalOutcome, want ...interview.ActionKind) {
+	t.Helper()
+	if len(outcome.Admissible) != len(want) {
+		t.Fatalf("admissible = %v, want %v (%s)", outcome.Admissible, want, outcome.Detail)
+	}
+	for index := range want {
+		if outcome.Admissible[index] != want[index] {
+			t.Fatalf("admissible = %v, want %v", outcome.Admissible, want)
+		}
+	}
+}
+
 func TestAQuestionEntersTheNextStageWhenTheCurrentOneIsSpent(t *testing.T) {
 	// The stage the interview is in and the stage a next question belongs to
 	// are different questions, and they differ at exactly the boundary. A
@@ -440,6 +478,13 @@ func TestAnAttachedInterpretationBoundsWhatTheProposalMayBe(t *testing.T) {
 	if outcome.ReasonCode != interview.RefusalUncertaintyForbidsAction {
 		t.Fatalf("code = %q, want the uncertainty refusal (%s)", outcome.ReasonCode, outcome.Detail)
 	}
+	// What an unreadable answer permits that deciding also admits: a fresh
+	// question or a move on, never a clarification of noise and never a
+	// recovery acknowledgement nobody needs.
+	assertAdmissible(t, outcome,
+		interview.ActionAskQuestion, interview.ActionEndSession,
+		interview.ActionGiveObligedDisclosure, interview.ActionInviteCandidateQuestion,
+		interview.ActionTransitionTopic, interview.ActionWait, interview.ActionWrapUp)
 
 	// And a well-supported reading permits the same follow-up, so the limit
 	// is the uncertainty rather than the attachment.

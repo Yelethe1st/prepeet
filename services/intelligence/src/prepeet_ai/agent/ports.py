@@ -123,6 +123,27 @@ class EndOfTurn(Protocol):
 
 
 @dataclass(frozen=True)
+class Refusal:
+    """Why the controller refused a proposal, as the interviewer is told it.
+
+    The code alone left the model guessing at what went wrong, and a second
+    refusal is silence for a candidate waiting for a question. The platform
+    also explains itself and, when the refusal is about the action rather
+    than its words, names what the moment would have accepted; both are
+    handed on so the second decision can be one of those.
+    """
+
+    reason_code: str
+    # The platform's explanation, for this decision only. Empty when it gave
+    # none.
+    detail: str = ""
+    # What the moment would have accepted, on a phase or reading refusal.
+    # Empty on every other refusal, which is not the same as nothing being
+    # acceptable.
+    admissible: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Turn:
     """What the interviewer decided to say, and how long deciding took.
 
@@ -236,11 +257,11 @@ class Interviewer(Protocol):
         """
         ...
 
-    async def reconsider(self, reason: str) -> Turn | None:
-        """Decide again, the last turn having been refused for `reason`.
+    async def reconsider(self, refusal: Refusal) -> Turn | None:
+        """Decide again, the last turn having been refused as `refusal` says.
 
         The refused turn was never heard, so nothing it said is in the
-        history; the reason is said once, for this decision, and not kept.
+        history; the refusal is said once, for this decision, and not kept.
         None when there is nothing else to propose.
         """
         ...

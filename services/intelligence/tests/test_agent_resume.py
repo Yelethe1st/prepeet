@@ -19,7 +19,7 @@ import asyncio
 
 from prepeet_ai.agent.conversation import Conversation
 from prepeet_ai.agent.model import OPENING_PROMPT, ModelInterviewer
-from prepeet_ai.agent.ports import Turn
+from prepeet_ai.agent.ports import Refusal, Turn
 from prepeet_ai.agent.scripted import ScriptedInterviewer
 from test_agent import LIVE_CONTEXT, FakeClock, FakeSTT, FakeTimeline, FakeTTS
 from test_model_interviewer import BRIEF, CONTEXT, FakeModel
@@ -91,7 +91,7 @@ class RecordingInterviewer:
     def heard(self, text: str, action: str) -> None:
         """Nothing to keep here."""
 
-    async def reconsider(self, reason: str) -> Turn | None:
+    async def reconsider(self, refusal: Refusal) -> Turn | None:
         """Nothing else to propose."""
         return None
 

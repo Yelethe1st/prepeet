@@ -124,3 +124,38 @@ func TestAProposalThatDoesNotAskToClaimIsAnsweredWithoutAClaim(t *testing.T) {
 		t.Fatalf("an outcome nobody asked to claim says claimed=%v", body["claimed"])
 	}
 }
+
+func TestARefusalCarriesItsExplanationAndWhatWouldHaveBeenAccepted(t *testing.T) {
+	// The agent decides again once after a refusal. What it is told is what
+	// the model can use: the detail says what was wrong, and the admissible
+	// actions say what this moment would take instead.
+	interviews := &fakeInterviews{outcome: api.ProposalOutcomeView{
+		Result: "refused_terminal", ReasonCode: "PHASE_FORBIDS_ACTION",
+		Detail:     "ask_question is not something the interview can do while listening",
+		Admissible: []string{"end_session", "wait"},
+	}}
+	handler := serveInterviews(t, interviews)
+
+	body := decoded(t, servicePost(t, handler, "/proposals", strings.Replace(proposalBody, "%s", "", 1)))
+
+	if body["detail"] != "ask_question is not something the interview can do while listening" {
+		t.Fatalf("detail = %v", body["detail"])
+	}
+	got, _ := body["admissible"].([]any)
+	if len(got) != 2 || got[0] != "end_session" || got[1] != "wait" {
+		t.Fatalf("admissible = %v, want [end_session wait]", body["admissible"])
+	}
+}
+
+func TestAnAcceptanceNamesNoAdmissibleActions(t *testing.T) {
+	// Present only on a refusal: on an acceptance it would read as a menu
+	// offered alongside a decision already made.
+	interviews := &fakeInterviews{outcome: accepted(nil)}
+	handler := serveInterviews(t, interviews)
+
+	body := decoded(t, servicePost(t, handler, "/proposals", strings.Replace(proposalBody, "%s", "", 1)))
+
+	if _, present := body["admissible"]; present {
+		t.Fatalf("an acceptance carries admissible = %v", body["admissible"])
+	}
+}

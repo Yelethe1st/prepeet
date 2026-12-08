@@ -556,6 +556,9 @@ type ProposalOutcomeView struct {
 	Claimed *bool
 	// AdmittedBy names the rule that admitted an accepted proposal (ICT-19).
 	AdmittedBy string
+	// Admissible is what the moment would have accepted, on a phase or
+	// reading refusal: the agent's second decision is chosen from it.
+	Admissible []string
 }
 
 // AcceptedDirectiveView is exactly what the interviewer may say.

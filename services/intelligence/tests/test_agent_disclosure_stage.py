@@ -22,7 +22,7 @@ import asyncio
 from typing import Any
 
 from prepeet_ai.agent.conversation import ACTION_GIVE_DISCLOSURE, Conversation
-from prepeet_ai.agent.ports import Turn
+from prepeet_ai.agent.ports import Refusal, Turn
 
 # The projection at a stage boundary: the interview is in intro, which still
 # owes its disclosure, and a next question would enter competency_questions.
@@ -104,7 +104,7 @@ class _Interviewer:
     def heard(self, text: str, action: str) -> None:
         pass
 
-    async def reconsider(self, reason: str) -> Turn | None:
+    async def reconsider(self, refusal: Refusal) -> Turn | None:
         return None
 
     async def next_question(self, candidate_said: str) -> Turn | None:

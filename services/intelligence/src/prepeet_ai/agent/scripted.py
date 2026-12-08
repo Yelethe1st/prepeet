@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from prepeet_ai.agent.ports import ACTION_GIVE_DISCLOSURE, Turn
+from prepeet_ai.agent.ports import ACTION_GIVE_DISCLOSURE, Refusal, Turn
 
 
 class ScriptedInterviewer:
@@ -42,7 +42,7 @@ class ScriptedInterviewer:
         """Nothing to record: the script's position is all it keeps."""
         return None
 
-    async def reconsider(self, reason: str) -> Turn | None:
+    async def reconsider(self, refusal: Refusal) -> Turn | None:
         """The same line: a script's answer does not depend on the state.
 
         A model deciding again against a session that moved may decide

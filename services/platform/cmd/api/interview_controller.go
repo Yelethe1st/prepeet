@@ -237,9 +237,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	// interview it describes.
 	bestEffort(ctx, "recording a proposal outcome", a.sessions.RecordOutcome(ctx, session, proposal, outcome))
 
-	view := api.ProposalOutcomeView{
-		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode, Detail: outcome.Detail, AdmittedBy: outcome.AdmittedBy,
-	}
+	view := outcomeView(outcome)
 	if outcome.Result != interview.ProposalAccepted && outcome.Result != interview.ProposalNormalized {
 		return view, nil
 	}
@@ -704,4 +702,18 @@ func (a interviewAdapter) advanceEvidence(ctx context.Context, session interview
 		return since, ""
 	}
 	return since, turns[len(turns)-1].Text
+}
+
+// outcomeView is validation's answer as the API states it, before any
+// directive: what was decided, why, and on a refusal about the action, what
+// the moment would have accepted instead.
+func outcomeView(outcome interview.ProposalOutcome) api.ProposalOutcomeView {
+	view := api.ProposalOutcomeView{
+		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode,
+		Detail: outcome.Detail, AdmittedBy: outcome.AdmittedBy,
+	}
+	for _, action := range outcome.Admissible {
+		view.Admissible = append(view.Admissible, string(action))
+	}
+	return view
 }

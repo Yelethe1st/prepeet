@@ -4922,6 +4922,16 @@ export interface components {
              * @enum {string}
              */
             admitted_by?: "exact_cursor" | "compatible_advance";
+            /**
+             * @description What this moment would have accepted, on a refusal about the
+             *     action rather than its content: the phase's
+             *     (PHASE_FORBIDS_ACTION) and the reading's
+             *     (UNCERTAINTY_FORBIDS_ACTION). The agent hands it to the model
+             *     when it decides again, so the second proposal is one of these
+             *     rather than another guess. Sorted, and always includes
+             *     end_session. Absent on an acceptance and on every other refusal.
+             */
+            admissible?: string[];
         };
         AcceptedDirective: {
             /** Format: uuid */

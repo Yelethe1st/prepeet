@@ -26,7 +26,12 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TypedDict
 
-from prepeet_ai.agent.ports import ACTION_GIVE_DISCLOSURE, InterviewerUnavailableError, Turn
+from prepeet_ai.agent.ports import (
+    ACTION_GIVE_DISCLOSURE,
+    InterviewerUnavailableError,
+    Refusal,
+    Turn,
+)
 from prepeet_ai.agent.timeline import Brief
 
 logger = logging.getLogger(__name__)
@@ -1213,19 +1218,28 @@ class ModelInterviewer:
         if action in QUESTION_ACTIONS:
             self._asked += 1
 
-    async def reconsider(self, reason: str) -> Turn | None:
+    async def reconsider(self, refusal: Refusal) -> Turn | None:
         """Decide again after the controller refused the last proposal.
 
         Against the context as it now stands, which the conversation has just
-        re-read. The refusal's reason is sent with this one request and not
-        kept: it is an instruction about one decision, and in the history it
-        would read as something the candidate said.
+        re-read. The refusal is sent with this one request and not kept: it is
+        an instruction about one decision, and in the history it would read as
+        something the candidate said.
+
+        The explanation and the actions the moment would accept go with the
+        code. A model told only the code guessed at what went wrong, and in
+        the first live session it guessed wrong twice and the candidate waited
+        in silence for a question that never came.
         """
-        return await self._ask(
-            f"Your last proposal was refused by the interview controller ({reason}). "
-            "It was not said. Decide again against the session as it now stands.",
-            remember=False,
-        )
+        note = f"Your last proposal was refused by the interview controller ({refusal.reason_code})"
+        note += f": {refusal.detail}." if refusal.detail else "."
+        note += " It was not said."
+        if refusal.admissible:
+            note += (
+                f" This moment accepts only: {', '.join(refusal.admissible)}. Choose one of those."
+            )
+        note += " Decide again against the session as it now stands."
+        return await self._ask(note, remember=False)
 
     def restore(self, conversation: list[dict[str, object]]) -> None:
         """Take up an interview another worker was running.

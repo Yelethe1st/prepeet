@@ -355,6 +355,10 @@ func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetap
 		admitted := prepeetapi.ProposalOutcomeAdmittedBy(outcome.AdmittedBy)
 		answer.AdmittedBy = &admitted
 	}
+	if len(outcome.Admissible) > 0 {
+		admissible := outcome.Admissible
+		answer.Admissible = &admissible
+	}
 	if outcome.Directive != nil {
 		directiveID, err := uuid.Parse(outcome.Directive.DirectiveID)
 		if err != nil {

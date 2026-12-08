@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -626,6 +627,12 @@ func TestAReadingTheModelWasNotSureOfCannotBeFollowedUpOn(t *testing.T) {
 	}
 	if outcome.Directive != nil {
 		t.Fatal("a proposal the model could not justify became a directive")
+	}
+	// And it says what would have been taken instead, through the adapter
+	// the agent reads, so the model's second decision is one of those.
+	if !slices.Contains(outcome.Admissible, "ask_question") ||
+		slices.Contains(outcome.Admissible, "clarify_transcript") {
+		t.Fatalf("admissible = %v, want a fresh question and no clarification of noise", outcome.Admissible)
 	}
 }
 

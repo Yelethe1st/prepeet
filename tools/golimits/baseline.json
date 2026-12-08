@@ -63,7 +63,7 @@
     {
       "key": "cmd/api.interviewAdapter.SubmitProposal",
       "metric": "lines",
-      "value": 111,
+      "value": 109,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {

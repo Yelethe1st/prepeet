@@ -7569,6 +7569,17 @@ components:
             Which rule admitted an accepted proposal (ICT-19): computed at the
             session's current cursor, or behind it under the
             compatible-advance rule. Absent on a refusal.
+        admissible:
+          type: array
+          items: { type: string }
+          description: |
+            What this moment would have accepted, on a refusal about the
+            action rather than its content: the phase's
+            (PHASE_FORBIDS_ACTION) and the reading's
+            (UNCERTAINTY_FORBIDS_ACTION). The agent hands it to the model
+            when it decides again, so the second proposal is one of these
+            rather than another guess. Sorted, and always includes
+            end_session. Absent on an acceptance and on every other refusal.
 
     AcceptedDirective:
       type: object

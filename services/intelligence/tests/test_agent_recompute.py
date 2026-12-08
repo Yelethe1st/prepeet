@@ -19,7 +19,7 @@ from dataclasses import replace
 
 from prepeet_ai.agent.conversation import Conversation
 from prepeet_ai.agent.model import OPENING_PROMPT, ModelInterviewer
-from prepeet_ai.agent.ports import Spoken, Turn
+from prepeet_ai.agent.ports import Refusal, Spoken, Turn
 from test_agent import LIVE_CONTEXT, FakeClock, FakeSTT, FakeTimeline, FakeTTS
 from test_model_interviewer import BRIEF, CONTEXT, FakeModel
 
@@ -65,6 +65,7 @@ class ReconsideringInterviewer:
     def __init__(self) -> None:
         """Nothing asked, nothing heard."""
         self.reasons: list[str] = []
+        self.refusals: list[Refusal] = []
         self.heard_texts: list[tuple[str, str]] = []
 
     def context_changed(self, context: dict[str, object]) -> None:
@@ -85,9 +86,10 @@ class ReconsideringInterviewer:
         """Not reached in these tests."""
         return None
 
-    async def reconsider(self, reason: str) -> Turn | None:
+    async def reconsider(self, refusal: Refusal) -> Turn | None:
         """A second, different draft, recording why it was asked for."""
-        self.reasons.append(reason)
+        self.reasons.append(refusal.reason_code)
+        self.refusals.append(refusal)
         return Turn(text="What did you build last?", latency_ms=0, action="ask_question")
 
 
@@ -149,6 +151,38 @@ def test_a_refusal_a_different_question_could_fix_is_recomputed_with_its_reason(
     assert interviewer.reasons == ["REPEATED_QUESTION"]
     assert len(timeline.proposals) == 2
     assert tts.spoken == ["What did you build last?"]
+
+
+PHASE = {
+    "result": "refused_terminal",
+    "reason_code": "PHASE_FORBIDS_ACTION",
+    "detail": "follow_up is not something the interview can do while listening",
+    "admissible": ["end_session", "wait"],
+}
+
+
+def test_a_reconsideration_is_told_what_was_wrong_and_what_would_be_taken() -> None:
+    """The platform's explanation and its admissible actions reach the model.
+
+    Told only a code, the model guesses at what went wrong, and a second
+    refusal is silence for a candidate waiting for a question.
+    """
+    interviewer, _, _ = offer_opening([PHASE])
+
+    assert interviewer.refusals == [
+        Refusal(
+            reason_code="PHASE_FORBIDS_ACTION",
+            detail="follow_up is not something the interview can do while listening",
+            admissible=("end_session", "wait"),
+        )
+    ]
+
+
+def test_a_refusal_without_an_explanation_reconsiders_with_the_code_alone() -> None:
+    """Most refusals name no admissible actions, and that is not an error."""
+    interviewer, _, _ = offer_opening([REPEATED])
+
+    assert interviewer.refusals == [Refusal(reason_code="REPEATED_QUESTION")]
 
 
 def test_recomputing_is_bounded_to_once() -> None:
@@ -228,6 +262,8 @@ def test_the_model_keeps_what_was_heard_and_never_its_drafts() -> None:
     # The reconsideration was told why, without the note joining the history.
     reconsidered = model.calls[1][1]
     assert "REPEATED_QUESTION" in reconsidered[-1]["content"]
+    # With no admissible actions named, it is not told it has none.
+    assert "accepts only" not in reconsidered[-1]["content"]
     # And the history the third call reasoned from is the exchange that
     # happened: the refused draft is nowhere in it.
     assert model.calls[2][1] == [
@@ -304,3 +340,30 @@ def test_bound_turns_keep_their_binding_through_replace() -> None:
     assert replace(bound, text="R?").binding == bound.binding
     assert bound.binding is not None
     assert bound.binding["based_on_cursor"] == 42
+
+
+def test_the_model_is_told_the_explanation_and_the_actions_it_may_choose() -> None:
+    """Through the model's own prompt: the detail, then the actions, by name."""
+    model = FakeModel(
+        [
+            '{"action":"ask_question","reason_code":"OPEN","question":"What did you build last?"}',
+        ]
+    )
+    interviewer = ModelInterviewer(brief=BRIEF, complete=model, context=dict(CONTEXT))
+
+    asyncio.run(
+        interviewer.reconsider(
+            Refusal(
+                reason_code="UNCERTAINTY_FORBIDS_ACTION",
+                detail=(
+                    "the model read this answer as unassessable, which does not support follow_up"
+                ),
+                admissible=("ask_question", "end_session", "wait"),
+            )
+        )
+    )
+
+    note = model.calls[0][1][-1]["content"]
+    assert "UNCERTAINTY_FORBIDS_ACTION" in note
+    assert "unassessable, which does not support follow_up" in note
+    assert "accepts only: ask_question, end_session, wait" in note

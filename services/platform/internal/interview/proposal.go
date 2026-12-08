@@ -300,6 +300,14 @@ type ProposalOutcome struct {
 	// AdmittedBy says which rule admitted an accepted proposal:
 	// exact_cursor, or compatible_advance (ICT-19). Empty on a refusal.
 	AdmittedBy string `json:"admitted_by,omitempty"`
+	// Admissible is what this moment would have accepted, on the two
+	// refusals that are about the action rather than its content: the
+	// phase's and the reading's. The agent decides again once after a
+	// refusal, and a model told only a code guesses at what went wrong; told
+	// this, it can propose one of these rather than earn a second refusal,
+	// which is silence for a candidate waiting for a question. Sorted, so
+	// the same refusal always reads the same.
+	Admissible []ActionKind `json:"admissible,omitempty"`
 }
 
 // Validation is everything Go needs to judge a proposal.
@@ -499,9 +507,11 @@ func (v Validation) checkInterpretation(proposal *ActionProposal) (ProposalOutco
 	proposal.Interpretation = &reading
 	level := reading.Uncertainty.Level
 	if !UncertaintyPermits(level, proposal.Action) {
-		return terminal(RefusalUncertaintyForbidsAction, fmt.Sprintf(
+		refused := terminal(RefusalUncertaintyForbidsAction, fmt.Sprintf(
 			"the model read this answer as %s, which does not support %s",
-			level, proposal.Action)), true
+			level, proposal.Action))
+		refused.Admissible = admissible(v.State.Phase, permitted[level])
+		return refused, true
 	}
 	return ProposalOutcome{}, false
 }
@@ -548,11 +558,28 @@ func (v Validation) checkLifecycle(proposal ActionProposal) (ProposalOutcome, bo
 		return ProposalOutcome{}, false
 	}
 	if !phaseAdmits[v.State.Phase][proposal.Action] {
-		return terminal(RefusalPhaseForbidsAction, fmt.Sprintf(
+		refused := terminal(RefusalPhaseForbidsAction, fmt.Sprintf(
 			"%s is not something the interview can do while %s",
-			proposal.Action, v.State.Phase)), true
+			proposal.Action, v.State.Phase))
+		refused.Admissible = admissible(v.State.Phase, nil)
+		return refused, true
 	}
 	return ProposalOutcome{}, false
+}
+
+// admissible is what the phase admits, narrowed to what the reading permits
+// when there is one, with an ending always among them: checkLifecycle admits
+// end_session from every live phase, so leaving it out would tell the model
+// the interview cannot be stopped when it can.
+func admissible(phase Phase, reading map[ActionKind]bool) []ActionKind {
+	actions := []ActionKind{ActionEndSession}
+	for action := range phaseAdmits[phase] {
+		if reading == nil || reading[action] {
+			actions = append(actions, action)
+		}
+	}
+	sort.Slice(actions, func(i, j int) bool { return actions[i] < actions[j] })
+	return actions
 }
 
 // checkPlan answers whether the plan permits this here and now.

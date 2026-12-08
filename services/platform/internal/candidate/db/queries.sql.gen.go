@@ -784,6 +784,7 @@ func (q *Queries) NextDocumentVersion(ctx context.Context, arg NextDocumentVersi
 
 const notificationPreferences = `-- name: NotificationPreferences :one
 SELECT notify_results,
+       notify_practice_reminders,
        coalesce(quiet_hours_start_minute, -1)::integer AS quiet_hours_start_minute,
        coalesce(quiet_hours_end_minute, -1)::integer AS quiet_hours_end_minute,
        time_zone
@@ -792,22 +793,25 @@ WHERE user_id = $1::uuid
 `
 
 type NotificationPreferencesRow struct {
-	NotifyResults         bool
-	QuietHoursStartMinute int32
-	QuietHoursEndMinute   int32
-	TimeZone              string
+	NotifyResults           bool
+	NotifyPracticeReminders bool
+	QuietHoursStartMinute   int32
+	QuietHoursEndMinute     int32
+	TimeZone                string
 }
 
 // What one candidate has said about being contacted, and where they are.
 //
 // Its own query rather than the whole profile, because the worker reads it
 // for one decision and has no business seeing somebody's career context to
-// make it.
+// make it. Every contact flag rides along: the answer is a whole Profile,
+// and a flag missing here would read as "do not contact".
 func (q *Queries) NotificationPreferences(ctx context.Context, userID string) (NotificationPreferencesRow, error) {
 	row := q.db.QueryRow(ctx, notificationPreferences, userID)
 	var i NotificationPreferencesRow
 	err := row.Scan(
 		&i.NotifyResults,
+		&i.NotifyPracticeReminders,
 		&i.QuietHoursStartMinute,
 		&i.QuietHoursEndMinute,
 		&i.TimeZone,

@@ -23,8 +23,10 @@ WHERE user_id = sqlc.arg(user_id)::uuid;
 --
 -- Its own query rather than the whole profile, because the worker reads it
 -- for one decision and has no business seeing somebody's career context to
--- make it.
+-- make it. Every contact flag rides along: the answer is a whole Profile,
+-- and a flag missing here would read as "do not contact".
 SELECT notify_results,
+       notify_practice_reminders,
        coalesce(quiet_hours_start_minute, -1)::integer AS quiet_hours_start_minute,
        coalesce(quiet_hours_end_minute, -1)::integer AS quiet_hours_end_minute,
        time_zone

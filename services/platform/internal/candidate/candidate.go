@@ -282,7 +282,8 @@ func (s *Store) NotificationPreferences(ctx context.Context, userID string) (Pro
 		return Profile{}, fmt.Errorf("candidate: reading preferences: %w", err)
 	}
 	return Profile{
-		NotifyResults: row.NotifyResults,
+		NotifyResults:           row.NotifyResults,
+		NotifyPracticeReminders: row.NotifyPracticeReminders,
 		QuietHours: quietHoursOf(
 			int(row.QuietHoursStartMinute), int(row.QuietHoursEndMinute), row.TimeZone),
 	}, nil

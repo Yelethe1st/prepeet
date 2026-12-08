@@ -1,6 +1,6 @@
 # ADR-0023: The voice loop keeps Go's approval and hides its cost, rather than removing it
 
-**Status:** Accepted, except decision 4 (speculative generation and the compatible-advance rule), which stays Proposed until accepted on its own before ICT-19  
+**Status:** Accepted. Decision 4 (speculative generation and the compatible-advance rule) was accepted on its own on 2026-12-08, when the owner directed ICT-19 to be built  
 **Owner:** olabode omoyele  
 **Decision date:** 2026-12-05  
 **Review date:** 2027-06-05  
@@ -160,3 +160,33 @@ migration is needed beyond new nullable columns for timings and the closing rule
 - `MeasureLoop` shows per-step medians and p95, the closing-rule split, the early-close-then-resumed
   rate, and the speculative discard rate.
 - The early-close-then-resumed rate stays under a threshold set in ICT-18 from the shadow run.
+
+## Implementation notes
+
+**Decision 4 (ICT-19).** Built as decided; speculation is off until a pacing policy sets a cap.
+
+- The rule is in `internal/interview/compatible_advance.go`, applied in the staleness branch of
+  `checkIdentity`, and quoted word for word in the controller spec's "Compatible advance" section. A
+  property test generates 3,000 event sequences between N and M and checks validation against an
+  oracle written from the rule's words; a test through the real handler and database proves the
+  agent's digest and the server's assembled turn agree.
+- The allowlist is what the agent posts during an answer: candidate `transcript.segment.final` and
+  `turn.boundary`. The browser's explicit closes (`candidate.push_to_talk_released`,
+  `candidate.done_answering`) are deliberately outside it, so the agent does not speculate in
+  explicit mode, where nothing it generated could be admitted. Widening this is a decision for when
+  explicit-mode latency is measured to need it.
+- Speculation is a capability, `Anticipates`, rather than part of the `Interviewer` port: the model
+  interviewer has it, scripted interviewers decide instantly and do not. `anticipate` records nothing
+  and calls the primary route only, with no fallback route or template, so a miss costs the call and
+  nothing else; `answered` records the answer only once a speculative question is admitted.
+- The agent reads the projection for speculation rather than refreshing its own, so a speculative
+  read landing after the loop's refresh cannot roll the conversation's state back. The open answer
+  is handed to the model as the answer it may cite.
+- Only `ask_question` and `follow_up` are proposed speculatively. Anything else falls back.
+- The per-answer cap is `speculative_attempts_per_turn` on the pacing policy, absent or zero meaning
+  off, pinned beside ICT-18's semantic-close fields. Like those, no published policy sets it yet.
+- `MeasureLoop` reports `speculation` per session (started, hits, discards, refusals and their
+  rates), stored in `interview.loop_metrics.speculation`; `admitted_by` is stored per outcome.
+  Migration 0098 adds both.
+- Not yet measured: the hit and discard rates on real sessions, which decide the cap worth
+  publishing, and the latency saved, which needs RTC-01's browser harness.

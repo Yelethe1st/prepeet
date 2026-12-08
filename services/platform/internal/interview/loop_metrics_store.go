@@ -18,6 +18,7 @@ func writeLoopMetrics(ctx context.Context, q *db.Queries, session Session, metri
 	for _, write := range []func(context.Context, *db.Queries, Session, LoopMetrics) error{
 		insertLoopCounts, recordLoopQuality, recordLoopOutcomes, recordTurnSteps, recordSemanticClose,
 		recordPromptCache,
+		recordSpeculation,
 	} {
 		if err := write(ctx, q, session, metrics); err != nil {
 			return err
@@ -130,4 +131,17 @@ func recordPromptCache(ctx context.Context, q *db.Queries, session Session, metr
 		return err
 	}
 	return q.RecordPromptCache(ctx, db.RecordPromptCacheParams{SessionID: session.ID, PromptCache: counts})
+}
+
+// recordSpeculation writes how speculation fared (ICT-19). Nothing is written
+// for a session that never speculated, so it stays null.
+func recordSpeculation(ctx context.Context, q *db.Queries, session Session, metrics LoopMetrics) error {
+	if metrics.Speculation == nil {
+		return nil
+	}
+	counts, err := json.Marshal(metrics.Speculation)
+	if err != nil {
+		return err
+	}
+	return q.RecordSpeculation(ctx, db.RecordSpeculationParams{SessionID: session.ID, Speculation: counts})
 }

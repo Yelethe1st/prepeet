@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -184,6 +184,11 @@ class Turn:
     # nobody generated, a pinned disclosure or a directive being resumed,
     # which are proposed against the state as it stands.
     binding: dict[str, object] | None = None
+    # TurnDigest of the answer this turn responds to, as the model saw it.
+    # Set only on a question generated during the pause in that answer
+    # (ICT-19), which is what lets Go admit it after the answer's boundary
+    # moved the cursor. Empty for every other turn.
+    answers_turn_digest: str = ""
 
 
 class InterviewerUnavailableError(Exception):
@@ -266,6 +271,32 @@ class Interviewer(Protocol):
         interviewer that needs no context says so once, in a no-op, instead of
         every caller having to ask whether this one wants telling.
         """
+        ...
+
+
+@runtime_checkable
+class Anticipates(Protocol):
+    """An interviewer that can decide during the pause in an answer (ICT-19).
+
+    A capability rather than part of Interviewer, checked once when the
+    conversation is built: a scripted interviewer decides instantly, so there
+    is no latency to hide, and nothing is gained by making every interviewer
+    say so. The model interviewer has it.
+
+    The two halves exist because a speculative decision may be thrown away.
+    anticipate decides from the history plus the answer so far and records
+    nothing, prompted from the context it is handed rather than the one it
+    holds, which the conversation may be replacing while it runs. answered
+    records the answer only once a speculative question is admitted, so the
+    history then reads exactly as if the question had been decided after.
+    """
+
+    async def anticipate(self, candidate_said: str, context: dict[str, object]) -> Turn | None:
+        """The next question for an answer that may not be finished, or None."""
+        ...
+
+    def answered(self, candidate_said: str) -> None:
+        """Record the answer a used speculation responded to."""
         ...
 
 

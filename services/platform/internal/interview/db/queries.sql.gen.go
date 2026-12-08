@@ -371,6 +371,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        turn_steps,
        semantic_close,
        prompt_cache,
+       speculation,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
@@ -411,6 +412,7 @@ type GetLoopMetricsRow struct {
 	TurnSteps                 []byte
 	SemanticClose             []byte
 	PromptCache               []byte
+	Speculation               []byte
 	MeasuredAt                time.Time
 }
 
@@ -454,6 +456,7 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.TurnSteps,
 		&i.SemanticClose,
 		&i.PromptCache,
+		&i.Speculation,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1742,12 +1745,13 @@ func (q *Queries) RecordPromptCache(ctx context.Context, arg RecordPromptCachePa
 const recordProposalOutcome = `-- name: RecordProposalOutcome :exec
 INSERT INTO interview.proposal_outcome
     (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code,
-     route, model, input_tokens, output_tokens)
+     route, model, input_tokens, output_tokens, admitted_by)
 VALUES ($1::uuid, $2::uuid, $3::uuid,
         nullif($4::text, '')::uuid, $5::text,
         $6::text, $7::text, $8::text,
         $9::text, $10::text,
-        $11::int, $12::int)
+        $11::int, $12::int,
+        nullif($13::text, ''))
 ON CONFLICT (id) DO NOTHING
 `
 
@@ -1764,6 +1768,7 @@ type RecordProposalOutcomeParams struct {
 	Model        string
 	InputTokens  pgtype.Int4
 	OutputTokens pgtype.Int4
+	AdmittedBy   string
 }
 
 // Written for every judged proposal, accepted or not. Keyed on the proposal's
@@ -1782,6 +1787,7 @@ func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalO
 		arg.Model,
 		arg.InputTokens,
 		arg.OutputTokens,
+		arg.AdmittedBy,
 	)
 	return err
 }
@@ -1801,6 +1807,24 @@ type RecordSemanticCloseParams struct {
 // acted, so every other session keeps a null rather than a row of zeroes.
 func (q *Queries) RecordSemanticClose(ctx context.Context, arg RecordSemanticCloseParams) error {
 	_, err := q.db.Exec(ctx, recordSemanticClose, arg.SemanticClose, arg.SessionID)
+	return err
+}
+
+const recordSpeculation = `-- name: RecordSpeculation :exec
+UPDATE interview.loop_metrics
+SET speculation = $1::jsonb
+WHERE session_id = $2::uuid
+`
+
+type RecordSpeculationParams struct {
+	Speculation []byte
+	SessionID   string
+}
+
+// How speculation fared (ICT-19), written only when a speculation started,
+// so every other session keeps a null.
+func (q *Queries) RecordSpeculation(ctx context.Context, arg RecordSpeculationParams) error {
+	_, err := q.db.Exec(ctx, recordSpeculation, arg.Speculation, arg.SessionID)
 	return err
 }
 

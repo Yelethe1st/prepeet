@@ -784,6 +784,7 @@ not accuse the candidate of inconsistency. Unknown actions are refused.
   "connection_epoch": 2,
   "based_on_cursor": 143,
   "expected_state_digest": "sha256:...",
+  "answers_turn_digest": "3f1c...",
   "action": "follow_up",
   "stage_id": "competency_questions",
   "topic_id": "systems-design",
@@ -837,7 +838,8 @@ Go validates every proposal before acceptance.
 
 ### Integrity
 
-- session, bundle, epoch, cursor, and expected state digest match;
+- session, bundle, epoch, cursor, and expected state digest match, or the
+  proposal is a compatible advance (below);
 - proposal ID is valid and not conflicting with a prior proposal;
 - schema, prompt, model policy, route, and calculation versions are allowed;
 - source segments belong to this session, candidate, tenant, and purpose;
@@ -851,6 +853,42 @@ Go validates every proposal before acceptance.
 - proposal was computed after the latest accepted candidate turn/correction;
 - a stale agent or epoch cannot speak into a resumed session;
 - `end_session` is idempotent and refused after seal only as already complete.
+
+### Compatible advance
+
+A proposal is normally judged at the exact cursor it was computed at. One
+exception exists, for a question the agent generated during the pause in an
+answer ([ADR-0023](decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md)
+decision 4, ICT-19). That question was computed before the answer's boundary
+folded, so the exact-cursor rule refuses it even when nothing else happened.
+The rule, word for word:
+
+> A proposal computed at cursor N is admitted at the session's current cursor M, where M > N, only
+> when every event in (N, M] belongs to the candidate turn the proposal answers, the epoch is
+> unchanged, and the finalized turn's text digest equals the `answers_turn_digest` the proposal
+> declares. All other validation (lifecycle, plan, time, coverage, obligations, policy) still runs
+> against the state at M. Anything else remains `refused_stale_recompute`.
+
+How it is applied:
+
+- **Belonging to the turn** is an explicit allowlist, `CandidateTurnEventTypes` in
+  `internal/interview/compatible_advance.go`: `transcript.segment.final` and `turn.boundary`, each
+  with speaker `candidate`. Every other event type the timeline accepts is listed as outside a turn,
+  and a test fails when a new type is in neither list, so an unknown type disqualifies rather than
+  slipping through. The events in (N, M] must be contiguous in the proposal's epoch, and the last
+  must be the one boundary that closed the answer: a second boundary means the candidate spoke again.
+- **The digest** is the SHA-256, lowercase hex, of the turn's text exactly as the assembler stores
+  it (segment texts trimmed and joined by one space). Go and the agent each implement it once and
+  both are tested against `packages/test-fixtures/interaction/turn-digest.json`.
+- **What is skipped** is only the cursor and the expected state digest, which describe the state at
+  N. Every check after them runs at M.
+- **The outcome records which rule applied**, `admitted_by: exact_cursor` or
+  `compatible_advance`, in the response and in `interview.proposal_outcome.admitted_by`.
+- **The agent** speculates only under a pacing policy that sets `speculative_attempts_per_turn`,
+  only when silence can close the answer (an explicit close is not on the allowlist), at most one
+  generation in flight and at most the cap per answer, cancelled on new speech. A refused or
+  unusable speculation falls back to deciding after the answer closes. `MeasureLoop` reports the
+  hit, discard and refusal rates.
 
 ### Plan and coverage
 

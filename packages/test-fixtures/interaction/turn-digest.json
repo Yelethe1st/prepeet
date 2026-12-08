@@ -1,0 +1,30 @@
+{
+  "_comment": "ICT-19: the turn digest is the SHA-256, in lowercase hex, of the finalized candidate turn text exactly as Go stores it (segment texts trimmed and joined with one space), encoded as UTF-8. Go and Python both test against this file, so the two implementations cannot drift apart. Nothing here is real candidate speech.",
+  "cases": [
+    {
+      "name": "a plain answer",
+      "text": "We sharded the ledger by tenant.",
+      "sha256": "f3f944397f41d01e69d367e274e1a9ab25228d23082e748ad868dece85fbc729"
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "unicode",
+      "text": "Naïve café, résumé, 東京 ✓",
+      "sha256": "e2a74da348b6f98f06cb241cf7b4e869cca5860162d7cef400d6252853d31617"
+    },
+    {
+      "name": "inner spacing is kept",
+      "text": "two  spaces and a\ttab",
+      "sha256": "fad7dc293d7f7ccd6d39ec87f80451c815cf26e9ff7e819fbcf5a54cfba03340"
+    },
+    {
+      "name": "newline is kept",
+      "text": "line one\nline two",
+      "sha256": "b6858b03a6cae635deeaeab09a74e598979b72c917cbfff0bb3fe2cd05111dbc"
+    }
+  ]
+}

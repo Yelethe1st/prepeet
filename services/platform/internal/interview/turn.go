@@ -77,6 +77,13 @@ type PacingPolicy struct {
 	SemanticCloseFloorMS   int64   `json:"semantic_close_floor_ms,omitempty"`
 	SemanticCloseThreshold float64 `json:"semantic_close_threshold,omitempty"`
 	SemanticCloseShadow    bool    `json:"semantic_close_shadow,omitempty"`
+
+	// SpeculativeAttemptsPerTurn caps how many questions the agent may start
+	// generating during the pauses in one answer (ICT-19, ADR-0023). Each is
+	// paid for whether it is used or thrown away, so the cap is what keeps
+	// cost from growing with how often a candidate pauses. Absent or zero
+	// means off: the agent waits for the answer to close, as it always did.
+	SpeculativeAttemptsPerTurn int `json:"speculative_attempts_per_turn,omitempty"`
 }
 
 // TurnMode is what ends a candidate's answer.

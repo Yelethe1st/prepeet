@@ -484,6 +484,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        turn_steps,
        semantic_close,
        prompt_cache,
+       speculation,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = sqlc.arg(session_id)::uuid;
@@ -517,12 +518,13 @@ WHERE session_id = sqlc.arg(session_id)::uuid;
 -- own id so a redelivered one converges rather than counting twice.
 INSERT INTO interview.proposal_outcome
     (id, session_id, candidate_id, tenant_id, action, stage_id, result, reason_code,
-     route, model, input_tokens, output_tokens)
+     route, model, input_tokens, output_tokens, admitted_by)
 VALUES (sqlc.arg(id)::uuid, sqlc.arg(session_id)::uuid, sqlc.arg(candidate_id)::uuid,
         nullif(sqlc.arg(tenant_id)::text, '')::uuid, sqlc.arg(action)::text,
         sqlc.arg(stage_id)::text, sqlc.arg(result)::text, sqlc.arg(reason_code)::text,
         sqlc.arg(route)::text, sqlc.arg(model)::text,
-        sqlc.narg(input_tokens)::int, sqlc.narg(output_tokens)::int)
+        sqlc.narg(input_tokens)::int, sqlc.narg(output_tokens)::int,
+        nullif(sqlc.arg(admitted_by)::text, ''))
 ON CONFLICT (id) DO NOTHING;
 
 -- name: ProposalOutcomesFor :many
@@ -596,6 +598,13 @@ WHERE session_id = sqlc.arg(session_id)::uuid;
 -- reply reported a count, so every other session keeps a null.
 UPDATE interview.loop_metrics
 SET prompt_cache = sqlc.arg(prompt_cache)::jsonb
+WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RecordSpeculation :exec
+-- How speculation fared (ICT-19), written only when a speculation started,
+-- so every other session keeps a null.
+UPDATE interview.loop_metrics
+SET speculation = sqlc.arg(speculation)::jsonb
 WHERE session_id = sqlc.arg(session_id)::uuid;
 
 -- name: LoopMetricsSince :many

@@ -492,6 +492,9 @@ type ProposalIn struct {
 	ConnectionEpoch     int
 	BasedOnCursor       int
 	ExpectedStateDigest string
+	// AnswersTurnDigest declares the answer a question generated during the
+	// pause responds to (ICT-19). Empty for every other proposal.
+	AnswersTurnDigest string
 
 	Action           string
 	StageID          string
@@ -551,6 +554,8 @@ type ProposalOutcomeView struct {
 	// Claimed is set only when the proposal asked to claim: true when this
 	// caller is the one to speak the directive (ICT-17).
 	Claimed *bool
+	// AdmittedBy names the rule that admitted an accepted proposal (ICT-19).
+	AdmittedBy string
 }
 
 // AcceptedDirectiveView is exactly what the interviewer may say.

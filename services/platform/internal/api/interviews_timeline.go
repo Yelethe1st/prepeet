@@ -351,6 +351,10 @@ func (i *interviews) SubmitActionProposal(ctx context.Context, request prepeetap
 		detail := outcome.Detail
 		answer.Detail = &detail
 	}
+	if outcome.AdmittedBy != "" {
+		admitted := prepeetapi.ProposalOutcomeAdmittedBy(outcome.AdmittedBy)
+		answer.AdmittedBy = &admitted
+	}
 	if outcome.Directive != nil {
 		directiveID, err := uuid.Parse(outcome.Directive.DirectiveID)
 		if err != nil {
@@ -462,8 +466,8 @@ func proposalFrom(submission prepeetapi.ActionProposalSubmission) ProposalIn {
 	proposal := ProposalIn{
 		SchemaVersion: body.SchemaVersion, ProposalID: body.ProposalID.String(),
 		ConnectionEpoch: body.ConnectionEpoch, BasedOnCursor: body.BasedOnCursor,
-		ExpectedStateDigest: body.ExpectedStateDigest,
-		Action:              string(body.Action), StageID: body.StageID,
+		ExpectedStateDigest: body.ExpectedStateDigest, AnswersTurnDigest: deref(body.AnswersTurnDigest),
+		Action: string(body.Action), StageID: body.StageID,
 		ReasonCode: body.ReasonCode,
 		Route:      body.ModelProvenance.Route, Model: body.ModelProvenance.Model,
 	}

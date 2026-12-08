@@ -98,6 +98,11 @@ class PacingPolicy:
     semantic_close_floor_ms: int = 0
     semantic_close_threshold: float = 0.0
     semantic_close_shadow: bool = False
+    # How many questions may be started during the pauses in one answer
+    # (ICT-19, ADR-0023). Each is paid for whether used or thrown away, so the
+    # cap is what keeps cost from growing with how often somebody pauses.
+    # Zero, the default, is off.
+    speculative_attempts_per_turn: int = 0
 
     @property
     def closes_on_silence(self) -> bool:
@@ -146,6 +151,9 @@ class PacingPolicy:
             semantic_close_floor_ms=int(_as_number(carried.get("semantic_close_floor_ms"), 0)),
             semantic_close_threshold=_as_number(carried.get("semantic_close_threshold"), 0.0),
             semantic_close_shadow=carried.get("semantic_close_shadow") is True,
+            speculative_attempts_per_turn=int(
+                _as_number(carried.get("speculative_attempts_per_turn"), 0)
+            ),
         )
 
     @property
@@ -325,6 +333,13 @@ class TurnAssembler:
         if not self._open or not self._turn.segment_ids:
             return None
         return self._turn.segment_ids[-1], self._turn.text
+
+    @property
+    def open_segment_ids(self) -> tuple[str, ...]:
+        """Every segment of the open answer, which is what it may be cited by."""
+        if not self._open:
+            return ()
+        return tuple(self._turn.segment_ids)
 
     @property
     def quiet_deadline_ms(self) -> int:

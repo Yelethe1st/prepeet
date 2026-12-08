@@ -4814,6 +4814,16 @@ export interface components {
                  */
                 based_on_cursor: number;
                 expected_state_digest: string;
+                /**
+                 * @description SHA-256, lowercase hex, of the candidate's answer this proposal
+                 *     responds to, as the model saw it (ICT-19, ADR-0023). Sent only
+                 *     with a question generated during the pause in that answer: it
+                 *     lets the compatible-advance rule admit the proposal after the
+                 *     answer's boundary moved the cursor, when nothing but that
+                 *     answer closing happened in between and it closed with exactly
+                 *     these words.
+                 */
+                answers_turn_digest?: string;
                 /** @enum {string} */
                 action: "ask_question" | "follow_up" | "clarify_transcript" | "transition_topic" | "give_obliged_disclosure" | "invite_candidate_question" | "wait" | "acknowledge_recovery" | "wrap_up" | "end_session";
                 stage_id: string;
@@ -4905,6 +4915,13 @@ export interface components {
              *     caller is the one to speak the directive.
              */
             claimed?: boolean;
+            /**
+             * @description Which rule admitted an accepted proposal (ICT-19): computed at the
+             *     session's current cursor, or behind it under the
+             *     compatible-advance rule. Absent on a refusal.
+             * @enum {string}
+             */
+            admitted_by?: "exact_cursor" | "compatible_advance";
         };
         AcceptedDirective: {
             /** Format: uuid */

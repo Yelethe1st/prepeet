@@ -25,6 +25,7 @@ from typing import cast
 from prepeet_ai.agent.clock import RoomClock
 from prepeet_ai.agent.ports import (
     ACTION_GIVE_DISCLOSURE,
+    Anticipates,
     ControllerTimeline,
     EndOfTurn,
     Interviewer,
@@ -37,6 +38,12 @@ from prepeet_ai.agent.ports import (
     TranscriptSegment,
     TranscriptWord,
     Turn,
+)
+from prepeet_ai.agent.speculation import (
+    SPECULABLE_ACTIONS,
+    Speculation,
+    SpeculationTally,
+    turn_digest,
 )
 from prepeet_ai.agent.turns import (
     BY_END_OF_STREAM,
@@ -336,6 +343,17 @@ class Conversation:
         self._end_of_turn = end_of_turn if pacing.reads_end_of_turn else None
         # The reading in flight, cancelled when new words make it stale.
         self._reading: asyncio.Task[None] | None = None
+        # Speculation (ICT-19): how many questions may be started during the
+        # pauses in one answer. Zero unless the policy sets a cap, silence can
+        # close the answer (an explicit close is not one the compatible-
+        # advance rule admits), and the interviewer can anticipate.
+        self._speculation_cap = (
+            pacing.speculative_attempts_per_turn
+            if pacing.closes_on_silence and isinstance(interviewer, Anticipates)
+            else 0
+        )
+        self._speculation: Speculation | None = None
+        self._tally = SpeculationTally()
         # When the reply to an answer closed early finished, until the next
         # answer starts. A candidate already speaking again by then had not
         # finished, and that is the rate the semantic close is judged by.
@@ -511,6 +529,11 @@ class Conversation:
             "connection_epoch": state.get("connection_epoch", 0),
             "based_on_cursor": state.get("based_on_cursor", 0),
             "expected_state_digest": state.get("expected_state_digest", ""),
+            **(
+                {"answers_turn_digest": turn.answers_turn_digest}
+                if turn.answers_turn_digest
+                else {}
+            ),
             "action": turn.action,
             "stage_id": self._stage_for(turn),
             "content": turn.text,
@@ -731,6 +754,9 @@ class Conversation:
                         # What the provider's prompt cache served for this
                         # reply (ICT-20). Counts only, absent where unreported.
                         **_prompt_cache(turn),
+                        # What speculation did for the answer this replies
+                        # to (ICT-19), absent when none was started.
+                        **self._take_speculation_facts(),
                     },
                 ),
             ]
@@ -861,6 +887,109 @@ class Conversation:
         await self._boundary(closed)
         self._heard_until = None
         return [closed]
+
+    def _speculate(self) -> None:
+        """Start the next question from the open answer, if it may be started.
+
+        At most one in flight, at most the cap per answer, and only in a
+        controlled session: an uncontrolled loop has no compatible-advance
+        rule to admit it. In the background, because the loop must keep
+        listening; new speech cancels it.
+        """
+        if (
+            not self._controlled
+            or self._speculation is not None
+            or self._tally.started >= self._speculation_cap
+        ):
+            return
+        current = self._turns.open_answer
+        if current is None:
+            return
+        text = current[1]
+        task = asyncio.create_task(self._anticipate(text, self._turns.open_segment_ids))
+        task.add_done_callback(_retrieve)
+        self._tally.started += 1
+        self._speculation = Speculation(text=text, task=task)
+
+    async def _anticipate(self, text: str, segment_ids: tuple[str, ...]) -> Turn | None:
+        """Decide during the pause, bound to the state the decision saw.
+
+        The projection is read rather than refreshed: the loop owns
+        self._context, and a speculative read landing after the loop's own
+        refresh would roll it back to the pause. The open answer is handed to
+        the interviewer as the answer to reason about and cite, which at the
+        pause is not yet the projection's last closed turn.
+        """
+        context = await self._controller.context()
+        prompted = {
+            **context,
+            "last_candidate_turn": {"text": text, "segment_ids": list(segment_ids)},
+        }
+        turn = await cast(Anticipates, self._interviewer).anticipate(text, prompted)
+        if turn is None:
+            return None
+        return replace(
+            turn,
+            binding={
+                "connection_epoch": context.get("connection_epoch", 0),
+                "based_on_cursor": context.get("based_on_cursor", 0),
+                "expected_state_digest": context.get("expected_state_digest", ""),
+            },
+        )
+
+    def _discard_speculation(self) -> None:
+        """Throw away the question in flight, counting it."""
+        speculation, self._speculation = self._speculation, None
+        if speculation is not None:
+            speculation.task.cancel()
+            self._tally.discarded += 1
+
+    async def _speculative_reply(self, answer: CandidateTurn) -> bool:
+        """Reply with the question started during the pause, if it is usable.
+
+        Usable means the answer closed with exactly the words it was started
+        from, it produced a plain question, and Go admitted it under the
+        compatible-advance rule. Answers whether anything was said; False
+        sends the caller down today's path, which decides after the answer.
+        """
+        speculation, self._speculation = self._speculation, None
+        if speculation is None:
+            return False
+        if speculation.text != answer.text:
+            speculation.task.cancel()
+            self._tally.discarded += 1
+            return False
+        started = self._clock.now_ms()
+        try:
+            turn = await speculation.task
+        except Exception:
+            turn = None
+        self._lap("model", started)
+        if turn is None or turn.action not in SPECULABLE_ACTIONS:
+            self._tally.discarded += 1
+            return False
+        outcome = await self._propose(replace(turn, answers_turn_digest=turn_digest(answer.text)))
+        directive = outcome.get("directive")
+        if not isinstance(directive, dict):
+            # Refused, stale or otherwise. Never reconsidered from here: the
+            # ordinary path decides again against the state as it now is.
+            self._tally.refused = True
+            return False
+        self._tally.hit = True
+        cast(Anticipates, self._interviewer).answered(answer.text)
+        await self._say(turn, directive)
+        return True
+
+    def _take_speculation_facts(self) -> dict[str, object]:
+        """The tally's boundary line, posted once.
+
+        A second boundary for the same answer, a disclosure given before the
+        reply, must not repeat it.
+        """
+        facts = self._tally.facts()
+        if facts:
+            self._tally = SpeculationTally()
+        return facts
 
     def _still_speaking(self, activity: SpeechActivity) -> list[CandidateTurn]:
         """Note that the candidate is talking, though nothing is final yet.
@@ -1119,6 +1248,9 @@ class Conversation:
             logger.exception("the interview could not continue")
             self._failed = True
         finally:
+            # Nothing generated for an answer nobody will close is wanted, and
+            # a task left pending outlives the conversation that started it.
+            self._discard_speculation()
             # In a finally block because an interview left by an exception is
             # still an interview that has ended, and one sealed by the server
             # says what happened where one abandoned mid-flight does not. The
@@ -1152,6 +1284,10 @@ class Conversation:
             return
 
         async for heard in self._listen():
+            # New speech makes a question started during the pause stale:
+            # it answers words the candidate has not finished with.
+            if isinstance(heard, SpeechActivity | TranscriptSegment):
+                self._discard_speculation()
             # An empty answer list is mid-answer: the candidate is still
             # speaking, and asking now is what this mechanism exists to
             # stop.
@@ -1163,13 +1299,19 @@ class Conversation:
                 answers = await self._quiet()
             else:
                 answers = await self._hear(heard)
+                if not answers:
+                    # A recognition that left the answer open is the
+                    # recogniser marking a pause: the moment to start.
+                    self._speculate()
             for answer in answers:
-                if self._controlled:
-                    await self._refresh_context()
-                turn = await self._decide(answer.text)
-                if turn is None:
-                    return
-                await self._offer(self._bound(turn))
+                if not await self._speculative_reply(answer):
+                    if self._controlled:
+                        await self._refresh_context()
+                    turn = await self._decide(answer.text)
+                    if turn is None:
+                        return
+                    await self._offer(self._bound(turn))
+                self._tally = SpeculationTally()
                 self._replied(answer)
                 if self._ended or self._ran_out_of_time():
                     return
@@ -1378,3 +1520,13 @@ class Conversation:
         )
         await self._say(turn, owed)
         return True
+
+
+def _retrieve(task: asyncio.Task[Turn | None]) -> None:
+    """Read a finished speculation's error so it is never reported unread.
+
+    A speculation thrown away after it failed is still a task whose exception
+    nobody awaited, and asyncio logs those as bugs at shutdown.
+    """
+    if not task.cancelled():
+        task.exception()

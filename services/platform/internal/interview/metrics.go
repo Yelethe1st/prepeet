@@ -132,6 +132,11 @@ type LoopMetrics struct {
 	// (ICT-20). Nil for a session whose route reported no cache counts.
 	PromptCache *PromptCacheCounts `json:"prompt_cache,omitempty"`
 
+	// Speculation is how questions started during the pause fared (ICT-19):
+	// hits, discards and refusals, and their shares. Nil for a session that
+	// never speculated.
+	Speculation *SpeculationCounts `json:"speculation,omitempty"`
+
 	// The controller's own quality, per session. A route whose proposals are
 	// refused a third of the time is one the rollout has to see before a
 	// candidate does, and the reason breakdown is what says whether it is
@@ -437,6 +442,7 @@ func (f *loopFold) observeBoundary(event ControlEvent) {
 	}
 	f.observeSteps(boundary)
 	f.observePromptCache(boundary)
+	f.observeSpeculation(boundary)
 	// The version the agent recorded is what actually served this
 	// session, which is not always what was configured when somebody
 	// later asks. A fallback question is marked in the same field,
@@ -588,6 +594,8 @@ type boundary struct {
 	ShadowResumed             bool   `json:"shadow_resumed"`
 	// What the prompt cache served this reply (ICT-20).
 	PromptCache *promptCacheCounts `json:"prompt_cache"`
+	// How speculation fared for this reply (ICT-19).
+	Speculation *speculationFacts `json:"speculation"`
 }
 
 // decodeBoundary reads a boundary payload, answering the zero value for one

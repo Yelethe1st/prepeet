@@ -1081,16 +1081,19 @@ class ModelInterviewer:
             reason_code="PROVIDER_UNAVAILABLE",
         )
 
-    def _citable(self) -> list[str]:
+    def _citable(self, context: dict[str, object] | None = None) -> list[str]:
         """The segments the model may cite: the assembled turn's own.
 
         Taken from the projection rather than tracked here, so the agent and
         Go agree about what the candidate said. A model told it may cite
-        something Go will refuse has been set up to fail a turn.
+        something Go will refuse has been set up to fail a turn. From the
+        given context when there is one: a speculative decision is prompted
+        from the context it was handed, not the one this interviewer holds.
         """
-        if not self.context:
+        context = self.context if context is None else context
+        if not context:
             return []
-        turn = self.context.get("last_candidate_turn")
+        turn = context.get("last_candidate_turn")
         if not isinstance(turn, dict):
             return []
         ids = turn.get("segment_ids")
@@ -1156,6 +1159,40 @@ class ModelInterviewer:
         if self._asked >= self.max_questions:
             return None
         return await self._ask(candidate_said)
+
+    async def anticipate(self, candidate_said: str, context: dict[str, object]) -> Turn | None:
+        """Decide during the pause in an answer, recording nothing (ICT-19).
+
+        The history plus the answer so far, prompted from the context handed
+        in. The primary route only, and no failure is counted or answered
+        with a template: a speculative miss costs the call and nothing else,
+        because today's full path still runs once the answer closes, and a
+        fallback question here would pre-empt the model's real one there.
+        """
+        if self._asked >= self.max_questions:
+            return None
+        messages = [*self._history, {"role": "user", "content": candidate_said}]
+        started = time.monotonic()
+        prompt = system_prompt(self.brief, context, self._citable(context))
+        try:
+            raw = await asyncio.wait_for(
+                self.complete(prompt, messages), timeout=self.timeout_seconds
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.info("a speculative question could not be generated; deciding after the answer")
+            return None
+        reading = self._read(raw, "interviewer-primary", self.version, started)
+        return reading if isinstance(reading, Turn) else None
+
+    def answered(self, candidate_said: str) -> None:
+        """Record the answer a used speculation responded to.
+
+        What next_question would have recorded had the question been decided
+        after the answer closed, so the history is the same either way.
+        """
+        self._history.append({"role": "user", "content": candidate_said})
 
     def heard(self, text: str, action: str) -> None:
         """Record what the candidate heard, which is what the model said.

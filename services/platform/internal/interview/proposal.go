@@ -140,6 +140,11 @@ type ActionProposal struct {
 	// detectable condition rather than an invisible one.
 	BasedOnCursor       int    `json:"based_on_cursor"`
 	ExpectedStateDigest string `json:"expected_state_digest"`
+	// AnswersTurnDigest is TurnDigest of the answer this proposal responds
+	// to, as the model saw it. Set only by a question generated during the
+	// pause in that answer (ICT-19): it is what lets the compatible-advance
+	// rule admit the proposal after the answer's boundary moved the cursor.
+	AnswersTurnDigest string `json:"answers_turn_digest,omitempty"`
 
 	Action          ActionKind       `json:"action"`
 	StageID         string           `json:"stage_id"`
@@ -292,6 +297,9 @@ type ProposalOutcome struct {
 	// any refusal so a caller cannot mistake a refused proposal's words for
 	// approved ones.
 	Normalized ActionProposal `json:"normalized,omitempty"`
+	// AdmittedBy says which rule admitted an accepted proposal:
+	// exact_cursor, or compatible_advance (ICT-19). Empty on a refusal.
+	AdmittedBy string `json:"admitted_by,omitempty"`
 }
 
 // Validation is everything Go needs to judge a proposal.
@@ -313,6 +321,13 @@ type Validation struct {
 	// where the caller has none, and then nothing is bounded, which is the
 	// caller's problem to know about.
 	Coverage *Coverage
+	// Since is every event after the proposal's cursor up to the folded one,
+	// and ClosedTurnText is the text of the candidate turn the last of them
+	// closed, as the assembler stores it. Both are needed only to admit a
+	// proposal behind the cursor under the compatible-advance rule (ICT-19);
+	// without them such a proposal is stale, as it always was.
+	Since          []ControlEvent
+	ClosedTurnText string
 }
 
 // Validate judges one proposal against the state as it now stands.
@@ -348,7 +363,14 @@ func (v Validation) Validate(proposal ActionProposal) ProposalOutcome {
 	if outcome, refused := v.checkRetake(proposal); refused {
 		return outcome
 	}
-	return v.checkContent(proposal)
+	outcome := v.checkContent(proposal)
+	if outcome.Result == ProposalAccepted || outcome.Result == ProposalNormalized {
+		outcome.AdmittedBy = AdmittedByExactCursor
+		if proposal.BasedOnCursor < v.State.FoldedCursor {
+			outcome.AdmittedBy = AdmittedByCompatibleAdvance
+		}
+	}
+	return outcome
 }
 
 // checkObligations holds the interview to the disclosures the plan requires.
@@ -433,6 +455,15 @@ func (v Validation) checkIdentity(proposal ActionProposal) (ProposalOutcome, boo
 		return stale(RefusalEpochStale, fmt.Sprintf(
 			"the proposal is for epoch %d and the session is at %d; a superseded connection may not speak into a resumed one",
 			proposal.ConnectionEpoch, v.State.ConnectionEpoch)), true
+	// Behind, and declaring the answer it responds to: the compatible-advance
+	// rule decides. Admitted, it skips the state digest, which describes the
+	// state at N; everything after this is judged at M.
+	case proposal.BasedOnCursor < v.State.FoldedCursor && proposal.AnswersTurnDigest != "":
+		if why := v.admitsAdvance(proposal); why != "" {
+			return stale(RefusalStaleCursor, fmt.Sprintf(
+				"the proposal was computed at cursor %d and the session is at %d, and it is not a compatible advance: %s",
+				proposal.BasedOnCursor, v.State.FoldedCursor, why)), true
+		}
 	case proposal.BasedOnCursor != v.State.FoldedCursor:
 		return stale(RefusalStaleCursor, fmt.Sprintf(
 			"the proposal was computed at cursor %d and the session is at %d",
@@ -797,6 +828,7 @@ func (s *Store) RecordOutcome(ctx context.Context, session Session,
 		// zero, so the attempt is visibly unaccounted for rather than free.
 		InputTokens:  nullableTokens(proposal.Provenance.InputTokens),
 		OutputTokens: nullableTokens(proposal.Provenance.OutputTokens),
+		AdmittedBy:   outcome.AdmittedBy,
 	}); err != nil {
 		return fmt.Errorf("interview: recording the outcome: %w", err)
 	}

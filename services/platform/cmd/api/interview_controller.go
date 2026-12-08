@@ -184,7 +184,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		Action:              interview.ActionKind(in.Action), StageID: in.StageID,
 		TopicID: in.TopicID, Content: in.Content, ReasonCode: in.ReasonCode,
 		SourceSegmentIDs: in.SourceSegmentIDs, RequestedWaitMS: in.RequestedWaitMS,
-		ObligationID: in.ObligationID,
+		ObligationID: in.ObligationID, AnswersTurnDigest: in.AnswersTurnDigest,
 		Provenance: interview.ModelProvenance{
 			Route: in.Route, Model: in.Model, ModelRevision: in.ModelRevision,
 			PromptVersion: in.PromptVersion, PolicyVersion: in.PolicyVersion,
@@ -221,11 +221,11 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	}
 
 	ledger := coverageFrom(plan, events)
+	since, closedTurn := a.advanceEvidence(ctx, session, events, proposal)
 	outcome := interview.Validation{
 		Inputs: runtime, State: state, Mode: session.Mode, Timing: timing,
-		RecentQuestions:   questionsAsked(events),
-		CandidateSegments: candidateSegmentIDs(events),
-		Coverage:          ledger,
+		RecentQuestions: questionsAsked(events), CandidateSegments: candidateSegmentIDs(events),
+		Coverage: ledger, Since: since, ClosedTurnText: closedTurn,
 	}.Validate(proposal)
 
 	// Recorded for every outcome, accepted or not, in its own table rather
@@ -238,7 +238,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	bestEffort(ctx, "recording a proposal outcome", a.sessions.RecordOutcome(ctx, session, proposal, outcome))
 
 	view := api.ProposalOutcomeView{
-		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode, Detail: outcome.Detail,
+		Result: string(outcome.Result), ReasonCode: outcome.ReasonCode, Detail: outcome.Detail, AdmittedBy: outcome.AdmittedBy,
 	}
 	if outcome.Result != interview.ProposalAccepted && outcome.Result != interview.ProposalNormalized {
 		return view, nil
@@ -678,4 +678,30 @@ func standingsOf(observations []progression.Observation) []interview.CompetencyS
 		standings = append(standings, *standing)
 	}
 	return standings
+}
+
+// advanceEvidence is what the compatible-advance rule judges (ICT-19): the
+// events after the proposal's cursor in its epoch, and the text of the last
+// candidate turn as the server assembles it. Gathered only for a proposal
+// behind the cursor that declares the answer it responds to; for any other
+// both are empty and the rule never runs.
+func (a interviewAdapter) advanceEvidence(ctx context.Context, session interview.Session, events []interview.ControlEvent, proposal interview.ActionProposal) ([]interview.ControlEvent, string) {
+	if proposal.AnswersTurnDigest == "" {
+		return nil, ""
+	}
+	var since []interview.ControlEvent
+	for _, event := range events {
+		if event.Epoch == proposal.ConnectionEpoch && event.Sequence > proposal.BasedOnCursor {
+			since = append(since, event)
+		}
+	}
+	if len(since) == 0 {
+		return nil, ""
+	}
+	pacing, _, _ := a.interactionPolicies(ctx, session)
+	turns := interview.AssembleTurns(speechSignals(events, pacing), pacing)
+	if len(turns) == 0 {
+		return since, ""
+	}
+	return since, turns[len(turns)-1].Text
 }

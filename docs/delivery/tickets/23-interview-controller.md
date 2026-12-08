@@ -601,22 +601,37 @@ the answer closes with exactly the words the model saw, Go admits the question u
 compatible-advance rule instead of refusing it as stale.
 
 **Done when**
-- [ ] The controller spec carries ADR-0023's compatible-advance rule word for word, in the section on
+- [x] The controller spec carries ADR-0023's compatible-advance rule word for word, in the section on
       proposal validation.
-- [ ] `ActionProposal` gains `answers_turn_digest`; the outcome gains `admitted_by`
+- [x] `ActionProposal` gains `answers_turn_digest`; the outcome gains `admitted_by`
       (`exact_cursor` or `compatible_advance`). Both are optional in the contract.
-- [ ] Go admits a proposal behind the current cursor only when every event in between is on an
+- [x] Go admits a proposal behind the current cursor only when every event in between is on an
       explicit allowlist of candidate-turn event types, the epoch matches, and the finalized turn's
       digest equals `answers_turn_digest`. All other validation runs against the current state.
-- [ ] Property tests generate event sequences between N and M and prove that any non-allowlisted
+- [x] Property tests generate event sequences between N and M and prove that any non-allowlisted
       event, any epoch change, or any digest mismatch refuses as `refused_stale_recompute`.
-- [ ] The turn digest is the SHA-256 of the finalized turn text exactly as Go stores it, implemented
+- [x] The turn digest is the SHA-256 of the finalized turn text exactly as Go stores it, implemented
       once in Go and once in Python, both checked against one shared test vector in
       `packages/test-fixtures`.
-- [ ] The agent starts at most one speculative generation per turn, cancels it when new speech
+- [x] The agent starts at most one speculative generation per turn, cancels it when new speech
       arrives, respects a pinned per-turn cap, and falls back to today's path when speculation was
       cancelled or refused.
-- [ ] `MeasureLoop` reports the speculative hit, discard and refusal rates.
+- [x] `MeasureLoop` reports the speculative hit, discard and refusal rates.
+
+**Built; off until a pacing policy sets `speculative_attempts_per_turn`.** Go judges a proposal
+behind the cursor that declares `answers_turn_digest` by the compatible-advance rule in
+`internal/interview/compatible_advance.go`: the events in between must be contiguous in the
+proposal's epoch, each a candidate `transcript.segment.final` or `turn.boundary`, ending with the one
+boundary that closed the answer, and the closed turn's digest must match. The allowlist is a
+documented list with its complement, and a test fails when the timeline accepts a type in neither.
+The outcome carries `admitted_by`, stored on `interview.proposal_outcome` (migration 0098). The agent
+starts a speculation when a recognition leaves the answer open, cancels it on new speech, proposes it
+only when the answer closed with the same words and it is a plain question, and otherwise decides
+after the answer as before. Each reply's boundary carries a `speculation` line, and `MeasureLoop`
+stores the session's hits, discards, refusals and their rates in `interview.loop_metrics.speculation`.
+The browser's explicit closes are outside the allowlist, so there is no speculation in explicit mode;
+ADR-0023's implementation notes say why. What remains is measurement on real sessions, to choose the
+cap worth publishing.
 
 **Implementation notes.** Build the allowlist from what the agent actually posts during a candidate
 turn: read `_hear` and `_boundary` in `conversation.py` and list the event types, then make the Go list

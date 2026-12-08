@@ -19,6 +19,7 @@ func writeLoopMetrics(ctx context.Context, q *db.Queries, session Session, metri
 		insertLoopCounts, recordLoopQuality, recordLoopOutcomes, recordTurnSteps, recordSemanticClose,
 		recordPromptCache,
 		recordSpeculation,
+		recordRefusalRecovery,
 	} {
 		if err := write(ctx, q, session, metrics); err != nil {
 			return err
@@ -144,4 +145,18 @@ func recordSpeculation(ctx context.Context, q *db.Queries, session Session, metr
 		return err
 	}
 	return q.RecordSpeculation(ctx, db.RecordSpeculationParams{SessionID: session.ID, Speculation: counts})
+}
+
+// recordRefusalRecovery writes how recoveries after two refusals fared
+// (ADR-0030). Nothing is written for a session that never needed one, so it
+// stays null.
+func recordRefusalRecovery(ctx context.Context, q *db.Queries, session Session, metrics LoopMetrics) error {
+	if metrics.RefusalRecovery == nil {
+		return nil
+	}
+	counts, err := json.Marshal(metrics.RefusalRecovery)
+	if err != nil {
+		return err
+	}
+	return q.RecordRefusalRecovery(ctx, db.RecordRefusalRecoveryParams{SessionID: session.ID, RefusalRecovery: counts})
 }

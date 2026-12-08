@@ -19,7 +19,14 @@ from dataclasses import replace
 
 from prepeet_ai.agent.conversation import Conversation
 from prepeet_ai.agent.model import OPENING_PROMPT, ModelInterviewer
-from prepeet_ai.agent.ports import Refusal, Spoken, Turn
+from prepeet_ai.agent.ports import (
+    REASON_REFUSAL_RECOVERY,
+    ROUTE_RECOVERY,
+    Refusal,
+    Spoken,
+    Turn,
+)
+from prepeet_ai.agent.scripted import ScriptedInterviewer
 from test_agent import LIVE_CONTEXT, FakeClock, FakeSTT, FakeTimeline, FakeTTS
 from test_model_interviewer import BRIEF, CONTEXT, FakeModel
 
@@ -67,6 +74,7 @@ class ReconsideringInterviewer:
         self.reasons: list[str] = []
         self.refusals: list[Refusal] = []
         self.heard_texts: list[tuple[str, str]] = []
+        self.recoveries = 0
 
     def context_changed(self, context: dict[str, object]) -> None:
         """Not needed here."""
@@ -91,6 +99,17 @@ class ReconsideringInterviewer:
         self.reasons.append(refusal.reason_code)
         self.refusals.append(refusal)
         return Turn(text="What did you build last?", latency_ms=0, action="ask_question")
+
+    def recovery(self) -> Turn | None:
+        """The plan's question for this moment, counting how often it was asked for."""
+        self.recoveries += 1
+        return Turn(
+            text="Walk me through a decision you made.",
+            latency_ms=0,
+            model_version="m/fallback",
+            route=ROUTE_RECOVERY,
+            reason_code=REASON_REFUSAL_RECOVERY,
+        )
 
 
 def offer_opening(
@@ -186,13 +205,170 @@ def test_a_refusal_without_an_explanation_reconsiders_with_the_code_alone() -> N
 
 
 def test_recomputing_is_bounded_to_once() -> None:
-    """A second refusal is not answered with a third guess while somebody waits."""
-    interviewer, timeline, tts = offer_opening([REPEATED, REPEATED])
+    """A second refusal is not answered with a third guess while somebody waits.
+
+    The model is asked again once. What follows a second refusal is the
+    plan's own question (ADR-0030), which is not a guess: no model is asked.
+    """
+    interviewer, _, _ = offer_opening([REPEATED, REPEATED])
 
     assert interviewer.reasons == ["REPEATED_QUESTION"]
+    assert interviewer.recoveries == 1
+
+
+def test_a_second_refusal_is_answered_by_the_plans_question() -> None:
+    """ADR-0030: the candidate hears the plan's question instead of silence.
+
+    Proposed through the controller like any turn, on its own route and with
+    its own reason, so the record says the model did not choose it.
+    """
+    interviewer, timeline, tts = offer_opening([REPEATED, REPEATED])
+
+    assert len(timeline.proposals) == 3
+    recovery = timeline.proposals[2]
+    assert recovery["action"] == "ask_question"
+    assert recovery["reason_code"] == REASON_REFUSAL_RECOVERY
+    assert recovery["model_provenance"] == {"route": ROUTE_RECOVERY, "model": "m/fallback"}
+    assert tts.spoken == ["Walk me through a decision you made."]
+    assert interviewer.heard_texts == [("Walk me through a decision you made.", "ask_question")]
+
+
+def test_a_recovery_is_proposed_against_the_state_as_it_stands() -> None:
+    """Nothing generated it, so there is no model state for it to be bound to."""
+    _, timeline, _ = offer_opening([REPEATED, REPEATED])
+
+    assert timeline.proposals[2]["based_on_cursor"] > timeline.proposals[1]["based_on_cursor"]
+
+
+def test_a_moment_that_admits_no_question_stays_silent() -> None:
+    """A refusal naming what it would accept, without ask_question, is respected.
+
+    Only waiting admitted is the candidate still speaking or the interviewer
+    still being heard, and silence is the right answer there.
+    """
+    interviewer, timeline, tts = offer_opening([PHASE, PHASE])
+
+    assert interviewer.recoveries == 0
     assert len(timeline.proposals) == 2
     assert tts.spoken == []
+
+
+def test_a_moment_that_admits_a_question_is_offered_the_plans_one() -> None:
+    """Admissible actions that include asking let the recovery through."""
+    asking = {**PHASE, "admissible": ["ask_question", "end_session", "wait"]}
+    interviewer, _, tts = offer_opening([asking, asking])
+
+    assert interviewer.recoveries == 1
+    assert tts.spoken == ["Walk me through a decision you made."]
+
+
+def test_a_refused_recovery_is_silence_and_is_not_retried() -> None:
+    """At most one recovery: a refused one ends in silence, which Go counts."""
+    interviewer, timeline, tts = offer_opening([REPEATED, REPEATED, REPEATED])
+
+    assert interviewer.recoveries == 1
+    assert len(timeline.proposals) == 3
+    assert tts.spoken == []
     assert interviewer.heard_texts == []
+
+
+def test_a_stale_recovery_is_proposed_once_more_as_it_stands() -> None:
+    """Approved words refused only for staleness are re-read and offered again.
+
+    The same rule a pinned disclosure follows, and still one recovery.
+    """
+    interviewer, timeline, tts = offer_opening([REPEATED, REPEATED, STALE])
+
+    assert interviewer.recoveries == 1
+    assert [p["content"] for p in timeline.proposals[2:]] == [
+        "Walk me through a decision you made.",
+        "Walk me through a decision you made.",
+    ]
+    assert tts.spoken == ["Walk me through a decision you made."]
+
+
+def test_past_the_hard_deadline_nothing_is_recovered() -> None:
+    """Only an ending is admitted there, and the agent seals instead."""
+    deadline = {"result": "refused_terminal", "reason_code": "PAST_HARD_DEADLINE"}
+    interviewer, timeline, tts = offer_opening([REPEATED, deadline])
+
+    assert interviewer.recoveries == 0
+    assert len(timeline.proposals) == 2
+    assert tts.spoken == []
+
+
+def test_a_first_refusal_alone_never_recovers() -> None:
+    """The model's reconsideration comes first; the plan is the second answer."""
+    interviewer, _, tts = offer_opening([REPEATED])
+
+    assert interviewer.recoveries == 0
+    assert tts.spoken == ["What did you build last?"]
+
+
+class NothingToRecover(ReconsideringInterviewer):
+    """A plan with nothing left to ask, or a cap already reached."""
+
+    def recovery(self) -> Turn | None:
+        """Nothing."""
+        self.recoveries += 1
+        return None
+
+
+def test_no_recovery_to_offer_is_silence() -> None:
+    """With no approved question for the moment there is nothing to say."""
+    clock = FakeClock()
+    timeline = MovingTimeline([REPEATED, REPEATED])
+    tts = FakeTTS(clock)
+    interviewer = NothingToRecover()
+    conversation = Conversation(
+        interviewer,
+        FakeSTT(clock, []),
+        tts,
+        timeline,
+        clock,
+        context={**LIVE_CONTEXT, "based_on_cursor": 10, "obligations_owed": []},
+    )
+
+    async def go() -> None:
+        await conversation._offer(conversation._bound(await interviewer.opening()))
+
+    asyncio.run(go())
+
+    assert interviewer.recoveries == 1
+    assert len(timeline.proposals) == 2
+    assert tts.spoken == []
+
+
+class NothingReconsidered(ReconsideringInterviewer):
+    """A model that, asked again, has nothing to propose."""
+
+    async def reconsider(self, refusal: Refusal) -> Turn | None:
+        """Nothing."""
+        self.reasons.append(refusal.reason_code)
+        return None
+
+
+def test_a_reconsideration_that_proposes_nothing_is_not_a_second_refusal() -> None:
+    """None from the model is the interview being over, not a refused question."""
+    clock = FakeClock()
+    timeline = MovingTimeline([REPEATED])
+    interviewer = NothingReconsidered()
+    conversation = Conversation(
+        interviewer,
+        FakeSTT(clock, []),
+        FakeTTS(clock),
+        timeline,
+        clock,
+        context={**LIVE_CONTEXT, "based_on_cursor": 10, "obligations_owed": []},
+    )
+
+    async def go() -> None:
+        await conversation._offer(conversation._bound(await interviewer.opening()))
+
+    asyncio.run(go())
+
+    assert interviewer.recoveries == 0
+    assert len(timeline.proposals) == 1
 
 
 def test_only_what_was_spoken_is_reported_as_heard() -> None:
@@ -367,3 +543,55 @@ def test_the_model_is_told_the_explanation_and_the_actions_it_may_choose() -> No
     assert "UNCERTAINTY_FORBIDS_ACTION" in note
     assert "unassessable, which does not support follow_up" in note
     assert "accepts only: ask_question, end_session, wait" in note
+
+
+def test_the_model_recovers_with_the_plans_template_and_no_provider_call() -> None:
+    """ModelInterviewer.recovery: approved words, marked as nobody's choice."""
+    model = FakeModel([])
+    interviewer = ModelInterviewer(brief=BRIEF, complete=model, context=dict(CONTEXT))
+
+    turn = interviewer.recovery()
+
+    assert turn is not None
+    assert model.calls == []
+    assert turn.text == interviewer._fallback_text()
+    assert turn.action == "ask_question"
+    assert turn.route == ROUTE_RECOVERY
+    assert turn.reason_code == REASON_REFUSAL_RECOVERY
+    assert turn.model_version.endswith("/fallback")
+    assert turn.latency_ms == 0
+
+
+def test_a_recovery_is_not_a_provider_failure() -> None:
+    """The provider answered; its proposals were refused. The allowance is untouched."""
+    interviewer = ModelInterviewer(brief=BRIEF, complete=FakeModel([]), context=dict(CONTEXT))
+    interviewer._consecutive_failures = 1
+
+    for _ in range(5):
+        interviewer.recovery()
+
+    assert interviewer._consecutive_failures == 1
+
+
+def test_the_model_does_not_recover_past_the_question_cap() -> None:
+    """A recovery is a question, and counts against the cap like one."""
+    interviewer = ModelInterviewer(
+        brief=BRIEF, complete=FakeModel([]), context=dict(CONTEXT), max_questions=1
+    )
+    interviewer.heard("Q?", "ask_question")
+
+    assert interviewer.recovery() is None
+
+
+def test_a_script_recovers_with_its_next_line() -> None:
+    """A script has no template; its next line is its approved question."""
+    script = ScriptedInterviewer("Welcome.", ["First?", "Second?"])
+
+    turn = script.recovery()
+
+    assert turn is not None
+    assert turn.text == "First?"
+    assert turn.route == ROUTE_RECOVERY
+    assert turn.reason_code == REASON_REFUSAL_RECOVERY
+    assert asyncio.run(script.next_question("")) == Turn(text="Second?", latency_ms=0)
+    assert script.recovery() is None

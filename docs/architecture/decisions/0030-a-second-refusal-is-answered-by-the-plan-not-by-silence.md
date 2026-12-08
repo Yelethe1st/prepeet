@@ -1,8 +1,8 @@
 # ADR-0030: A second refusal is answered by the plan's own question, not by silence
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Owner:** olabode omoyele  
-**Decision date:** 2026-12-08 (proposed)  
+**Decision date:** 2026-12-08  
 **Review date:** 2027-06-08  
 **Supersedes:** None  
 **Superseded by:** None
@@ -45,8 +45,8 @@ proposed to Go and validated like any other turn.
 ## Decision
 
 1. **After a second refusal, the agent proposes the plan's fallback question once.** It is the same
-   plan-aware question a provider failure uses, with the template route and a reason code of its own
-   (`REFUSAL_RECOVERY`). It goes through Go like every other proposal. It is not a third guess: no
+   plan-aware question a provider failure uses, on a route of its own (`interviewer-recovery`) and
+   with a reason code of its own (`REFUSAL_RECOVERY`). It goes through Go like every other proposal. It is not a third guess: no
    model is asked, and the words were approved when the plan was published.
 2. **Only when the moment admits a question.** If the second refusal named its admissible actions
    and `ask_question` is not among them, the agent does not propose the fallback. A phase that
@@ -55,10 +55,12 @@ proposed to Go and validated like any other turn.
 3. **At most once per candidate answer, and never as an ending.** The closing template is never a
    fallback, as today. If Go refuses the fallback too, the agent is silent as before, and that
    silence is counted.
-4. **It is visible in the record.** The fallback turn carries the fallback provenance, so evaluation
-   and the quality report see that the model did not ask it. `interview.loop_metrics` counts
-   recoveries and the silences that followed a refused recovery, so the rate is monitored rather
-   than discovered.
+4. **It is visible in the record.** The recovery carries the fallback marker in its model version,
+   so evaluation and the quality report see that the model did not ask it, and its own route says
+   why it was asked. `interview.loop_metrics.refusal_recovery` counts recoveries proposed, asked,
+   stale and refused, the last being the silences that followed a refused recovery, so the rate is
+   monitored rather than discovered. The counts come from the route stored with each judgement,
+   because a refused recovery is never spoken and leaves no boundary to count from.
 5. **It does not count as a provider failure.** The allowance that seals an interview after
    repeated provider failures is about a provider that is not answering. A model whose proposals
    were refused did answer.
@@ -66,9 +68,15 @@ proposed to Go and validated like any other turn.
 ## Implementation notes
 
 - `Interviewer` gains `recovery() -> Turn | None`: the fallback question for this moment, or None
-  when the plan has none. `ModelInterviewer` answers from `_fallback_text` without touching
-  `_consecutive_failures`. `ScriptedInterviewer` answers its next line.
+  when there is none or the question cap is reached. `ModelInterviewer` answers from
+  `_fallback_text` without touching `_consecutive_failures`. `ScriptedInterviewer` answers its next
+  line.
+- The route is `interviewer-recovery` rather than the provider fallback's `interviewer-template`,
+  because the two say different things about a route: one is a provider not answering, the other a
+  model answering with things it may not say. Counting them together would hide which.
 - `_authorize` calls it after the reconsideration's refusal, subject to decisions 2 and 3, and
+  never after `PAST_HARD_DEADLINE` (only an ending is admitted, and the agent seals) or
+  `OBLIGATION_OWED` (the owed disclosure has its own path), and
   offers the result unbound, as a pinned disclosure is offered: there is no model state for it to
   be bound to.
 - The question counts against the plan's question cap, exactly as a provider fallback does.
@@ -111,8 +119,9 @@ proposed to Go and validated like any other turn.
 
 ## Reversibility and migration
 
-Reversible by removing one call in `_authorize`. No schema change beyond the two loop-metrics
-counters, which are additive. No contract change: the fallback uses the existing proposal endpoint.
+Reversible by removing one call in `_authorize`. No schema change beyond one nullable loop-metrics
+column (migration 0099), which is additive. No contract change: the fallback uses the existing
+proposal endpoint.
 
 ## Validation
 

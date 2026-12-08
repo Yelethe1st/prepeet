@@ -880,7 +880,7 @@ func (s *Store) JudgementsFor(ctx context.Context, session Session) ([]ProposalJ
 	judgements := make([]ProposalJudgement, 0, len(rows))
 	for _, row := range rows {
 		judgements = append(judgements, ProposalJudgement{
-			Result: row.Result, ReasonCode: row.ReasonCode,
+			Result: row.Result, ReasonCode: row.ReasonCode, Route: row.Route,
 			InputTokens: tokensFrom(row.InputTokens), OutputTokens: tokensFrom(row.OutputTokens),
 		})
 	}

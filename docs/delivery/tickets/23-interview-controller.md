@@ -931,6 +931,15 @@ the local stack were found on the way, and neither is from this work:
 - The local worker's composition took from three and a half minutes to never, because its
   workflow polls timed out against a long-running Temporal.
 
+**The stall in the first live run, 2026-12-08.** After the third answer, both the model's
+proposal and its reconsideration were refused, and the interviewer said nothing again. Two changes
+followed. The reconsideration now carries the platform's explanation and the actions the moment
+would accept. And under
+[ADR-0030](../../architecture/decisions/0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md)
+a second refusal is answered by the plan's fallback question, once, on the route
+`interviewer-recovery`, counted in `interview.loop_metrics.refusal_recovery`. A harness run that
+shows a recovery in place of the stall is owed with the study's runs.
+
 **Spec** [ADR-0012](../../architecture/decisions/0012-livekit-carries-live-voice.md) ·
 [ADR-0019](../../architecture/decisions/0019-model-providers-routing-and-budgets.md) ·
 [ADR-0023](../../architecture/decisions/0023-voice-loop-keeps-approval-and-hides-its-cost.md)

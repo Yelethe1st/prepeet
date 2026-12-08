@@ -222,6 +222,19 @@ class InterviewerUnavailableError(Exception):
     """
 
 
+ROUTE_RECOVERY = "interviewer-recovery"
+"""The route of a question asked because two proposals were refused (ADR-0030).
+
+Its own route rather than the provider fallback's template route, because the
+two say different things about a session: one is a provider not answering,
+the other is a model answering with things it may not say. Go counts
+recoveries from the route it stores with each judgement, so the rate is
+monitored rather than discovered.
+"""
+
+REASON_REFUSAL_RECOVERY = "REFUSAL_RECOVERY"
+"""The reason a recovery question gives for itself when proposed."""
+
 ACTION_GIVE_DISCLOSURE = "give_obliged_disclosure"
 """The one action the agent speaks itself, never the model.
 
@@ -263,6 +276,18 @@ class Interviewer(Protocol):
         The refused turn was never heard, so nothing it said is in the
         history; the refusal is said once, for this decision, and not kept.
         None when there is nothing else to propose.
+        """
+        ...
+
+    def recovery(self) -> Turn | None:
+        """The plan's approved question for this moment, after two refusals (ADR-0030).
+
+        Asked for only when the model's reconsideration was refused too. No
+        model is asked: a model that guessed wrong twice has no reason to
+        guess right a third time, and the candidate is waiting. On
+        ROUTE_RECOVERY with REASON_REFUSAL_RECOVERY, and with a model version
+        that marks it as nobody's choice. None when there is no approved
+        question to ask, which leaves the moment silent.
         """
         ...
 

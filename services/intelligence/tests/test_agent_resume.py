@@ -95,6 +95,10 @@ class RecordingInterviewer:
         """Nothing else to propose."""
         return None
 
+    def recovery(self) -> Turn | None:
+        """No approved question either."""
+        return None
+
     async def opening(self) -> Turn:
         """Count openings; there must be none on a resume."""
         self.openings += 1

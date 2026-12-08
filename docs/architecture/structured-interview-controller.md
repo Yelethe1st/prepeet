@@ -127,13 +127,15 @@ ports, and the loop is now:
    projection is re-read before every decision, and a decision is proposed
    against the state it was made from, never relabelled with a fresher one. A
    stale refusal, or one a different proposal could fix, is decided again once
-   against the state as it now is, with the refusal's reason; a second refusal
-   is silence rather than a third guess. Nothing is spoken until Go has
-   validated the proposal and durably accepted a directive, and the model's
-   history records what the candidate heard, never a draft.
-   [ADR-0030](decisions/0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md)
-   (proposed) would answer a second refusal with the plan's fallback question
-   instead, because the silence leaves a waiting candidate with no signal.
+   against the state as it now is, with the refusal's reason, its explanation
+   and the actions the moment would accept. A second refusal is not met with a
+   third guess: the agent proposes the plan's own fallback question once, on
+   the route `interviewer-recovery`, when the moment admits a question, and is
+   silent only when it does not or the recovery is refused as well
+   ([ADR-0030](decisions/0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md)).
+   Nothing is spoken until Go has validated the proposal and durably accepted a
+   directive, and the model's history records what the candidate heard, never
+   a draft.
 4. Go enforces the plan: stages and budgets, coverage as a ledger the model can
    only claim into with the candidate's own words, follow-up limits per item,
    required disclosures in their pinned words before a stage may be left or the

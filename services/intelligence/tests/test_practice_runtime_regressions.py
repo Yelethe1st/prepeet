@@ -144,6 +144,9 @@ def test_live_loop_refreshes_after_the_answer_before_calling_the_model() -> None
         async def reconsider(self, refusal: Refusal) -> Turn | None:
             return None
 
+        def recovery(self) -> Turn | None:
+            return None
+
         async def opening(self) -> Turn:
             return Turn(text="Tell me about your project.", latency_ms=0)
 

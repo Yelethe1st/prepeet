@@ -10,7 +10,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from prepeet_ai.agent.ports import ACTION_GIVE_DISCLOSURE, Refusal, Turn
+from prepeet_ai.agent.ports import (
+    ACTION_GIVE_DISCLOSURE,
+    REASON_REFUSAL_RECOVERY,
+    ROUTE_RECOVERY,
+    Refusal,
+    Turn,
+)
 
 
 class ScriptedInterviewer:
@@ -50,6 +56,24 @@ class ScriptedInterviewer:
         script would decide exactly what it decided before, so offering that
         line against the fresh state is deciding again, not relabelling.
         """
+        return self._last
+
+    def recovery(self) -> Turn | None:
+        """The next line, marked as a recovery (ADR-0030); None at the end.
+
+        A script has no templates, and its next line is the only approved
+        question it has. Taking it advances the script, as asking it would.
+        """
+        if self._asked >= len(self._questions):
+            return None
+        question = self._questions[self._asked]
+        self._asked += 1
+        self._last = Turn(
+            text=question,
+            latency_ms=0,
+            route=ROUTE_RECOVERY,
+            reason_code=REASON_REFUSAL_RECOVERY,
+        )
         return self._last
 
     def restore(self, conversation: list[dict[str, object]]) -> None:

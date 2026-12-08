@@ -113,15 +113,17 @@ and verify that future context contains only what was actually heard.
 **Addressed 2026-11-29.** A generated turn carries the epoch, cursor and digest it was generated
 against (`Turn.binding`) and is proposed against them. A stale refusal, or a terminal one about the
 proposal itself, is decided again once through `Interviewer.reconsider` with the reason, against a
-re-read projection; a second refusal is silence. Pinned disclosures keep their single resubmission,
+re-read projection; a second refusal is answered by the plan's fallback question (ADR-0030). Pinned disclosures keep their single resubmission,
 having nothing to decide. The model no longer records its drafts: `Interviewer.heard` adds what the
 candidate heard after speech, interrupted questions as far as they got, and only heard questions
 spend the cap. Evidence: [test_agent_recompute.py](../../services/intelligence/tests/test_agent_recompute.py).
-Not yet done: a visible state for the candidate when both proposals are refused, which belongs with
-the provider-failure blocker below. The first live harness run hit it on 2026-12-08;
+Closed 2026-12-08: a visible state for the candidate when both proposals are refused. The first
+live harness run hit it.
 [ADR-0030](../architecture/decisions/0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md)
-proposes the plan's fallback question as the answer, and the reconsideration now carries the
-platform's explanation and the actions the moment would accept.
+answers a second refusal with the plan's fallback question, once, on the route
+`interviewer-recovery`, and the reconsideration carries the platform's explanation and the actions
+the moment would accept. Recoveries and refused recoveries are counted in
+`interview.loop_metrics.refusal_recovery`.
 
 ### P1 — Provider failures still resemble ordinary completion
 

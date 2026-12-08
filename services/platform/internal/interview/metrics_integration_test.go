@@ -372,6 +372,57 @@ func TestWhatAnInterviewSpentSurvivesTheRoundTrip(t *testing.T) {
 	})
 }
 
+func TestRecoveriesSurviveTheRoundTrip(t *testing.T) {
+	// ADR-0030. The route each judgement was proposed on is stored with it,
+	// and the recovery line is counted from it at seal and read back. A
+	// select that was never extended is how the quality columns first came
+	// back as a perfect run, so the read is part of the test.
+	eachMode(t, func(t *testing.T, seeded interview.Session) {
+		ctx := context.Background()
+		store := interview.NewStore(pool)
+		completer := interview.NewCompleter(store)
+		session, _ := spokenAndRunning(t, seeded)
+
+		for _, judged := range []struct {
+			route  string
+			result interview.ProposalResult
+			reason string
+		}{
+			{"interviewer-primary", interview.ProposalTerminal, interview.RefusalProhibitedContent},
+			{interview.RouteRecovery, interview.ProposalAccepted, ""},
+			{interview.RouteRecovery, interview.ProposalTerminal, interview.RefusalProhibitedContent},
+		} {
+			if err := store.RecordOutcome(ctx, session,
+				interview.ActionProposal{
+					ProposalID: id.New().String(), Action: interview.ActionAskQuestion,
+					StageID:    "competencies",
+					Provenance: interview.ModelProvenance{Route: judged.route, Model: "claude/fallback"},
+				},
+				interview.ProposalOutcome{Result: judged.result, ReasonCode: judged.reason},
+			); err != nil {
+				t.Fatalf("recording: %v", err)
+			}
+		}
+
+		if _, err := completer.Seal(ctx, interview.SealRequest{
+			SessionID: session.ID, Mode: session.Mode,
+			CandidateID: candidateID, TenantID: session.TenantID,
+			Origin: interview.SealByCandidate,
+		}); err != nil {
+			t.Fatalf("sealing: %v", err)
+		}
+
+		metrics, found, err := completer.LoopMetricsOf(ctx, session)
+		if err != nil || !found {
+			t.Fatalf("reading: %v found=%v", err, found)
+		}
+		want := interview.RecoveryCounts{Proposed: 2, Asked: 1, Refused: 1}
+		if metrics.RefusalRecovery == nil || *metrics.RefusalRecovery != want {
+			t.Fatalf("recovery = %+v, want %+v", metrics.RefusalRecovery, want)
+		}
+	})
+}
+
 func TestTheSealWritesTheOutcomesAndTheReaderReadsThemBack(t *testing.T) {
 	// Criterion 20 on the live path. The seal measures against the pinned
 	// plan and the accepted directives, writes the measures and the checker's

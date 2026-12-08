@@ -28,6 +28,8 @@ from typing import TypedDict
 
 from prepeet_ai.agent.ports import (
     ACTION_GIVE_DISCLOSURE,
+    REASON_REFUSAL_RECOVERY,
+    ROUTE_RECOVERY,
     InterviewerUnavailableError,
     Refusal,
     Turn,
@@ -1084,6 +1086,29 @@ class ModelInterviewer:
             model_version=f"{self.version}/fallback",
             route="interviewer-template",
             reason_code="PROVIDER_UNAVAILABLE",
+        )
+
+    def recovery(self) -> Turn | None:
+        """The plan's question for this moment, after two refused proposals (ADR-0030).
+
+        The same approved words a provider failure falls back to, with the
+        same fallback marker in the model version, so evaluation and the
+        quality report see that the model did not ask it. Its own route and
+        reason say why it was asked.
+
+        Not a provider failure, so the allowance that seals an interview
+        after repeated failures is left alone: the provider answered, and it
+        was the answers that were refused. Counted against the question cap
+        like any question, so past the cap there is nothing to ask.
+        """
+        if self._asked >= self.max_questions:
+            return None
+        return Turn(
+            text=self._fallback_text(),
+            latency_ms=0,
+            model_version=f"{self.version}/fallback",
+            route=ROUTE_RECOVERY,
+            reason_code=REASON_REFUSAL_RECOVERY,
         )
 
     def _citable(self, context: dict[str, object] | None = None) -> list[str]:

@@ -372,6 +372,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        semantic_close,
        prompt_cache,
        speculation,
+       refusal_recovery,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = $1::uuid
@@ -413,6 +414,7 @@ type GetLoopMetricsRow struct {
 	SemanticClose             []byte
 	PromptCache               []byte
 	Speculation               []byte
+	RefusalRecovery           []byte
 	MeasuredAt                time.Time
 }
 
@@ -457,6 +459,7 @@ func (q *Queries) GetLoopMetrics(ctx context.Context, sessionID string) (GetLoop
 		&i.SemanticClose,
 		&i.PromptCache,
 		&i.Speculation,
+		&i.RefusalRecovery,
 		&i.MeasuredAt,
 	)
 	return i, err
@@ -1541,7 +1544,7 @@ func (q *Queries) PinGrounding(ctx context.Context, arg PinGroundingParams) erro
 }
 
 const proposalOutcomesFor = `-- name: ProposalOutcomesFor :many
-SELECT result, reason_code, input_tokens, output_tokens
+SELECT result, reason_code, route, input_tokens, output_tokens
 FROM interview.proposal_outcome
 WHERE session_id = $1::uuid
 ORDER BY judged_at
@@ -1550,6 +1553,7 @@ ORDER BY judged_at
 type ProposalOutcomesForRow struct {
 	Result       string
 	ReasonCode   string
+	Route        string
 	InputTokens  pgtype.Int4
 	OutputTokens pgtype.Int4
 }
@@ -1570,6 +1574,7 @@ func (q *Queries) ProposalOutcomesFor(ctx context.Context, sessionID string) ([]
 		if err := rows.Scan(
 			&i.Result,
 			&i.ReasonCode,
+			&i.Route,
 			&i.InputTokens,
 			&i.OutputTokens,
 		); err != nil {
@@ -1789,6 +1794,24 @@ func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalO
 		arg.OutputTokens,
 		arg.AdmittedBy,
 	)
+	return err
+}
+
+const recordRefusalRecovery = `-- name: RecordRefusalRecovery :exec
+UPDATE interview.loop_metrics
+SET refusal_recovery = $1::jsonb
+WHERE session_id = $2::uuid
+`
+
+type RecordRefusalRecoveryParams struct {
+	RefusalRecovery []byte
+	SessionID       string
+}
+
+// How recoveries after two refusals fared (ADR-0030), written only when one
+// was proposed, so every other session keeps a null.
+func (q *Queries) RecordRefusalRecovery(ctx context.Context, arg RecordRefusalRecoveryParams) error {
+	_, err := q.db.Exec(ctx, recordRefusalRecovery, arg.RefusalRecovery, arg.SessionID)
 	return err
 }
 

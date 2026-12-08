@@ -485,6 +485,7 @@ SELECT session_id::text AS session_id, mode, shape, plan_reference, plan_digest,
        semantic_close,
        prompt_cache,
        speculation,
+       refusal_recovery,
        measured_at
 FROM interview.loop_metrics
 WHERE session_id = sqlc.arg(session_id)::uuid;
@@ -532,7 +533,7 @@ ON CONFLICT (id) DO NOTHING;
 -- counts come back nullable and are not coalesced: a provider that reported
 -- nothing is a different fact from one that reported zero, and collapsing the
 -- two makes the route nobody can account for look like the cheapest available.
-SELECT result, reason_code, input_tokens, output_tokens
+SELECT result, reason_code, route, input_tokens, output_tokens
 FROM interview.proposal_outcome
 WHERE session_id = sqlc.arg(session_id)::uuid
 ORDER BY judged_at;
@@ -598,6 +599,13 @@ WHERE session_id = sqlc.arg(session_id)::uuid;
 -- reply reported a count, so every other session keeps a null.
 UPDATE interview.loop_metrics
 SET prompt_cache = sqlc.arg(prompt_cache)::jsonb
+WHERE session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RecordRefusalRecovery :exec
+-- How recoveries after two refusals fared (ADR-0030), written only when one
+-- was proposed, so every other session keeps a null.
+UPDATE interview.loop_metrics
+SET refusal_recovery = sqlc.arg(refusal_recovery)::jsonb
 WHERE session_id = sqlc.arg(session_id)::uuid;
 
 -- name: RecordSpeculation :exec

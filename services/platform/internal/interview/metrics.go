@@ -70,6 +70,9 @@ type LoopInputs struct {
 type ProposalJudgement struct {
 	Result     string
 	ReasonCode string
+	// Route is the route the proposal was made on, which is how a recovery
+	// after two refusals is told apart from the model's own (ADR-0030).
+	Route string
 	// What the proposal cost to produce, as the provider reported it. Carried
 	// on the judgement rather than beside it, because a refused proposal cost
 	// full price and a route that gets refused often is paying for every one:
@@ -136,6 +139,11 @@ type LoopMetrics struct {
 	// hits, discards and refusals, and their shares. Nil for a session that
 	// never speculated.
 	Speculation *SpeculationCounts `json:"speculation,omitempty"`
+
+	// RefusalRecovery is how the plan's question fared when it was proposed
+	// after two refused proposals (ADR-0030). Nil for a session that never
+	// needed one.
+	RefusalRecovery *RecoveryCounts `json:"refusal_recovery,omitempty"`
 
 	// The controller's own quality, per session. A route whose proposals are
 	// refused a third of the time is one the rollout has to see before a
@@ -294,6 +302,7 @@ func (f *loopFold) countJudgements(judgements []ProposalJudgement) {
 	metrics := f.metrics
 	for _, judged := range judgements {
 		metrics.ProposalsJudged++
+		f.observeRecovery(judged)
 		// Summed only where reported. A missing count contributes nothing to
 		// the total and one to the tally of what is unaccounted for, so the
 		// two questions a reader has, "how much" and "how much of it do we

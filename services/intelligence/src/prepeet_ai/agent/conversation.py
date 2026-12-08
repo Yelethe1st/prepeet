@@ -239,6 +239,22 @@ def _recomputable(outcome: dict[str, object]) -> bool:
     return result == RESULT_TERMINAL and outcome.get("reason_code") not in _NOT_RECOMPUTABLE
 
 
+def _recoverable(outcome: dict[str, object]) -> bool:
+    """Whether a second refusal may be answered with the plan's question (ADR-0030).
+
+    Not past the hard deadline, where only an ending is admitted and the
+    agent seals instead. Not where a disclosure is owed, which has its own
+    path that gives it and proposes again. And not where the refusal named
+    the actions it would take and asking is not one: a moment that admits
+    only waiting is the candidate still speaking, and silence is right there.
+    A refusal that named nothing is not a moment known to forbid a question.
+    """
+    if outcome.get("reason_code") in {REASON_PAST_HARD_DEADLINE, REASON_OBLIGATION_OWED}:
+        return False
+    admissible = _refusal(outcome).admissible
+    return not admissible or "ask_question" in admissible
+
+
 def _refusal(outcome: dict[str, object]) -> Refusal:
     """The refusal as the interviewer is told it, from the platform's answer.
 
@@ -604,7 +620,10 @@ class Conversation:
         decides again, once, told why. Resubmitting the same words with a
         newer cursor used to be the answer to staleness, which turned "the
         session moved while you were deciding" into "say it anyway". A second
-        refusal is not met with a third guess while somebody waits.
+        refusal is not met with a third guess while somebody waits: it is met
+        with the plan's own question, once, when the moment admits a question
+        (ADR-0030). Silence there left a candidate who had finished an answer
+        waiting for a question that would never come.
 
         Words nobody generated, a pinned disclosure, have nothing to decide
         again. They are proposed against the state as it stands, and a stale
@@ -635,6 +654,13 @@ class Conversation:
                 directive = outcome.get("directive")
                 if isinstance(directive, dict):
                     return turn, directive
+                if _recoverable(outcome) and (recovery := self._interviewer.recovery()):
+                    # Offered unbound, as approved words are: there is no
+                    # model state for it to be bound to. And unbound turns
+                    # never reach this branch, so one recovery is all an
+                    # answer can have; a refused one is silence, which Go
+                    # counts from the route it stores.
+                    return await self._authorize(replace(recovery, binding=None))
 
         # A required disclosure standing between the interview and what the
         # model wanted to say. The words are pinned and in the projection, so

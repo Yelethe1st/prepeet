@@ -789,7 +789,7 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 		OutputTokens:              tokensFrom(row.OutputTokens),
 		ProposalsWithUnknownUsage: int(row.ProposalsWithUnknownUsage),
 	}
-	if err := readOptionalLines(row.TurnSteps, row.SemanticClose, row.PromptCache, row.Speculation, &metrics); err != nil {
+	if err := readOptionalLines(row, &metrics); err != nil {
 		return LoopMetrics{}, false, err
 	}
 	return metrics, true, nil
@@ -798,16 +798,17 @@ func (c *Completer) LoopMetricsOf(ctx context.Context, session Session) (LoopMet
 // readOptionalLines reads the measurement's optional jsonb lines. Each is null
 // for a session that predates it or never produced it, which leaves the field
 // nil: unmeasured, not measured and empty.
-func readOptionalLines(steps, semantic, cache, speculation []byte, metrics *LoopMetrics) error {
+func readOptionalLines(row db.GetLoopMetricsRow, metrics *LoopMetrics) error {
 	lines := []struct {
 		raw  []byte
 		into any
 		name string
 	}{
-		{steps, &metrics.TurnSteps, "turn steps"},
-		{semantic, &metrics.SemanticClose, "semantic close"},
-		{cache, &metrics.PromptCache, "prompt cache"},
-		{speculation, &metrics.Speculation, "speculation"},
+		{row.TurnSteps, &metrics.TurnSteps, "turn steps"},
+		{row.SemanticClose, &metrics.SemanticClose, "semantic close"},
+		{row.PromptCache, &metrics.PromptCache, "prompt cache"},
+		{row.Speculation, &metrics.Speculation, "speculation"},
+		{row.RefusalRecovery, &metrics.RefusalRecovery, "refusal recovery"},
 	}
 	for _, line := range lines {
 		if len(line.raw) == 0 {

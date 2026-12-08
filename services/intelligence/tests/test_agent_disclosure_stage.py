@@ -107,6 +107,9 @@ class _Interviewer:
     async def reconsider(self, refusal: Refusal) -> Turn | None:
         return None
 
+    def recovery(self) -> Turn | None:
+        return None
+
     async def next_question(self, candidate_said: str) -> Turn | None:
         return None
 

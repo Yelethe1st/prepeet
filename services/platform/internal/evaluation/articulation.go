@@ -252,5 +252,37 @@ func ArticulationWorkflow(ctx workflow.Context, input EvidenceInput) error {
 	})
 	var activities *ArticulationActivities
 	var status string
-	return workflow.ExecuteActivity(ctx, activities.AnalyzeAndStore, input).Get(ctx, &status)
+	err := workflow.ExecuteActivity(ctx, activities.AnalyzeAndStore, input).Get(ctx, &status)
+	if err == nil {
+		return nil
+	}
+	// Giving up has to be recorded, or the delivery screen never learns it.
+	// The last stage outcome is otherwise a retryable failure, or nothing at
+	// all when the plane could not be reached, and both read as "still
+	// working": the screen polled for an analysis that was never coming.
+	code := "DELIVERY_ANALYSIS_FAILED"
+	var applicationErr *temporal.ApplicationError
+	if errors.As(err, &applicationErr) && applicationErr.Type() != "" {
+		code = applicationErr.Type()
+	}
+	if recordErr := workflow.ExecuteActivity(ctx, activities.RecordGaveUp, input, code).Get(ctx, nil); recordErr != nil {
+		return recordErr
+	}
+	return err
+}
+
+// RecordGaveUp appends the final word on a delivery analysis that will not
+// arrive: failed, and not to be retried. Appending is safe when the refusal
+// already recorded the same thing, because the standing reads the last
+// outcome and both say the same.
+func (a *ArticulationActivities) RecordGaveUp(ctx context.Context, input EvidenceInput, code string) error {
+	if input.Mode != "practice" {
+		// Refused before anything was attempted: there is no delivery
+		// screen for a screening session to keep waiting.
+		return nil
+	}
+	return a.store.RecordStage(ctx, SessionRef(input), StageOutcome{
+		Stage: StageArticulation, Status: "failed", Reason: code,
+		Retryable: false, Required: false,
+	})
 }

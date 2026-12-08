@@ -423,6 +423,7 @@ func serveTaskQueues(
 						sessions: interview.NewStore(pool), registry: content.NewStore(pool),
 					})
 				evaluationWorker.RegisterActivity(articulationActivities.AnalyzeAndStore)
+				evaluationWorker.RegisterActivity(articulationActivities.RecordGaveUp)
 				evaluationWorker.RegisterWorkflow(evaluation.CoachingWorkflow)
 				coachingActivities := evaluation.NewCoachingActivities(
 					evaluation.NewStore(pool), newCoaching(conn, documents, completer, pinned)).

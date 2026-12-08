@@ -32,6 +32,9 @@ func sideWorkflows() map[string]sideWorkflow {
 			register: func(env *testsuite.TestWorkflowEnvironment) {
 				var activities *evaluation.ArticulationActivities
 				env.RegisterActivity(activities.AnalyzeAndStore)
+				env.RegisterActivity(activities.RecordGaveUp)
+				// Asserted by its own test below; here it only has to answer.
+				env.OnActivity("RecordGaveUp", mock.Anything, evidenceInput, mock.Anything).Return(nil).Maybe()
 			},
 		},
 		"coaching rewrite": {
@@ -106,4 +109,52 @@ func TestASideWorkflowDoesNotRetryARefusal(t *testing.T) {
 			env.AssertExpectations(t)
 		})
 	}
+}
+
+// When delivery analysis gives up, the screen has to be told. Without a
+// final record the last word is a retryable failure (or, for a dropped
+// connection, nothing at all), which the delivery screen reads as "still
+// working" and polls forever. So a workflow that ends without an analysis
+// records why, as a failure that will not be retried.
+
+func TestDeliveryThatGivesUpRecordsAFinalFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		code string
+	}{
+		"retries exhausted":   {errors.New("connection reset"), "DELIVERY_ANALYSIS_FAILED"},
+		"refused outright":    {temporal.NewNonRetryableApplicationError("no", "FAILURE_CODE_UNASSESSABLE_INPUT", nil), "FAILURE_CODE_UNASSESSABLE_INPUT"},
+		"retryable code kept": {temporal.NewApplicationError("slow", "FAILURE_CODE_PROVIDER_TIMEOUT"), "FAILURE_CODE_PROVIDER_TIMEOUT"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+			var activities *evaluation.ArticulationActivities
+			env.RegisterActivity(activities.AnalyzeAndStore)
+			env.RegisterActivity(activities.RecordGaveUp)
+			env.OnActivity("AnalyzeAndStore", mock.Anything, evidenceInput).Return("", tc.err)
+			env.OnActivity("RecordGaveUp", mock.Anything, evidenceInput, tc.code).Return(nil).Once()
+
+			env.ExecuteWorkflow(evaluation.ArticulationWorkflow, evidenceInput)
+
+			if env.GetWorkflowError() == nil {
+				t.Fatal("a delivery that never arrived was reported as a success")
+			}
+			env.AssertExpectations(t)
+		})
+	}
+}
+
+func TestDeliveryThatSucceedsRecordsNoFailure(t *testing.T) {
+	env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+	var activities *evaluation.ArticulationActivities
+	env.RegisterActivity(activities.AnalyzeAndStore)
+	env.RegisterActivity(activities.RecordGaveUp)
+	env.OnActivity("AnalyzeAndStore", mock.Anything, evidenceInput).Return("assessable", nil)
+
+	env.ExecuteWorkflow(evaluation.ArticulationWorkflow, evidenceInput)
+
+	if env.GetWorkflowError() != nil {
+		t.Fatalf("workflow: %v", env.GetWorkflowError())
+	}
+	env.AssertNotCalled(t, "RecordGaveUp", mock.Anything, mock.Anything, mock.Anything)
 }

@@ -99,3 +99,51 @@ func TestAStatusChangeIsRefusedForAnUnknownStateOrSomebodyElsesRequirement(t *te
 		t.Fatalf("stored %s, want the refusals to have changed nothing", got)
 	}
 }
+
+func TestARevisionFromAStaleCopyIsRefusedRatherThanMixedIntoTheNextVersion(t *testing.T) {
+	// Two tabs open on version 1, both edited. The first edit is version 2.
+	// The second was made from version 1 too, so it also calls itself
+	// version 2; written, its criteria would join the first edit's under one
+	// version, and an outcome judged against version 2 would be judged
+	// against criteria nobody wrote together.
+	ctx := context.Background()
+	store := progression.NewStore(pool)
+	candidate := id.New().String()
+	owner := requirementOwner(candidate)
+	original := storedRequirement(t, candidate, "I want to give a clear greeting")
+
+	first, err := original.Revise("ask a question at the close")
+	if err != nil {
+		t.Fatalf("first revision: %v", err)
+	}
+	stale, err := original.Revise("explain the trade-offs behind a decision")
+	if err != nil {
+		t.Fatalf("second revision: %v", err)
+	}
+	if err := store.ReviseRequirement(ctx, owner, first); err != nil {
+		t.Fatalf("storing the first revision: %v", err)
+	}
+
+	if err := store.ReviseRequirement(ctx, owner, stale); !errors.Is(err, progression.ErrRequirementIncoherent) {
+		t.Fatalf("the stale revision: err = %v, want ErrRequirementIncoherent", err)
+	}
+	history, err := store.Export(ctx, owner)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	stored := history.Criteria[original.ID][2]
+	if len(stored) != len(first.Criteria) {
+		t.Fatalf("version 2 holds %d criteria, want only the first edit's %d: %+v",
+			len(stored), len(first.Criteria), stored)
+	}
+	for n, criterion := range stored {
+		if criterion.ID != first.Criteria[n].ID {
+			t.Fatalf("version 2 criterion %d is %q, want the first edit's %q", n, criterion.ID, first.Criteria[n].ID)
+		}
+	}
+	for _, requirement := range history.Requirements {
+		if requirement.ID == original.ID && requirement.Intent != first.Intent {
+			t.Fatalf("intent is %q, want the first edit's %q", requirement.Intent, first.Intent)
+		}
+	}
+}

@@ -71,16 +71,23 @@ func (s *Store) ReviseRequirement(ctx context.Context, owner Owner, requirement 
 		return err
 	}
 	q := db.New(tx)
-	touched, err := q.ReviseRequirement(ctx, db.ReviseRequirementParams{
+	held, err := lockRequirement(ctx, q, requirement.ID)
+	if err != nil {
+		return err
+	}
+	// A revision is made from the version it follows. One made from an
+	// older copy, in a second tab, would otherwise also call itself the next
+	// version and have its criteria stored beside the first edit's.
+	if requirement.Version != held.Version+1 {
+		return fmt.Errorf("%w: this requirement was changed elsewhere while you were editing it: reload and edit the latest version",
+			ErrRequirementIncoherent)
+	}
+	if _, err := q.ReviseRequirement(ctx, db.ReviseRequirementParams{
 		ID: requirement.ID, Intent: requirement.Intent,
 		Version:   int32(requirement.Version),
 		Reframing: requirement.Reframing, Prohibited: requirement.Prohibited,
-	})
-	if err != nil {
+	}); err != nil {
 		return fmt.Errorf("progression: revising a requirement: %w", err)
-	}
-	if touched == 0 {
-		return fmt.Errorf("%w: %q", ErrRequirementNotFound, requirement.ID)
 	}
 	if err := writeCriteria(ctx, q, owner, requirement); err != nil {
 		return err
@@ -119,14 +126,10 @@ func (s *Store) SetRequirementStatus(ctx context.Context, owner Owner, requireme
 		return err
 	}
 	q := db.New(tx)
-	current, err := q.LockRequirementStatus(ctx, requirementID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("%w: %q", ErrRequirementNotFound, requirementID)
-	}
+	held, err := lockRequirement(ctx, q, requirementID)
 	if err != nil {
-		return fmt.Errorf("progression: reading a requirement's status: %w", err)
+		return err
 	}
-	held := PersonalRequirement{Status: current}
 	if err := held.MoveTo(status); err != nil {
 		return err
 	}
@@ -136,6 +139,20 @@ func (s *Store) SetRequirementStatus(ctx context.Context, owner Owner, requireme
 		return fmt.Errorf("progression: setting a requirement's status: %w", err)
 	}
 	return tx.Commit(ctx)
+}
+
+// lockRequirement reads the status and version a change is judged against,
+// and holds the row until the change is written, so the judgement and the
+// write see the same requirement however many tabs are open on it.
+func lockRequirement(ctx context.Context, q *db.Queries, requirementID string) (PersonalRequirement, error) {
+	row, err := q.LockRequirement(ctx, requirementID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PersonalRequirement{}, fmt.Errorf("%w: %q", ErrRequirementNotFound, requirementID)
+	}
+	if err != nil {
+		return PersonalRequirement{}, fmt.Errorf("progression: reading a requirement to change it: %w", err)
+	}
+	return PersonalRequirement{ID: requirementID, Status: row.Status, Version: int(row.Version)}, nil
 }
 
 // Requirements answers every requirement this candidate has written, each

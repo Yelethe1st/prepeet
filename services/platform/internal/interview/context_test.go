@@ -535,3 +535,41 @@ func TestEachCoverageItemSaysWhichStageOwnsIt(t *testing.T) {
 		}
 	}
 }
+
+func TestWithEveryStageFullFollowUpsAreStillBoundedByTheStageTheInterviewIsIn(t *testing.T) {
+	// No stage can take another question, so there is no "next" stage to
+	// bound follow-ups by. The bound must then be the current stage's, not
+	// no bound at all: an interview with its questions spent is exactly when
+	// an unbounded probe would monopolize what is left of it.
+	plan := runtimePlan(t)
+	last := len(plan.Stages) - 1
+	limit := 3
+	plan.Stages[last].MaxFollowUpsPerTopic = &limit
+	final := plan.Stages[last]
+	inputs := interview.RuntimeInputs{SessionID: "ses-1", BundleDigest: "sha256:bundle", Plan: plan}
+	state, err := interview.Fold(inputs, aFullInterview()[:4])
+	if err != nil {
+		t.Fatalf("folding: %v", err)
+	}
+	state.Stage = interview.StageState{ID: final.ID, Index: last, QuestionsAsked: final.MaxQuestions}
+	ledger := interview.NewCoverage(plan)
+	if err := ledger.Offered("systems-design", 2); err != nil {
+		t.Fatalf("offering: %v", err)
+	}
+	if err := ledger.FollowedUp("systems-design"); err != nil {
+		t.Fatalf("following up: %v", err)
+	}
+
+	context := interview.Project(interview.ProjectionInputs{
+		Runtime: inputs, State: state, Mode: "practice", Coverage: ledger,
+		Timing: interview.TimingPolicy{Version: 1, MaxOverrunSeconds: 300},
+	})
+	if context.QuestionsRemainingInStage != 0 {
+		t.Fatalf("questions remaining = %d, want none", context.QuestionsRemainingInStage)
+	}
+	left, bounded := context.Schedule.FollowUpsRemaining["systems-design"]
+	if !bounded || left != *final.MaxFollowUpsPerTopic-1 {
+		t.Fatalf("follow-ups remaining = %d (bounded %v), want the current stage's %d less the one spent",
+			left, bounded, *final.MaxFollowUpsPerTopic)
+	}
+}

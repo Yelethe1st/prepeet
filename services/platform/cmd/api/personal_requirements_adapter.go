@@ -76,17 +76,10 @@ func (p personalRequirementsAdapter) ReviseRequirement(ctx context.Context, user
 	return p.current(ctx, userID, requirementID)
 }
 
-// SetRequirementStatus moves a requirement through its lifecycle, by the
-// domain's rules: the store writes whatever it is given, so the transition
-// is judged here against the requirement as it stands.
+// SetRequirementStatus moves a requirement through its lifecycle. The store
+// judges the move against the row it holds locked, so a read here first
+// would only be a second, staler copy of the same rule.
 func (p personalRequirementsAdapter) SetRequirementStatus(ctx context.Context, userID, requirementID, status string) error {
-	existing, err := p.find(ctx, userID, requirementID)
-	if err != nil {
-		return err
-	}
-	if err := existing.MoveTo(status); err != nil {
-		return requirementRefusal(err)
-	}
 	return requirementRefusal(p.history.SetRequirementStatus(ctx, practiceOwner(userID), requirementID, status))
 }
 

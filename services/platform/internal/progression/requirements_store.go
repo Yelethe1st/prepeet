@@ -2,7 +2,10 @@ package progression
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	db "github.com/Yelethe1st/prepeet/services/platform/internal/progression/db"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
@@ -101,11 +104,12 @@ func writeCriteria(ctx context.Context, q *db.Queries, owner Owner, requirement 
 }
 
 // SetRequirementStatus activates, pauses or retires a requirement.
+//
+// The move is judged against the row as it is held, not as some caller read
+// it earlier: two tabs, one retiring and one reactivating, would otherwise
+// both pass their own reads, and the second would meet only the trigger,
+// whose refusal reaches the candidate as a fault rather than a sentence.
 func (s *Store) SetRequirementStatus(ctx context.Context, owner Owner, requirementID, status string) error {
-	holder := PersonalRequirement{Status: RequirementDraft}
-	if err := holder.MoveTo(status); err != nil {
-		return err
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("progression: beginning the status change: %w", err)
@@ -114,14 +118,22 @@ func (s *Store) SetRequirementStatus(ctx context.Context, owner Owner, requireme
 	if err := asCandidate(ctx, tx, owner); err != nil {
 		return err
 	}
-	touched, err := db.New(tx).SetRequirementStatus(ctx, db.SetRequirementStatusParams{
-		ID: requirementID, Status: status,
-	})
-	if err != nil {
-		return fmt.Errorf("progression: setting a requirement's status: %w", err)
-	}
-	if touched == 0 {
+	q := db.New(tx)
+	current, err := q.LockRequirementStatus(ctx, requirementID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("%w: %q", ErrRequirementNotFound, requirementID)
+	}
+	if err != nil {
+		return fmt.Errorf("progression: reading a requirement's status: %w", err)
+	}
+	held := PersonalRequirement{Status: current}
+	if err := held.MoveTo(status); err != nil {
+		return err
+	}
+	if _, err := q.SetRequirementStatus(ctx, db.SetRequirementStatusParams{
+		ID: requirementID, Status: status,
+	}); err != nil {
+		return fmt.Errorf("progression: setting a requirement's status: %w", err)
 	}
 	return tx.Commit(ctx)
 }

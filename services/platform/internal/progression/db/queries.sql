@@ -172,6 +172,14 @@ SET intent = sqlc.arg(intent)::text,
     prohibited = sqlc.arg(prohibited)::text
 WHERE id = sqlc.arg(id)::uuid;
 
+-- name: LockRequirementStatus :one
+-- The status a lifecycle move is judged against, held until the move is
+-- written. Judging against a read taken earlier let a second tab reactivate a
+-- requirement the first had just retired, past every check but the trigger.
+SELECT status FROM progression.personal_requirements
+WHERE id = sqlc.arg(id)::uuid
+FOR UPDATE;
+
 -- name: SetRequirementStatus :execrows
 UPDATE progression.personal_requirements
 SET status = sqlc.arg(status)::text

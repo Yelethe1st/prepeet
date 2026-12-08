@@ -946,6 +946,22 @@ func (q *Queries) ListSessionSelfReports(ctx context.Context, sessionID string) 
 	return items, nil
 }
 
+const lockRequirementStatus = `-- name: LockRequirementStatus :one
+SELECT status FROM progression.personal_requirements
+WHERE id = $1::uuid
+FOR UPDATE
+`
+
+// The status a lifecycle move is judged against, held until the move is
+// written. Judging against a read taken earlier let a second tab reactivate a
+// requirement the first had just retired, past every check but the trigger.
+func (q *Queries) LockRequirementStatus(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockRequirementStatus, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const personalisationEnabled = `-- name: PersonalisationEnabled :one
 SELECT coalesce(bool_and(enabled), true)::boolean AS enabled
 FROM progression.personalisation

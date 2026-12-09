@@ -417,8 +417,7 @@ func serveTaskQueues(
 				evaluationWorker.RegisterActivity(evidenceActivities.PublishFailed)
 				evaluationWorker.RegisterWorkflow(evaluation.ArticulationWorkflow)
 				articulationActivities := evaluation.NewArticulationActivities(
-					evaluation.NewStore(pool),
-					newArticulation(conn, documents, interview.NewCompleter(interview.NewStore(pool)))).
+					evaluation.NewStore(pool), newArticulation(conn, documents, completer)).
 					WithPolicy(bundleRubricSource{
 						sessions: interview.NewStore(pool), registry: content.NewStore(pool),
 					})

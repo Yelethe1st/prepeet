@@ -31,6 +31,9 @@ const (
 	// hostSecretsDir is where the root-owned environment files live on the
 	// host, rendered from the SOPS file kept outside the repository.
 	hostSecretsDir = "/etc/prepeet"
+	// edgeNetwork is the one network the web container is on, shared with
+	// Caddy alone (ADR-0031).
+	edgeNetwork = "edge"
 )
 
 // repoRoot is the repository root as the tests see it, from this module.
@@ -65,12 +68,19 @@ var releaseImages = []string{
 // form fails to decode here rather than slipping past a rule.
 type composeFile struct {
 	Services map[string]service `yaml:"services"`
+	Networks map[string]network `yaml:"networks"`
+}
+
+// network is a declared network. Only whether it has a route out is read.
+type network struct {
+	Internal bool `yaml:"internal"`
 }
 
 type service struct {
 	Image       string                `yaml:"image"`
 	Ports       []string              `yaml:"ports"`
 	NetworkMode string                `yaml:"network_mode"`
+	Networks    []string              `yaml:"networks"`
 	Environment map[string]string     `yaml:"environment"`
 	EnvFile     []string              `yaml:"env_file"`
 	Restart     string                `yaml:"restart"`

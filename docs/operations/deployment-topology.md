@@ -49,6 +49,10 @@ recorded as met. An unknown value stops the process.
 ## Network and identity
 
 - Public exposure only at edge/web/API and explicitly approved webhook egress.
+- The web container shares an internal network with the edge alone: it cannot reach the API, the
+  database or the internet, and holds no secret
+  ([ADR-0031](../architecture/decisions/0031-the-next-server-presents-and-holds-nothing.md)).
+  HSTS is set at the edge, page headers by Next.
 - Databases, Redis, workers, and Temporal private.
 - Workload identity and short-lived credentials.
 - Restricted egress for Python/model calls and webhook dispatcher.

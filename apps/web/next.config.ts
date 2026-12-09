@@ -43,10 +43,58 @@ const nextConfig: NextConfig = {
    * ports do not make two URLs cross-site, but relying on that means the first
    * time the API moves to its own hostname the cookies stop being sent and
    * nothing explains why.
+   *
+   * Development only (ADR-0031). In production Caddy sends /api to Go before
+   * a request reaches Next, and the web container cannot reach the API at
+   * all, so a production rewrite could only ever be a confusing failure. A
+   * production build has none, which also keeps the Next server from being
+   * a proxy anyone could come to rely on.
    */
   async rewrites() {
+    if (process.env.NODE_ENV !== "development") return [];
     const api = process.env.PREPEET_API_ORIGIN ?? "http://localhost:8080";
     return [{ source: "/api/:path*", destination: `${api}/api/:path*` }];
+  },
+
+  /**
+   * Headers on every page (ADR-0031). Go sets its own on API responses; these
+   * are for the HTML and its assets, which until now carried none.
+   *
+   * - Framing is refused outright, by both the modern and the old header: no
+   *   page here is meant to be embedded, and the prepare and session screens
+   *   ask for the microphone, which is exactly what clickjacking targets.
+   * - The CSP is deliberately partial. `base-uri` and `object-src` close two
+   *   injection routes at no cost. A `script-src` is left out: Next's inline
+   *   bootstrap needs either `'unsafe-inline'`, which protects little, or
+   *   per-request nonces, which need a Proxy this ADR forbids. The full
+   *   policy is recorded as owed in the ADR rather than half-done here.
+   * - Referrers stay on this origin, because paths carry session and campaign
+   *   ids, and a link out would otherwise hand them to whoever it points at.
+   * - Only this origin may ask for the microphone, and nothing may ask for the
+   *   camera, location or payment: the product uses none of them, and an
+   *   injected script that tried would be refused by the browser.
+   * - HSTS is Caddy's, not this server's: it is about the whole name,
+   *   including /api, and over plain HTTP in development it means nothing.
+   */
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+          },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "same-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "microphone=(self), camera=(), geolocation=(), payment=()",
+          },
+        ],
+      },
+    ];
   },
 };
 

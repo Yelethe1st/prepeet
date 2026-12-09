@@ -8,6 +8,8 @@
 #
 #   - Only caddy publishes ports. PostgreSQL, Temporal and the API answer on
 #     the compose network alone, so a firewall mistake cannot expose them.
+#   - The web shares a network with Caddy and nothing else, and that network
+#     has no route out (ADR-0031).
 #   - Every third-party image is pinned by digest. Every one of ours comes
 #     from the release file, which a deploy writes and checks, by digest:
 #     `${PREPEET_X_IMAGE:?...}` refuses to start without it.
@@ -44,6 +46,11 @@ services:
       - "443:443"
       - "443:443/udp"
     extra_hosts: *host-gateway
+    # Both networks: the edge to reach the web, the default to reach the API
+    # and to fetch certificates.
+    networks:
+      - default
+      - edge
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -54,10 +61,15 @@ services:
       web:
         condition: service_started
 
+  # Presentation only (ADR-0031): it holds no secret and calls no backend, and
+  # the edge network alone is what makes that true here. It cannot reach the
+  # API, the database or the internet, only Caddy.
   web:
     image: ${PREPEET_WEB_IMAGE:?set by the release file}
     restart: unless-stopped
     logging: *logging
+    networks:
+      - edge
     environment:
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
@@ -279,6 +291,13 @@ services:
     command: ["--config=/etc/otel/collector.yaml"]
     volumes:
       - ./otel/collector.yaml:/etc/otel/collector.yaml:ro
+
+# Every service not listed on another network is on `default`. `edge` holds
+# Caddy and the web, with no gateway (ADR-0031).
+networks:
+  default:
+  edge:
+    internal: true
 
 volumes:
   caddy-data:

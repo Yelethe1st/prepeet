@@ -35,6 +35,7 @@ This directory contains approved Architecture Decision Records (ADRs). Proposed 
 | [0026](0026-go-toolchain-stays-on-the-latest-patch.md) | Pull requests still only report standard-library advisories, but a weekly job opens one pull request moving `go.mod` and the build image together, a deploy is refused once a reachable fix has been out for more than 14 days (with a logged override), and a test holds the toolchain and the image in agreement | 2026-12-05 |
 | [0024](0024-one-host-in-germany-until-a-trigger-says-otherwise.md) | Production is one Hetzner Cloud server in Germany running the container set under Docker Compose, with S3 in `eu-central-1` for objects and WAL-G backups, so stored candidate data stays in one jurisdiction (amending ADR-0001's region from London); Temporal on the same PostgreSQL server in its own databases, LiveKit on host networking, Caddy at the edge, and a by-hand Deploy workflow shipping the release CI built. Validation on a real server is owed | 2026-12-07 |
 | [0030](0030-a-second-refusal-is-answered-by-the-plan-not-by-silence.md) | After a reconsidered proposal is also refused, the agent proposes the plan's own fallback question once, through Go, on its own route `interviewer-recovery`, when the moment admits a question, instead of leaving a waiting candidate in silence; recoveries and refused recoveries are counted in `interview.loop_metrics.refusal_recovery`. Amends rule 3 of the controller design | 2026-12-08 |
+| [0031](0031-the-next-server-presents-and-holds-nothing.md) | The Next.js server presents and holds nothing: no Route Handlers, Server Actions, Proxy, server-only environment or backend clients, and no Server Component calls Go (amending the brief's authenticated initial read to a Client Component); in production the web shares an internal network with Caddy alone, the `/api` rewrite exists only in development, pages carry framing, referrer, permissions and partial CSP headers, and Caddy sets HSTS. A script CSP is owed before screening opens | 2026-12-09 |
 
 ## Proposed
 
@@ -53,7 +54,7 @@ None at present.
 9. ~~Artifact registry, review, publication, and rollback.~~ Accepted as [ADR-0011](0011-artifact-registry-review-publication-and-rollback.md).
 10. ~~Model providers, routing, regional policy, fallback, and budgets.~~ Accepted as [ADR-0019](0019-model-providers-routing-and-budgets.md).
 11. Screening disclosure, appeals, and human-decision semantics. The mechanism is accepted as [ADR-0020](0020-screening-disclosure-access-and-appeal.md); the per-jurisdiction legal determination it reads remains open under DEC-11.
-12. Next.js deployment and strict Go backend boundary.
+12. ~~Next.js deployment and strict Go backend boundary.~~ Accepted as [ADR-0031](0031-the-next-server-presents-and-holds-nothing.md).
 13. ~~Whether a band is derived arithmetically or judged against published anchors.~~ Accepted as [ADR-0022](0022-band-is-a-rubric-anchored-judgement-under-deterministic-law.md).
 
 ## ADR template

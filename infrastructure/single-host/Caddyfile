@@ -12,6 +12,11 @@
 {$PREPEET_DOMAIN} {
 	encode zstd gzip
 
+	# Once, for the whole name, pages and /api alike (ADR-0031). A year and
+	# no includeSubDomains or preload: both are hard to take back, and the
+	# signalling name is its own decision.
+	header Strict-Transport-Security "max-age=31536000"
+
 	# Same origin for the browser and the API, which is what the contract's
 	# relative server URL (/api/v1) states and what the session cookie needs.
 	handle /api/* {

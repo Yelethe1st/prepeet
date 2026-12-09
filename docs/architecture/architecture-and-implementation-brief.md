@@ -59,14 +59,14 @@ Capability boundaries are extraction, session composition, runtime policy, cover
 
 Next.js App Router is the frontend framework. Server Components handle public/read-heavy presentation; Client Components handle WebRTC, microphone, recording, SSE/WebSocket, forms, and interactive dashboards.
 
-Go remains the authoritative backend. Next.js Route Handlers or Server Actions may support presentation/session mechanics but may not duplicate domain logic or direct database access.
+Go remains the authoritative backend. The Next.js server presents and holds nothing: no Route Handlers, Server Actions or Proxy, no server-only secrets, and no server-side calls to Go; every read and write goes from the browser to Go on the same origin ([ADR-0031](decisions/0031-the-next-server-presents-and-holds-nothing.md)).
 
-Use Server Components for static/public/read-heavy shells and initial reads. Use Client Components for state/effects/browser APIs. TanStack Query manages interactive remote state; React state handles local behavior; Zustand is reserved for the complex live-interview state machine rather than mirroring backend data.
+Use Server Components for static/public shells and presentation; authenticated reads happen in the browser (ADR-0031). Use Client Components for state/effects/browser APIs. TanStack Query manages interactive remote state; React state handles local behavior; Zustand is reserved for the complex live-interview state machine rather than mirroring backend data.
 
 | Workload | Default rendering/state |
 |---|---|
 | Marketing and role content | Static generation or server rendering |
-| Authenticated shell/initial read | Server Component calling Go |
+| Authenticated shell/initial read | Client Component + TanStack Query; the Next server calls nothing ([ADR-0031](decisions/0031-the-next-server-presents-and-holds-nothing.md)) |
 | Dashboard refresh/filter | Client Component + TanStack Query |
 | Forms/wizards | Client Component + React Hook Form + Zod |
 | Live interview | Client subsystem with explicit state machine |

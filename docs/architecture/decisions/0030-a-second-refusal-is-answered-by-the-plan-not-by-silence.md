@@ -131,3 +131,7 @@ proposal endpoint.
   allowance; at most one recovery per candidate answer.
 - A live harness run (`make latency-harness`) in which a refusal occurs shows a question rather than
   a stall, and the session's loop metrics count the recovery.
+  Two refusals in a row are rare once the model is told why it was refused, so the API has a
+  local-only drill, `PREPEET_LOCAL_REFUSAL_DRILL`, that refuses two of each session's questions on
+  purpose ([the harness README](../../../apps/web/e2e-latency/README.md) says how). Any other
+  environment refuses to start with it set.

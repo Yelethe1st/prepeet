@@ -552,3 +552,56 @@ func TestADeployedRelayMayDeclarePlaintext(t *testing.T) {
 		t.Fatal("the declaration was not read")
 	}
 }
+
+func TestTheRefusalDrillIsOffByDefault(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := config.Load(lookupFrom(map[string]string{}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.RefusalDrill != 0 {
+		t.Fatalf("RefusalDrill = %d, want 0: nothing is refused that was not asked for", cfg.RefusalDrill)
+	}
+}
+
+func TestTheRefusalDrillIsReadLocally(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := config.Load(lookupFrom(map[string]string{"PREPEET_LOCAL_REFUSAL_DRILL": "3"}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.RefusalDrill != 3 {
+		t.Fatalf("RefusalDrill = %d, want 3", cfg.RefusalDrill)
+	}
+}
+
+func TestTheRefusalDrillRefusesToStartOutsideTheLocalStack(t *testing.T) {
+	t.Parallel()
+
+	// A switch that refuses real candidates' questions on purpose has no
+	// business anywhere a real candidate is, so a deployed process that
+	// finds it set does not start rather than quietly ignoring it.
+	for _, environment := range []string{"preview", "staging", "production"} {
+		_, err := config.Load(lookupFrom(map[string]string{
+			"PREPEET_ENVIRONMENT":         environment,
+			"PREPEET_TEMPORAL_NAMESPACE":  "prepeet-" + environment,
+			"PREPEET_LOCAL_REFUSAL_DRILL": "1",
+		}))
+		if err == nil || !strings.Contains(err.Error(), "PREPEET_LOCAL_REFUSAL_DRILL") {
+			t.Fatalf("%s: err = %v, want a refusal naming the variable", environment, err)
+		}
+	}
+}
+
+func TestAnUnusableRefusalDrillIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{"two", "-1", "1.5"} {
+		_, err := config.Load(lookupFrom(map[string]string{"PREPEET_LOCAL_REFUSAL_DRILL": raw}))
+		if err == nil || !strings.Contains(err.Error(), "PREPEET_LOCAL_REFUSAL_DRILL") {
+			t.Fatalf("%q: err = %v, want a refusal naming the variable", raw, err)
+		}
+	}
+}

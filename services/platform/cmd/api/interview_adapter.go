@@ -28,7 +28,10 @@ import (
 type interviewAdapter struct {
 	// profile is the deployment's operating profile (ADR-0025). Under
 	// practice no screening session is started, whatever reaches here.
-	profile   config.Profile
+	profile config.Profile
+	// drill is the local refusal drill, off unless the local stack set it.
+	// Never nil, so SubmitProposal applies it without asking.
+	drill     *refusalDrill
 	catalogue *catalog.Service
 	sessions  *interview.Store
 	registry  *content.Store

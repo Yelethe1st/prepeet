@@ -222,11 +222,11 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 
 	ledger := coverageFrom(plan, events)
 	since, closedTurn := a.advanceEvidence(ctx, session, events, proposal)
-	outcome := interview.Validation{
+	outcome := a.drill.apply(session.ID, proposal, interview.Validation{
 		Inputs: runtime, State: state, Mode: session.Mode, Timing: timing,
 		RecentQuestions: questionsAsked(events), CandidateSegments: candidateSegmentIDs(events),
 		Coverage: ledger, Since: since, ClosedTurnText: closedTurn,
-	}.Validate(proposal)
+	}.Validate(proposal))
 
 	// Recorded for every outcome, accepted or not, in its own table rather
 	// than the timeline: a control event would advance the cursor a proposal

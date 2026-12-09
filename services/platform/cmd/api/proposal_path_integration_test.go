@@ -239,6 +239,58 @@ func TestARefusedProposalReachesNobodyAndSaysWhy(t *testing.T) {
 	})
 }
 
+func TestTheLocalDrillRefusesTwiceAndLetsTheRecoveryThrough(t *testing.T) {
+	// ADR-0030's live validation, through the real validator and store. The
+	// drill turns two admissible questions into refusals that are recorded
+	// like any other and leave nothing owed; the plan's question on the
+	// recovery route that follows is judged on its merits and accepted.
+	eachBriefMode(t, func(t *testing.T, mode string) {
+		ctx := context.Background()
+		session, projected := liveSession(t, mode)
+		adapter := controllerAdapter()
+		adapter.drill = newRefusalDrill(1)
+		adapter.drill.seen[session.ID] = 1 // the session's one admitted question
+
+		for _, content := range []string{"What alternatives did you weigh?", "Why that design over the others?"} {
+			outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, proposalFrom(projected, content))
+			if err != nil {
+				t.Fatalf("submitting: %v", err)
+			}
+			if outcome.Result != string(interview.ProposalTerminal) || outcome.ReasonCode != reasonRefusalDrill || outcome.Directive != nil {
+				t.Fatalf("outcome = %+v, want the drill's refusal and nothing to speak", outcome)
+			}
+		}
+		if _, found, err := interview.NewStore(usagePool).DirectiveInFlight(ctx, session); err != nil || found {
+			t.Fatalf("a drilled refusal left an utterance owed: %v found=%v", err, found)
+		}
+
+		recovery := proposalFrom(projected, "Walk me through a decision you made on that system.")
+		recovery.Action, recovery.SourceSegmentIDs = string(interview.ActionAskQuestion), nil
+		recovery.Route, recovery.ReasonCode, recovery.Model = interview.RouteRecovery, "REFUSAL_RECOVERY", "claude/fallback"
+		outcome, err := adapter.SubmitProposal(ctx, session.ID, agentCandidate, recovery)
+		if err != nil {
+			t.Fatalf("submitting the recovery: %v", err)
+		}
+		if outcome.Directive == nil {
+			t.Fatalf("recovery = %+v, want it accepted", outcome)
+		}
+
+		judged, err := interview.NewStore(usagePool).JudgementsFor(ctx, session)
+		if err != nil {
+			t.Fatalf("reading judgements: %v", err)
+		}
+		var drilled int
+		for _, one := range judged {
+			if one.ReasonCode == reasonRefusalDrill {
+				drilled++
+			}
+		}
+		if drilled != 2 {
+			t.Fatalf("recorded %d drilled refusals, want 2: %+v", drilled, judged)
+		}
+	})
+}
+
 func TestASecondProposalIsHeldWhileOneIsAlreadyOwed(t *testing.T) {
 	// Two questions racing into one candidate's ears is the failure the
 	// in-flight guard exists for, and the answer is to recompute after the

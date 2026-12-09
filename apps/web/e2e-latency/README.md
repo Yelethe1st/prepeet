@@ -62,6 +62,27 @@ If the web was not started with the flag, the spec stops and says so.
 | `PREPEET_LATENCY_OUT`                                    | Where results go. Defaults to `apps/web/latency-results`.                                                                                                            |
 | `PREPEET_WEB_URL`                                        | The web to drive. Defaults to `http://localhost:3000`.                                                                                                               |
 
+## Watching a recovery
+
+ADR-0030's recovery only follows two refusals in a row, which a model told why
+it was refused rarely earns, so a run that shows one is otherwise luck. The API
+has a local-only drill for it:
+
+```sh
+PREPEET_LOCAL_REFUSAL_DRILL=2 make dev-api   # admit two model questions per session, refuse the next two
+```
+
+In each session the first N of the model's questions are judged as normal, and
+the two after them are refused with `LOCAL_REFUSAL_DRILL` whatever the validator
+said. The agent reconsiders, is refused again, and proposes the plan's question on
+the route `interviewer-recovery`, which the drill never touches. Disclosures,
+waiting and ending are never refused, and it happens once per session.
+
+Any environment but `local` refuses to start with the variable set. The API logs
+`local_refusal_drill` beside its address, so a drilled run is never read as a
+model misbehaving. After sealing, `interview.loop_metrics.refusal_recovery` counts
+the recovery.
+
 ## Checking the instrument without a stack
 
 `scripted-mic.spec.ts` needs no stack: it proves in a real Chromium that a clip

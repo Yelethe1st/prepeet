@@ -67,6 +67,11 @@ type Config struct {
 	// Profile is what the deployment offers: screening (everything) or
 	// practice (no employer surface). ADR-0025.
 	Profile Profile
+	// RefusalDrill, local only, is how many of each session's model questions
+	// are admitted before the next two are refused, so ADR-0030's recovery
+	// can be watched on the real stack. Zero is off. Any other environment
+	// with it set refuses to start: it refuses real questions on purpose.
+	RefusalDrill int
 	// DatabaseURL is the PostgreSQL connection string. It has no default: a
 	// default would let a process start pointed at nothing and fail later,
 	// further from the cause.
@@ -364,7 +369,7 @@ func Load(lookup Lookup) (Config, error) {
 	}
 	cfg.TraceSampleRatio = ratio
 
-	if err := cfg.readNames(lookup); err != nil {
+	if err := cfg.readDeployment(lookup); err != nil {
 		return Config{}, err
 	}
 
@@ -493,4 +498,35 @@ func window(lookup Lookup, key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return parsed
+}
+
+// readDeployment reads what the deployment is and what it may do: its names
+// first, because whether the refusal drill is allowed depends on them.
+func (c *Config) readDeployment(lookup Lookup) error {
+	if err := c.readNames(lookup); err != nil {
+		return err
+	}
+	return c.readRefusalDrill(lookup)
+}
+
+// readRefusalDrill reads PREPEET_LOCAL_REFUSAL_DRILL. Refused outside the
+// local stack rather than ignored there: a drill that refuses questions
+// cannot be allowed to reach a real candidate by an environment variable
+// copied from a laptop, and ignoring it would hide that it was copied.
+func (c *Config) readRefusalDrill(lookup Lookup) error {
+	raw := value(lookup, "PREPEET_LOCAL_REFUSAL_DRILL", "")
+	if raw == "" {
+		return nil
+	}
+	if c.Environment != EnvironmentLocal {
+		return fmt.Errorf("config: PREPEET_LOCAL_REFUSAL_DRILL is set in the %s environment; "+
+			"it refuses interview questions on purpose and runs only in the local stack", c.Environment)
+	}
+	after, err := strconv.Atoi(raw)
+	if err != nil || after < 0 {
+		return fmt.Errorf("config: PREPEET_LOCAL_REFUSAL_DRILL is %q, want how many questions to admit "+
+			"before refusing two, a whole number of zero or more", raw)
+	}
+	c.RefusalDrill = after
+	return nil
 }

@@ -381,7 +381,10 @@ func serve(ctx context.Context, cfg config.Config, handler http.Handler, shutdow
 			slog.String("environment", string(cfg.Environment)),
 			// ADR-0025: which product this deployment offers, said where
 			// anyone checking production will look first.
-			slog.String("profile", string(cfg.Profile)))
+			slog.String("profile", string(cfg.Profile)),
+			// Said beside the address, so a run where questions were
+			// refused on purpose is never read as a model misbehaving.
+			slog.Int("local_refusal_drill", cfg.RefusalDrill))
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("api stopped serving", slog.String("error", err.Error()))
 			os.Exit(1)
@@ -425,6 +428,7 @@ func newInterviewAdapter(
 ) interviewAdapter {
 	return interviewAdapter{
 		profile:   cfg.Profile,
+		drill:     newRefusalDrill(cfg.RefusalDrill),
 		catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
 		sessions:  interview.NewStore(pool),
 		registry:  content.NewStore(pool),

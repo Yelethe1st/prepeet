@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api/client";
 import { QueryProvider } from "@/lib/api/QueryProvider";
 
 import { NotificationSection } from "./NotificationSection";
@@ -244,5 +245,69 @@ describe("NotificationSection", () => {
     expect(await screen.findByTestId("save-failed")).toHaveTextContent(
       /nothing was changed/i,
     );
+  });
+  it("says which part of the quiet hours was refused, beside the zone", async () => {
+    // The zone is typed by hand, so a misspelt city is the ordinary way to
+    // be refused. "Nothing was changed" alone left the person guessing
+    // which of the settings they had just changed was the problem.
+    vi.mocked(api.getProfile).mockResolvedValue(profile);
+    vi.mocked(api.saveProfile).mockRejectedValue(
+      new ApiError({
+        status: 400,
+        code: "VALIDATION_FAILED",
+        message: "The request was not valid.",
+        fieldErrors: {
+          "quiet_hours.time_zone":
+            "candidate: TIME_ZONE_UNKNOWN: that is not a time zone this system knows",
+        },
+      }),
+    );
+    render(<NotificationSection />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryProvider>{children}</QueryProvider>
+      ),
+    });
+
+    await userEvent.click(await screen.findByTestId("quiet-hours-on"));
+    fireEvent.change(screen.getByTestId("quiet-zone"), {
+      target: { value: "Europe/Londn" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    const failed = await screen.findByTestId("save-failed");
+    expect(failed).toHaveTextContent(/time zone/i);
+    expect(failed).toHaveTextContent(/Europe\/London/);
+    // The server's internal wording never reaches the person.
+    expect(failed).not.toHaveTextContent(/TIME_ZONE_UNKNOWN/);
+    expect(screen.getByTestId("quiet-zone")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+  it.each([
+    ["quiet_hours", /start and an end/i],
+    // A field this screen does not own says only that nothing changed.
+    ["disciplines", /nothing was changed/i],
+  ])("words a refusal of %s for this screen", async (field, words) => {
+    vi.mocked(api.getProfile).mockResolvedValue(profile);
+    vi.mocked(api.saveProfile).mockRejectedValue(
+      new ApiError({
+        status: 400,
+        message: "The request was not valid.",
+        fieldErrors: { [field]: "candidate: SOMETHING: internal words" },
+      }),
+    );
+    render(<NotificationSection />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryProvider>{children}</QueryProvider>
+      ),
+    });
+
+    await userEvent.click(await screen.findByTestId("notify-reminders"));
+    await userEvent.click(screen.getByRole("button", { name: /save/i }));
+
+    const failed = await screen.findByTestId("save-failed");
+    expect(failed).toHaveTextContent(words);
+    expect(failed).not.toHaveTextContent(/internal words/);
   });
 });

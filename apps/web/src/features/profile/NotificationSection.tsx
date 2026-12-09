@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { ApiError } from "@/lib/api/client";
 import { Button, Checkbox, Input } from "@/shared/components";
 
 import { getProfile, saveProfile, type CandidateProfile } from "./api";
@@ -37,6 +38,7 @@ export function NotificationSection() {
   // profile answers instead.
   const [edited, setEdited] = useState<CandidateProfile | undefined>();
   const draft = edited ?? profile.data;
+  const refusal = saveRefusal(save.error);
 
   // The failure first, and the order matters. A failed read leaves the
   // query with no data, so checking the pending branch first would render
@@ -172,6 +174,9 @@ export function NotificationSection() {
                     quiet_hours: { ...quiet, time_zone: event.target.value },
                   })
                 }
+                aria-invalid={
+                  refusal.field === "quiet_hours.time_zone" || undefined
+                }
                 data-testid="quiet-zone"
               />
             </label>
@@ -190,7 +195,7 @@ export function NotificationSection() {
         )}
         {save.isError && (
           <span className="text-sm text-fg-2" data-testid="save-failed">
-            That did not save. Nothing was changed.
+            {refusal.message ?? "That did not save. Nothing was changed."}
           </span>
         )}
       </div>
@@ -223,4 +228,30 @@ function guessZone(): string {
   } catch {
     return "UTC";
   }
+}
+
+/**
+ * Says which setting a refused save was about, in this screen's words.
+ *
+ * Keyed by the field the server names rather than by its message: the
+ * message is written for logs, with the internal code in it, and a person
+ * fixing a typo needs to be told what a valid answer looks like.
+ */
+const fieldMessages: Record<string, string> = {
+  "quiet_hours.time_zone":
+    "That time zone is not one we recognise, so nothing was changed. Use a place name like Europe/London.",
+  quiet_hours:
+    "Quiet hours need both a start and an end time, so nothing was changed.",
+};
+
+function saveRefusal(error: unknown): { field?: string; message?: string } {
+  if (!(error instanceof ApiError)) {
+    return {};
+  }
+  for (const field of Object.keys(error.fieldErrors)) {
+    if (fieldMessages[field]) {
+      return { field, message: fieldMessages[field] };
+    }
+  }
+  return {};
 }

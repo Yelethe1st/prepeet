@@ -89,6 +89,22 @@ var (
 	ErrDurationOutOfRange   = errors.New("candidate: DURATION_OUT_OF_RANGE: a default duration is between 10 and 90 minutes")
 )
 
+// Refusal names the profile field a validation error belongs to.
+//
+// The sentinel alone was not enough: TOO_MANY_ENTRIES and ENTRY_TOO_LONG
+// guard two lists, and a form told "disciplines" about a target role points
+// at the input that is fine. The field is the profile column's name, which
+// is also the name the API speaks, so the adapter passes it through.
+type Refusal struct {
+	Field string
+	Err   error
+}
+
+func (r *Refusal) Error() string { return r.Err.Error() }
+func (r *Refusal) Unwrap() error { return r.Err }
+
+func refused(field string, err error) error { return &Refusal{Field: field, Err: err} }
+
 // Service is the candidate use cases.
 type Service struct {
 	store *Store
@@ -128,12 +144,20 @@ func validate(profile Profile) error {
 	if len(profile.CareerContext) > 4000 {
 		return ErrCareerContextTooLong
 	}
-	if len(profile.Disciplines) > 20 || len(profile.TargetRoles) > 20 {
-		return ErrTooManyEntries
-	}
-	for _, entry := range append(append([]string{}, profile.Disciplines...), profile.TargetRoles...) {
-		if len(entry) > 80 {
-			return ErrEntryTooLong
+	for _, list := range []struct {
+		field   string
+		entries []string
+	}{
+		{"disciplines", profile.Disciplines},
+		{"target_roles", profile.TargetRoles},
+	} {
+		if len(list.entries) > 20 {
+			return refused(list.field, ErrTooManyEntries)
+		}
+		for _, entry := range list.entries {
+			if len(entry) > 80 {
+				return refused(list.field, ErrEntryTooLong)
+			}
 		}
 	}
 	switch profile.DefaultPressure {

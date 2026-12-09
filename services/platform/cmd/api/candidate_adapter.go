@@ -53,10 +53,21 @@ func translateProfileError(err error) error {
 		{candidate.ErrEntryTooLong, "disciplines", "ENTRY_TOO_LONG"},
 		{candidate.ErrPressureUnknown, "default_pressure", "PRESSURE_UNKNOWN"},
 		{candidate.ErrDurationOutOfRange, "default_duration_minutes", "DURATION_OUT_OF_RANGE"},
+		// The time zone is typed by hand, so a typo is the ordinary way to
+		// reach this; unmapped, it was a 500 for a misspelt city.
+		{candidate.ErrQuietHoursInvalid, "quiet_hours", "QUIET_HOURS_INVALID"},
+		{candidate.ErrTimeZoneUnknown, "quiet_hours.time_zone", "TIME_ZONE_UNKNOWN"},
 	} {
 		if errors.Is(err, mapping.sentinel) {
+			field := mapping.field
+			// A refusal that names its own field wins over the default:
+			// the two list refusals guard disciplines and target roles alike.
+			var named *candidate.Refusal
+			if errors.As(err, &named) && named.Field != "" {
+				field = named.Field
+			}
 			return &api.ErrProfileInvalid{
-				Field: mapping.field, Code: mapping.code, Message: mapping.sentinel.Error(),
+				Field: field, Code: mapping.code, Message: mapping.sentinel.Error(),
 			}
 		}
 	}

@@ -26,6 +26,11 @@ const maxParts = 10_000
 // ErrNotFound is returned when an object does not exist.
 var ErrNotFound = errors.New("objectstore: object not found")
 
+// ErrIncomplete says fewer bytes were assembled than the client sent word of.
+// Named so a caller can tell a short upload, which the person can retry, from
+// the store being unreachable, which they cannot fix.
+var ErrIncomplete = errors.New("objectstore: the upload is incomplete")
+
 // IsNotFound reports whether err means the object is absent, as opposed to the
 // store being unreachable. A caller needs the difference: a missing recording
 // is a product state that the completion screen already handles, while an
@@ -283,9 +288,8 @@ func (s *S3Store) CompleteUpload(ctx context.Context, req CompleteRequest) (Obje
 	}
 
 	if req.SizeBytes > 0 && stored.SizeBytes != req.SizeBytes {
-		return Object{}, fmt.Errorf(
-			"objectstore: stored %d bytes but the client reported %d: the upload is incomplete",
-			stored.SizeBytes, req.SizeBytes)
+		return Object{}, fmt.Errorf("%w: stored %d bytes but the client reported %d",
+			ErrIncomplete, stored.SizeBytes, req.SizeBytes)
 	}
 
 	stored.SHA256 = req.SHA256
@@ -293,12 +297,24 @@ func (s *S3Store) CompleteUpload(ctx context.Context, req CompleteRequest) (Obje
 }
 
 // AbortUpload discards an incomplete multipart upload and its parts.
+//
+// An upload the store has already assembled no longer exists to abort. That
+// is the ordinary state after CompleteUpload refused a short upload: the
+// object is in the bucket, the caller has been told it is incomplete, and
+// abort is how they end it. Refusing here left the caller's record stuck and
+// the truncated object in the bucket, so the assembled object is deleted
+// instead and the abort succeeds.
 func (s *S3Store) AbortUpload(ctx context.Context, key Key, uploadID string) error {
-	if _, err := s.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{
+	_, err := s.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{
 		Bucket:   aws.String(s.bucket),
 		Key:      aws.String(key.String()),
 		UploadId: aws.String(uploadID),
-	}); err != nil {
+	})
+	var gone *types.NoSuchUpload
+	if errors.As(err, &gone) {
+		return s.Delete(ctx, key)
+	}
+	if err != nil {
 		return fmt.Errorf("objectstore: aborting upload: %w", err)
 	}
 	return nil

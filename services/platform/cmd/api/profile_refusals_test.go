@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -54,5 +55,13 @@ func TestEveryProfileRefusalNamesTheFieldThatEarnedIt(t *testing.T) {
 				t.Fatalf("refused %s with %s, want %s with %s", invalid.Field, invalid.Code, tc.field, tc.code)
 			}
 		})
+	}
+}
+
+func TestAShortUploadIsRefusedByNameNotAsAServerFault(t *testing.T) {
+	err := translateDocumentError(fmt.Errorf("%w: stored 10 bytes", candidate.ErrDocumentIncomplete))
+	var invalid *api.ErrProfileInvalid
+	if !errors.As(err, &invalid) || invalid.Code != "DOCUMENT_INCOMPLETE" || invalid.Field != "size_bytes" {
+		t.Fatalf("err = %v, want the short upload refused by name", err)
 	}
 }

@@ -214,6 +214,10 @@ func translateDocumentError(err error) error {
 		return &api.ErrProfileInvalid{Field: "media_type", Code: "DOCUMENT_TYPE_UNSUPPORTED", Message: candidate.ErrDocumentType.Error()}
 	case errors.Is(err, candidate.ErrDocumentTooLarge):
 		return &api.ErrProfileInvalid{Field: "size_bytes", Code: "DOCUMENT_TOO_LARGE", Message: candidate.ErrDocumentTooLarge.Error()}
+	case errors.Is(err, candidate.ErrDocumentIncomplete):
+		// A dropped connection, not a server fault: the person can try
+		// again, and the abort the browser sends next ends this version.
+		return &api.ErrProfileInvalid{Field: "size_bytes", Code: "DOCUMENT_INCOMPLETE", Message: candidate.ErrDocumentIncomplete.Error()}
 	case errors.Is(err, candidate.ErrDocumentParts):
 		return &api.ErrProfileInvalid{Field: "part_count", Code: "DOCUMENT_PARTS_INVALID", Message: candidate.ErrDocumentParts.Error()}
 	}

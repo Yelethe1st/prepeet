@@ -48,11 +48,12 @@ var documentMediaTypes = map[string]string{
 
 // Stable refusals for the document flows.
 var (
-	ErrDocumentTooLarge = errors.New("candidate: DOCUMENT_TOO_LARGE: a document is at most 10 MiB")
-	ErrDocumentType     = errors.New("candidate: DOCUMENT_TYPE_UNSUPPORTED: upload a PDF, Word document or plain text file")
-	ErrDocumentParts    = errors.New("candidate: DOCUMENT_PARTS_INVALID: between 1 and 4 upload parts")
-	ErrDocumentNotFound = errors.New("candidate: DOCUMENT_NOT_FOUND: no such document")
-	ErrDocumentState    = errors.New("candidate: DOCUMENT_STATE_INVALID: that document is not in a state this operation applies to")
+	ErrDocumentTooLarge   = errors.New("candidate: DOCUMENT_TOO_LARGE: a document is at most 10 MiB")
+	ErrDocumentType       = errors.New("candidate: DOCUMENT_TYPE_UNSUPPORTED: upload a PDF, Word document or plain text file")
+	ErrDocumentParts      = errors.New("candidate: DOCUMENT_PARTS_INVALID: between 1 and 4 upload parts")
+	ErrDocumentNotFound   = errors.New("candidate: DOCUMENT_NOT_FOUND: no such document")
+	ErrDocumentState      = errors.New("candidate: DOCUMENT_STATE_INVALID: that document is not in a state this operation applies to")
+	ErrDocumentIncomplete = errors.New("candidate: DOCUMENT_INCOMPLETE: fewer bytes arrived than the upload said it would send")
 )
 
 // Document is one version of one person's document.
@@ -202,6 +203,9 @@ func (d *Documents) CompleteUpload(ctx context.Context, userID, documentID, uplo
 		Key: key, UploadID: uploadID, Parts: parts,
 		SizeBytes: sizeBytes, SHA256: sha256,
 	})
+	if errors.Is(err, objectstore.ErrIncomplete) {
+		return Document{}, fmt.Errorf("%w: %w", ErrDocumentIncomplete, err)
+	}
 	if err != nil {
 		return Document{}, fmt.Errorf("candidate: completing the upload: %w", err)
 	}

@@ -141,7 +141,7 @@
     {
       "key": "cmd/worker.serveTaskQueues",
       "metric": "lines",
-      "value": 194,
+      "value": 190,
       "reason": "moved unchanged out of the worker's main in T-12 (was part of main's 413 lines at nesting 4); splitting it further means separating the closures that share judge and coach, which wants its own change"
     },
     {

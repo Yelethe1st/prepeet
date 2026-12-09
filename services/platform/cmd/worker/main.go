@@ -400,7 +400,8 @@ func serveTaskQueues(
 				evaluationWorker := sdkworker.New(workflows, evaluation.TaskQueue, sdkworker.Options{})
 				evaluationWorker.RegisterWorkflow(evaluation.EvidenceWorkflow)
 				// The bundle's own pins, read by digest: what the model
-				// stages are judged against and what they may spend.
+				// stages are judged against and what they may spend. One
+				// source for every stage, so they cannot read different pins.
 				pinned := bundleRubricSource{
 					sessions: interview.NewStore(pool), registry: content.NewStore(pool),
 				}
@@ -418,17 +419,13 @@ func serveTaskQueues(
 				evaluationWorker.RegisterWorkflow(evaluation.ArticulationWorkflow)
 				articulationActivities := evaluation.NewArticulationActivities(
 					evaluation.NewStore(pool), newArticulation(conn, documents, completer)).
-					WithPolicy(bundleRubricSource{
-						sessions: interview.NewStore(pool), registry: content.NewStore(pool),
-					})
+					WithPolicy(pinned)
 				evaluationWorker.RegisterActivity(articulationActivities.AnalyzeAndStore)
 				evaluationWorker.RegisterActivity(articulationActivities.RecordGaveUp)
 				evaluationWorker.RegisterWorkflow(evaluation.CoachingWorkflow)
 				coachingActivities := evaluation.NewCoachingActivities(
 					evaluation.NewStore(pool), newCoaching(conn, documents, completer, pinned)).
-					WithPolicy(bundleRubricSource{
-						sessions: interview.NewStore(pool), registry: content.NewStore(pool),
-					})
+					WithPolicy(pinned)
 				evaluationWorker.RegisterActivity(coachingActivities.RewriteAndStore)
 				if err := evaluationWorker.Start(); err != nil {
 					log.Error("the evaluation worker did not start", slog.String("error", err.Error()))

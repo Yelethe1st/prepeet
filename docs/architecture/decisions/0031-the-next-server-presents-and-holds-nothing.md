@@ -139,6 +139,18 @@ Two gaps were also found on the way:
   absence of `dangerouslySetInnerHTML` on user content, and `base-uri` and `object-src`. A full CSP
   is owed before screening opens to third parties' candidates. Start it in report-only mode, so a
   wrong policy is seen in reports rather than as a broken session screen.
+
+  On 2026-12-09 the owner set the timing: the script CSP waits until screening work starts, and is
+  its own ADR then. What that ADR starts from, checked the same day against a production build:
+  - Next's experimental build-time hashing (`experimental.sri`) does not get there. A built page
+    carries 6 to 37 inline scripts holding that page's own data, and every page is rendered per
+    request because the root layout reads the theme cookie. Those scripts cannot be hashed at
+    build time; the hashing covers only the external chunks.
+  - So a strict `script-src` means a per-request nonce. Next issues one only from a Proxy, which
+    decision 2 forbids. The ADR will have to amend decision 2 to allow a Proxy that issues the
+    nonce and does nothing else.
+  - Check whether the audio path loads worklets or workers from `blob:` URLs, which `script-src`
+    would also govern.
 - **A future need for server-side data.** Decision 3 names the triggers. Meeting one means
   amending this ADR to add a route from `edge` to the API alone, not quietly joining `default`.
 - **The boundary test's lists are not exhaustive.** A backend client it does not name would get

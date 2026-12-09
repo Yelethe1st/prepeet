@@ -73,3 +73,28 @@ func TestTheCopyCallsRangesGuidanceNotACorrectRate(t *testing.T) {
 	}
 	_ = fmt.Sprintf
 }
+
+func TestTheMiddleHalfIsNearestRankAtEveryHistoryLength(t *testing.T) {
+	// Eight sessions is the one length the test above uses, and the one
+	// where rounding the rank happens to agree with nearest rank. At five,
+	// the first baseline anyone sees, rounding drew the low end from the
+	// slowest session and the high end from the second fastest, a range
+	// leaning low that nobody chose. Nearest rank is ceil(q*n).
+	for _, tc := range []struct {
+		rates     []float64
+		low, high float64
+	}{
+		{[]float64{120, 130, 140, 150, 160}, 130, 150},
+		{[]float64{110, 130, 150, 170, 190, 210}, 130, 190},
+		{[]float64{110, 130, 150, 170, 190, 210, 230}, 130, 210},
+	} {
+		history := []evaluation.Articulation{}
+		for _, wpm := range tc.rates {
+			history = append(history, measured(wpm, "assessable"))
+		}
+		pace := evaluation.DeriveBaseline(history).Ranges["words_per_minute"]
+		if pace.Low != tc.low || pace.High != tc.high {
+			t.Errorf("%d sessions: range = %+v, want %v to %v", len(tc.rates), pace, tc.low, tc.high)
+		}
+	}
+}

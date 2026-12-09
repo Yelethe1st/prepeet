@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"time"
 
@@ -25,7 +26,7 @@ import (
 const MinBaselineSessions = 5
 
 // BaselineVersion names the derivation.
-const BaselineVersion = "baseline-1"
+const BaselineVersion = "baseline-2"
 
 // BaselineNote ships with every baseline: a range is where this person
 // usually sits, never a correct rate.
@@ -126,11 +127,15 @@ func DeriveBaseline(history []Articulation) Baseline {
 
 // quantile is the nearest-rank value at q of a sorted series: no
 // interpolation, so a range is always made of values that occurred.
+//
+// Nearest rank is ceil(q*n). baseline-1 rounded instead, which agrees at
+// eight sessions and not at five, where it drew the low end from the
+// slowest session and left the range leaning low.
 func quantile(sorted []float64, q float64) float64 {
 	if len(sorted) == 0 {
 		return 0
 	}
-	rank := int(q*float64(len(sorted)) + 0.5)
+	rank := int(math.Ceil(q * float64(len(sorted))))
 	if rank < 1 {
 		rank = 1
 	}

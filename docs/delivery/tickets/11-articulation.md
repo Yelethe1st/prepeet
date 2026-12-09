@@ -232,6 +232,11 @@ candidate's own measured sessions per metric. The note ships with every baseline
 not: guidance about you, not a target, no correct speaking rate; the delivery screen renders the
 ranges beside this session's numbers only when ready and otherwise says how many sessions remain.
 
+**baseline-2.** baseline-1 rounded the quartile rank rather than taking the nearest rank
+(ceil(q·n)). The two agree at eight sessions, which is what the test used, and not at five, where
+rounding drew the low end from the slowest session. baseline-2 is nearest rank as written above;
+nothing is stored, so every baseline is derived under the corrected rule from the next read.
+
 Purpose scoping is structural, not remembered: GET /me/delivery-baseline reads the history under
 the caller's own practice scope, and a screening analysis is a tenant's row that scope cannot
 see under RLS. The integration proof seeds five assessable analyses in a scope the candidate

@@ -117,9 +117,9 @@ func refuseEveryone(auth *authentication) prepeetapi.StrictHandlerFunc {
 // callerDeclarations reads every operation's declaration from the embedded
 // contract, reserved words included, once at startup.
 func callerDeclarations() (map[string]string, error) {
-	spec, err := prepeetapi.GetSpec()
+	spec, err := embeddedContract()
 	if err != nil {
-		return nil, fmt.Errorf("api: reading the embedded contract: %w", err)
+		return nil, err
 	}
 	return declarationsIn(spec)
 }

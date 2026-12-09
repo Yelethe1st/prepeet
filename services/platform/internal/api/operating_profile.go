@@ -134,9 +134,9 @@ func offered(profile config.Profile, surface profileSurface, held []string) []st
 // employerSurface reads the surface from the embedded contract, once per
 // process: the contract cannot change while it runs.
 var employerSurface = sync.OnceValues(func() (profileSurface, error) {
-	spec, err := prepeetapi.GetSpec()
+	spec, err := embeddedContract()
 	if err != nil {
-		return profileSurface{}, fmt.Errorf("api: reading the embedded contract: %w", err)
+		return profileSurface{}, err
 	}
 	return profileSurfaceIn(spec)
 })

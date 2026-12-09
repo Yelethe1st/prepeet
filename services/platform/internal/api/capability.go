@@ -6,8 +6,6 @@ import (
 	"fmt"
 
 	"github.com/getkin/kin-openapi/openapi3"
-
-	"github.com/Yelethe1st/prepeet/packages/generated/go/prepeetapi"
 )
 
 // The authority each operation requires, taken from the contract.
@@ -50,9 +48,9 @@ type capabilityContextKey struct{}
 // nothing back, and refuses, rather than passing a word the catalogue has never
 // heard of into an authorization decision.
 func requiredCapabilities() (map[string]string, error) {
-	spec, err := prepeetapi.GetSpec()
+	spec, err := embeddedContract()
 	if err != nil {
-		return nil, fmt.Errorf("api: reading the embedded contract: %w", err)
+		return nil, err
 	}
 	return capabilitiesIn(spec)
 }

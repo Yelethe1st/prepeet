@@ -90,9 +90,6 @@ func (a identityAdapter) Lookup(ctx context.Context, sessionToken string) (api.P
 	}, nil
 }
 
-// Authorize resolves the session and decides one capability through the
-// single policy path. A denial arrives as api.ErrForbidden whatever the
-// reason was: the reason is the audit record's, not the client's.
 // Holds answers whether the session carries a capability, as a fact rather
 // than as a decision.
 //
@@ -106,6 +103,10 @@ func (a identityAdapter) Holds(ctx context.Context, sessionToken, capability str
 	return err == nil
 }
 
+// Authorize resolves the session and decides one capability through the
+// single policy path, for the session's own subject. A denial arrives as
+// api.ErrForbidden, or api.ErrStepUpRequired when proving who you are again
+// would resolve it; the reason itself is the audit record's, not the client's.
 func (a identityAdapter) Authorize(ctx context.Context, sessionToken, capability string) (api.Principal, error) {
 	row, err := a.service.Authorize(ctx, sessionToken, authz.Capability(capability))
 	if err != nil {
@@ -222,12 +223,6 @@ func sessionFrom(session identity.Session) api.Session {
 	}
 }
 
-// translate maps identity's vocabulary onto the API's.
-//
-// The default case passes the error through unchanged, so an unrecognised
-// failure becomes a 500 rather than being silently reclassified as a client
-// error. Mapping the other way, defaulting to a 4xx, would hide outages as
-// validation failures.
 // RequestTokenEmail fans one endpoint out to the four request flows.
 //
 // The switch lives here rather than in the service so that each flow keeps
@@ -274,6 +269,12 @@ func (a identityAdapter) ConsumeOTP(ctx context.Context, email, code string) (ap
 	return sessionFrom(session), nil
 }
 
+// translate maps identity's vocabulary onto the API's.
+//
+// The default case passes the error through unchanged, so an unrecognised
+// failure becomes a 500 rather than being silently reclassified as a client
+// error. Mapping the other way, defaulting to a 4xx, would hide outages as
+// validation failures.
 func (a identityAdapter) translate(err error) error {
 	if err == nil {
 		return nil

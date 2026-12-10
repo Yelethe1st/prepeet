@@ -739,6 +739,17 @@ func (e *ForbiddenError) Error() string { return "identity: forbidden: " + e.Rea
 // when their session was issued - and deny is the default for everything
 // unknown or missing. A handler that wants tenant authority calls this and
 // nothing else.
+//
+// The request names the session's own subject as the owner. A caller of this
+// acts for the person signed in and touches nobody else's data: there is no
+// parameter here through which a different owner could arrive. Naming none
+// refused every own-data capability for everybody, because the policy will
+// not allow an owner requirement against an unnamed owner, and every route
+// authorized by one (a data request, an accommodation, a screening session)
+// answered 403 to the person whose data it was. The owner rule still does
+// what it is for: only an owner capability is checked against the owner, and
+// a tenant capability cannot satisfy one, so an employer's authority still
+// never reaches a candidate's own data.
 func (s *Service) Authorize(ctx context.Context, sessionToken string, capability authz.Capability) (SessionRow, error) {
 	row, err := s.Lookup(ctx, sessionToken)
 	if err != nil {
@@ -758,7 +769,7 @@ func (s *Service) Authorize(ctx context.Context, sessionToken string, capability
 		AuthenticatedAt: row.AuthenticatedAt,
 		IssuedAt:        row.IssuedAt,
 		ExpiresAt:       row.ExpiresAt,
-	}.Can(capability, authz.Request{Tenant: row.ActiveTenantID}, s.clock())
+	}.Can(capability, authz.Request{Tenant: row.ActiveTenantID, Owner: row.UserID}, s.clock())
 	if !decision.Allowed {
 		return SessionRow{}, &ForbiddenError{
 			Reason: decision.Reason, StepUp: decision.StepUpRequired,
@@ -801,7 +812,10 @@ func (s *Service) AuthorizeIn(
 		AuthenticatedAt: row.AuthenticatedAt,
 		IssuedAt:        row.IssuedAt,
 		ExpiresAt:       row.ExpiresAt,
-	}.Can(capability, authz.Request{Tenant: row.ActiveTenantID, Scope: &scope}, s.clock())
+	}.Can(capability, authz.Request{
+		// For its own subject, as Authorize says.
+		Tenant: row.ActiveTenantID, Scope: &scope, Owner: row.UserID,
+	}, s.clock())
 	if !decision.Allowed {
 		return SessionRow{}, &ForbiddenError{
 			Reason: decision.Reason, StepUp: decision.StepUpRequired,

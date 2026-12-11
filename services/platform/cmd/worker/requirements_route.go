@@ -95,14 +95,9 @@ func judgeRequirements(sessions *interview.Store, completer *interview.Completer
 
 // pinnedSessionConfig is the part of a session's config the judge reads.
 type pinnedSessionConfig struct {
-	Role         string `json:"role"`
-	Shape        string `json:"shape"`
-	Requirements []struct {
-		RequirementID string                  `json:"requirement_id"`
-		Version       int                     `json:"version"`
-		Intent        string                  `json:"intent"`
-		Criteria      []progression.Criterion `json:"criteria"`
-	} `json:"requirements"`
+	Role         string                          `json:"role"`
+	Shape        string                          `json:"shape"`
+	Requirements []progression.PinnedRequirement `json:"requirements"`
 }
 
 func pinnedOf(config []byte) []progression.PersonalRequirement {

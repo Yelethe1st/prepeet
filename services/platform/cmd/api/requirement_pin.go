@@ -11,25 +11,15 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/progression"
 )
 
-// Personal requirements chosen for a practice session (PRG-06).
-//
-// The session pins each requirement as it stood when it was chosen: its
-// version and criteria are what the session looks for and what its result
-// is reported against. They live in the session's config, which composition
-// pins into the bundle, so an edit afterwards is a new version for the next
-// session rather than a change to this one.
-
-// pinnedRequirement is one requirement as a session's config holds it.
-type pinnedRequirement struct {
-	RequirementID string                  `json:"requirement_id"`
-	Version       int                     `json:"version"`
-	Intent        string                  `json:"intent"`
-	Criteria      []progression.Criterion `json:"criteria"`
-}
+// Personal requirements chosen for a practice session (PRG-06). Which
+// requirements may be chosen, and the shape a session pins them in, are
+// progression's (progression.PinRequirements); this file reads the
+// candidate's requirements, turns a refusal into the field error the
+// prepare screen shows, and reads the pins back out of a session's config.
 
 // chosenRequirements reads the candidate's requirements and pins the chosen
 // ones, or answers nothing when none were chosen.
-func (a interviewAdapter) chosenRequirements(ctx context.Context, userID string, chosen []string) ([]pinnedRequirement, error) {
+func (a interviewAdapter) chosenRequirements(ctx context.Context, userID string, chosen []string) ([]progression.PinnedRequirement, error) {
 	if len(chosen) == 0 {
 		return nil, nil
 	}
@@ -43,41 +33,23 @@ func (a interviewAdapter) chosenRequirements(ctx context.Context, userID string,
 	return pinRequirements(own, chosen)
 }
 
-// pinRequirements pins each chosen requirement at its current version.
-//
-// Only an active requirement of the candidate's own: a draft has criteria
-// the candidate has not confirmed, a paused one is one they asked not to be
-// measured on, and an identifier not among their own is somebody else's or
-// nobody's, which is refused identically so it reveals nothing.
-func pinRequirements(own []progression.PersonalRequirement, chosen []string) ([]pinnedRequirement, error) {
-	if len(chosen) == 0 {
-		return nil, nil
+// pinRequirements pins the chosen requirements, refusing an unselectable one
+// as a field error the prepare screen can show beside the choice.
+func pinRequirements(own []progression.PersonalRequirement, chosen []string) ([]progression.PinnedRequirement, error) {
+	pinned, err := progression.PinRequirements(own, chosen)
+	if errors.Is(err, progression.ErrRequirementNotSelectable) {
+		return nil, api.Invalid("requirement_ids", "REQUIREMENT_NOT_SELECTABLE",
+			"Only an active requirement of your own can be chosen for a session. "+
+				"Activate it on your requirements page first.")
 	}
-	byID := make(map[string]progression.PersonalRequirement, len(own))
-	for _, requirement := range own {
-		byID[requirement.ID] = requirement
-	}
-	pinned := make([]pinnedRequirement, 0, len(chosen))
-	for _, requirementID := range chosen {
-		requirement, found := byID[requirementID]
-		if !found || requirement.Status != progression.RequirementActive {
-			return nil, api.Invalid("requirement_ids", "REQUIREMENT_NOT_SELECTABLE",
-				"Only an active requirement of your own can be chosen for a session. "+
-					"Activate it on your requirements page first.")
-		}
-		pinned = append(pinned, pinnedRequirement{
-			RequirementID: requirement.ID, Version: requirement.Version,
-			Intent: requirement.Intent, Criteria: requirement.Criteria,
-		})
-	}
-	return pinned, nil
+	return pinned, err
 }
 
 // pinnedRequirementsOf reads a session's pinned requirements back out of its
 // config, or nothing for a session that pinned none.
 func pinnedRequirementsOf(config json.RawMessage) []api.PinnedRequirementView {
 	var holder struct {
-		Requirements []pinnedRequirement `json:"requirements"`
+		Requirements []progression.PinnedRequirement `json:"requirements"`
 	}
 	if err := json.Unmarshal(config, &holder); err != nil || len(holder.Requirements) == 0 {
 		return nil

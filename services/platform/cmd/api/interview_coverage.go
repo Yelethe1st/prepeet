@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"time"
 
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
@@ -49,12 +48,9 @@ func (a interviewAdapter) CampaignEquivalence(
 	return interview.CompareOpportunity(campaignID, records), nil
 }
 
-// opportunityOf builds one interview's record of what it offered.
-//
-// Nothing here reads how the candidate answered, and there is nowhere in
-// SessionOpportunity to put it if it did. The comparison this feeds is read by
-// the same people who decide on candidates, and a number about opportunity
-// sitting beside a number about quality would be read as one number.
+// opportunityOf reads what one interview's record of opportunity is built
+// from (its session, the plan it ran, its timeline) and leaves the record
+// itself to interview.OpportunityOf.
 func (a interviewAdapter) opportunityOf(
 	ctx context.Context, tenantID string, listed interview.CampaignSession,
 ) (interview.SessionOpportunity, bool) {
@@ -75,53 +71,7 @@ func (a interviewAdapter) opportunityOf(
 	if err != nil {
 		return interview.SessionOpportunity{}, false
 	}
-
-	ledger := interview.CoverageFrom(plan, events)
-	record := interview.SessionOpportunity{
-		SessionID: session.ID, CandidateID: session.CandidateID,
-		// From the session's own state rather than from whether it recorded
-		// anything. An interview that connected and then produced nothing has
-		// still happened to somebody, and it is exactly the interview a
-		// fairness report most needs to see: reading it as not-started would
-		// hide the worst case behind the same silence as a candidate who has
-		// not sat down yet.
-		Started:       hasBegun(listed.State),
-		PlanDigest:    planDigestOf(ctx, a, session),
-		PlanReference: plan.Shape,
-		Offered:       map[string]int{},
-		Unreached:     map[string]interview.UnreachedReason{},
-	}
-	for _, item := range ledger.Items() {
-		if item.Required {
-			record.RequiredItems = append(record.RequiredItems, item.ID)
-		}
-		if item.Status != interview.CoverageNotStarted {
-			record.Offered[item.ID] = 1
-		}
-		if item.UnreachedReason != "" {
-			record.Unreached[item.ID] = item.UnreachedReason
-		}
-	}
-	sort.Strings(record.RequiredItems)
-
-	record.FollowUpLimit, record.FollowUpsByItem = interview.FollowUpsFrom(plan, events)
-	return record, true
-}
-
-// hasBegun says whether an interview ever reached the candidate.
-//
-// Everything from connecting onwards, including the states an interview ends
-// badly in. A session that failed to finalize was still sat, and leaving it
-// out would quietly drop the candidates whose interviews went worst from the
-// count of who was treated equally.
-func hasBegun(state interview.State) bool {
-	switch state {
-	case interview.StateDraft, interview.StateComposing,
-		interview.StateCompositionFailed, interview.StateReady, interview.StateExpired:
-		return false
-	default:
-		return true
-	}
+	return interview.OpportunityOf(listed, planDigestOf(ctx, a, session), plan, events), true
 }
 
 // planDigestOf reads the plan digest the session pinned.
@@ -245,27 +195,6 @@ func (a interviewAdapter) recordCoverage(ctx context.Context, session interview.
 	_, err := a.events.IngestAsService(ctx, session.ID, session.Mode,
 		session.CandidateID, session.TenantID, batch)
 	bestEffort(ctx, "recording coverage", err)
-}
-
-// awaitingDelivery holds the opportunities in a proposal's facts until the
-// directive they ride on is heard.
-//
-// Offers and follow-ups depend on the question reaching the candidate, so
-// they are written as proposed facts naming the directive. Explorations and
-// declines are readings of the answer already given, which happened whether
-// or not the next question is ever spoken, and stand as they are.
-func awaitingDelivery(facts []interview.CoverageEvent, directiveID string) []interview.CoverageEvent {
-	held := make([]interview.CoverageEvent, 0, len(facts))
-	for _, fact := range facts {
-		if fact.Kind == "offered" || fact.Kind == "followed_up" {
-			fact = interview.CoverageEvent{
-				ItemID: fact.ItemID, Kind: interview.CoverageProposed, Becomes: fact.Kind,
-				Cursor: fact.Cursor, DirectiveID: directiveID,
-			}
-		}
-		held = append(held, fact)
-	}
-	return held
 }
 
 // deliverCoverage turns a spoken directive's proposed opportunities into

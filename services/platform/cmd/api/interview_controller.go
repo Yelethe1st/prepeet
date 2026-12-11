@@ -282,7 +282,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	// as proposed until the question is heard (see deliverCoverage), because
 	// authorized is not the same as asked either.
 	if facts := interview.CoverageFacts(outcome.Normalized, ledger, interview.CandidateSegmentIDs(events)); len(facts) > 0 {
-		a.recordCoverage(ctx, session, awaitingDelivery(facts, directive.ID))
+		a.recordCoverage(ctx, session, interview.AwaitingDelivery(facts, directive.ID))
 	}
 	// Acceptance is not delivery. The fold records the obligation only from
 	// a final segment containing its complete pinned words and obligation id.

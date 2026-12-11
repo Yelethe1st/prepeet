@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -36,7 +37,7 @@ func controllerAdapter() interviewAdapter {
 	return interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		completer: interview.NewCompleter(store),
 	}
 }

@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/billing"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/candidate"
@@ -255,12 +256,12 @@ func buildHandler(
 	invitations := newInvitationsAdapter(
 		recruiting.NewStore(pool), notification.NewQueue(pool),
 		tenantadmin.NewSettingsStore(pool),
-		catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+		catalog.NewService(wiring.NewRegistry(content.NewStore(pool))),
 		cfg.WebBaseURL)
 	screening := newScreeningAdapter(
 		recruiting.NewStore(pool), identityService,
 		tenantadmin.NewSettingsStore(pool),
-		catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+		catalog.NewService(wiring.NewRegistry(content.NewStore(pool))),
 		interview.NewStore(pool), evaluation.NewStore(pool), content.NewStore(pool))
 	// Set rather than passed: the constructor is already at its parameter
 	// limit (ADR-0027), and the zero value is screening.
@@ -287,7 +288,7 @@ func buildHandler(
 		PersonalRequirements: personalRequirementsAdapter{
 			history:   progression.NewStore(pool),
 			sessions:  interview.NewStore(pool),
-			catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+			catalogue: catalog.NewService(wiring.NewRegistry(content.NewStore(pool))),
 			now:       time.Now,
 		},
 		// PRO-05: the person's own written-up examples, beside the profile
@@ -330,11 +331,11 @@ func buildHandler(
 		// knows what sitting a plan would be like.
 		Plans: newPlanLibraryAdapter(tenantadmin.NewPlanLibrary(
 			newArtifactRegistry(content.NewStore(pool)),
-			newPlanReviewer(catalog.NewService(registrySource{registry: content.NewStore(pool)})),
+			newPlanReviewer(catalog.NewService(wiring.NewRegistry(content.NewStore(pool)))),
 			newPlanUsage(recruiting.NewStore(pool)),
 		)),
 		Equivalence: newEquivalenceAdapter(interviewAdapter{
-			catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+			catalogue: catalog.NewService(wiring.NewRegistry(content.NewStore(pool))),
 			sessions:  interview.NewStore(pool),
 			registry:  content.NewStore(pool),
 			events:    interview.NewEvents(interview.NewStore(pool)),
@@ -342,7 +343,7 @@ func buildHandler(
 		Reviews: newReviewAdapter(interview.NewStore(pool),
 			evaluation.NewStore(pool), recruiting.NewStore(pool), uploads,
 			content.NewStore(pool),
-			catalog.NewService(registrySource{registry: content.NewStore(pool)})),
+			catalog.NewService(wiring.NewRegistry(content.NewStore(pool)))),
 		Decisions: newDecisionAdapter(interview.NewStore(pool),
 			evaluation.NewStore(pool), recruiting.NewStore(pool)),
 		Appeals:     newAppealAdapter(interview.NewStore(pool), recruiting.NewStore(pool)),
@@ -429,7 +430,7 @@ func newInterviewAdapter(
 	return interviewAdapter{
 		profile:   cfg.Profile,
 		drill:     newRefusalDrill(cfg.RefusalDrill),
-		catalogue: catalog.NewService(registrySource{registry: content.NewStore(pool)}),
+		catalogue: catalog.NewService(wiring.NewRegistry(content.NewStore(pool))),
 		sessions:  interview.NewStore(pool),
 		registry:  content.NewStore(pool),
 		starter: interview.NewStarter(interview.NewStore(pool),
@@ -468,8 +469,8 @@ func newInterviewAdapter(
 // missing rather than pretending a recorder ran.
 func completerWith(cfg config.Config, grants *realtime.Grants, uploads *objectstore.S3Store, pool *pgxpool.Pool) *interview.Completer {
 	completer := interview.NewCompleter(interview.NewStore(pool)).WithEvaluationInput(
-		sealedInputWriter{store: uploads},
-		competencySource(catalog.NewService(registrySource{registry: content.NewStore(pool)})),
+		wiring.NewSealedInputs(uploads),
+		wiring.CompetenciesFrom(catalog.NewService(wiring.NewRegistry(content.NewStore(pool)))),
 	).WithPlanBudget(planBudget(pool)).WithPlanSource(planSource(pool))
 	if cfg.LiveKitAPIURL != "" {
 		egress := realtime.NewEgress(grants, realtime.EgressConfig{
@@ -480,7 +481,7 @@ func completerWith(cfg config.Config, grants *realtime.Grants, uploads *objectst
 				Bucket: cfg.S3Bucket, ForcePathStyle: cfg.S3UsePathStyle,
 			},
 		})
-		completer = completer.WithMedia(egress, mediaProber{store: uploads})
+		completer = completer.WithMedia(egress, wiring.NewMediaProber(uploads))
 	}
 	return completer
 }
@@ -497,7 +498,7 @@ func planBudget(pool *pgxpool.Pool) func(context.Context, interview.Session) (in
 	registry := content.NewStore(pool)
 	adapter := interviewAdapter{
 		sessions: sessions, registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 	return func(ctx context.Context, session interview.Session) (int, int) {
 		plan, err := adapter.boundPlan(ctx, session)
@@ -541,7 +542,7 @@ func planSource(pool *pgxpool.Pool) func(context.Context, interview.Session) (in
 	registry := content.NewStore(pool)
 	adapter := interviewAdapter{
 		sessions: sessions, registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 	return adapter.boundPlan
 }

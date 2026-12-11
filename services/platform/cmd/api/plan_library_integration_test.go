@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -77,7 +78,7 @@ func planLibrary() planLibraryAdapter {
 	registry := content.NewStore(usagePool)
 	return newPlanLibraryAdapter(tenantadmin.NewPlanLibrary(
 		newArtifactRegistry(registry),
-		newPlanReviewer(catalog.NewService(registrySource{registry: registry})),
+		newPlanReviewer(catalog.NewService(wiring.NewRegistry(registry))),
 		newPlanUsage(recruiting.NewStore(usagePool)),
 	))
 }

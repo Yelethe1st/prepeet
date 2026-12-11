@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -153,7 +154,7 @@ func acceptedCampaign(t *testing.T, withDisclosure bool) consentCampaign {
 func consentAdapter() screeningAdapter {
 	registry := content.NewStore(usagePool)
 	return newScreeningAdapter(recruiting.NewStore(usagePool), nil,
-		tenantadmin.NewSettingsStore(usagePool), catalog.NewService(registrySource{registry: registry}),
+		tenantadmin.NewSettingsStore(usagePool), catalog.NewService(wiring.NewRegistry(registry)),
 		interview.NewStore(usagePool), nil, registry)
 }
 

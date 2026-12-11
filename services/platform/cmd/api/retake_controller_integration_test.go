@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
@@ -42,7 +43,7 @@ func retakeUnderController(t *testing.T) (interviewAdapter, interview.Session) {
 	registry := content.NewStore(usagePool)
 	return interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		completer: interview.NewCompleter(store),
 		rollout:   drivingRollout(),
 	}, session

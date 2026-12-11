@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -167,7 +168,7 @@ func briefAdapter() interviewAdapter {
 		rollout:   drivingRollout(),
 		sessions:  interview.NewStore(usagePool),
 		registry:  registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 }
 

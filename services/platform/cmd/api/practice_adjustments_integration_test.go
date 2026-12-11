@@ -6,6 +6,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -35,7 +36,7 @@ func TestPracticeChoicesReachTheInterviewersPacing(t *testing.T) {
 		return interviewAdapter{
 			rollout:  drivingRollout(),
 			sessions: store, events: interview.NewEvents(store), registry: registry,
-			catalogue: catalog.NewService(registrySource{registry: registry}),
+			catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		}
 	}
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
@@ -131,7 +132,7 @@ func equivalenceInterviews() interviewAdapter {
 	return interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 }
 

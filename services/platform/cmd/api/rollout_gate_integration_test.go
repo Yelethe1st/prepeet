@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -117,7 +118,7 @@ func TestShadowServesNoProjectionSoTheInterviewRunsTheLoopItAlwaysRan(t *testing
 	registry := content.NewStore(usagePool)
 	shadow := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout: interview.RolloutPolicy{
 			Version: interview.RolloutStageVersion, Stage: interview.RolloutShadow,
 		},
@@ -143,7 +144,7 @@ func TestTheSameSessionIsControlledOnceTheStageAdmitsIt(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	driving := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 
@@ -168,7 +169,7 @@ func TestAProposalIsRefusedOnceTheStageStopsAdmittingIt(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	driving := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 	document, err := driving.ControllerContext(ctx, session.ID, session.CandidateID)
@@ -216,7 +217,7 @@ func TestScreeningIsNeverReachedByWideningSomethingElse(t *testing.T) {
 	ungated.Screening = interview.ScreeningGates{}
 	widest := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   ungated,
 	}
 
@@ -326,7 +327,7 @@ func TestAPersonaThatDucksProjectsADuckingPolicy(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 
@@ -373,7 +374,7 @@ func TestAPersonaCannotSwitchInterruptionOffForEverybody(t *testing.T) {
 			registry := content.NewStore(usagePool)
 			adapter := interviewAdapter{
 				sessions: store, events: interview.NewEvents(store), registry: registry,
-				catalogue: catalog.NewService(registrySource{registry: registry}),
+				catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 				rollout:   drivingRollout(),
 			}
 
@@ -407,7 +408,7 @@ func TestARestartedWorkerIsHandedTheDirectiveStillOwed(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 	before, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
@@ -456,7 +457,7 @@ func TestSpeechADeadWorkerLeftInFlightIsRecordedAndReleased(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 	document, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
@@ -524,7 +525,7 @@ func TestATamperedSnapshotIsRefusedAndTheStreamStillAnswers(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 	honest, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
@@ -565,7 +566,7 @@ func TestAnHonestSnapshotResumesToTheSameStateTheStreamFoldsTo(t *testing.T) {
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 	before, err := adapter.ControllerContext(ctx, session.ID, session.CandidateID)
@@ -675,7 +676,7 @@ func TestADisclosureOwedIsEnforcedByTheServerAndDischargedInTheRecord(t *testing
 	registry := content.NewStore(usagePool)
 	adapter := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 
@@ -743,7 +744,7 @@ func TestADisclosureOwedIsEnforcedByTheServerAndDischargedInTheRecord(t *testing
 	// a fresh adapter, which is what a restarted worker sees.
 	again := interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		rollout:   drivingRollout(),
 	}
 	document, err = again.ControllerContext(ctx, session.ID, session.CandidateID)
@@ -797,7 +798,7 @@ func accommodatedAdapter() interviewAdapter {
 	registry := content.NewStore(usagePool)
 	return interviewAdapter{
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue:      catalog.NewService(registrySource{registry: registry}),
+		catalogue:      catalog.NewService(wiring.NewRegistry(registry)),
 		accommodations: recruiting.NewStore(usagePool),
 		rollout:        drivingRollout(),
 	}

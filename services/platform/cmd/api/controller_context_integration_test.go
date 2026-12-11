@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
@@ -94,7 +95,7 @@ func TestTheModelIsBriefedAgainstTheSessionsOwnPinnedPlan(t *testing.T) {
 		adapter := interviewAdapter{
 			rollout:  drivingRollout(),
 			sessions: store, events: interview.NewEvents(store), registry: registry,
-			catalogue: catalog.NewService(registrySource{registry: registry}),
+			catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 		}
 
 		document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
@@ -146,7 +147,7 @@ func TestTheProjectionFollowsTheConversation(t *testing.T) {
 	adapter := interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: events, registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 
 	// The interview starts and the opening question is asked.
@@ -211,7 +212,7 @@ func TestASessionWhosePlanIsNotPinnedIsRefusedRatherThanImprovised(t *testing.T)
 	adapter := interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 
 	if _, err := adapter.ControllerContext(context.Background(), session.ID, agentCandidate); err == nil {
@@ -279,7 +280,7 @@ func TestSeveralRecognitionFinalsBecomeOneAnswerInTheProjection(t *testing.T) {
 	adapter := interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: events, registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
 	if err != nil {
@@ -359,7 +360,7 @@ func TestReleasingPushToTalkClosesTheTurnAtThatMoment(t *testing.T) {
 	adapter := interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: events, registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
 	if err != nil {
@@ -442,7 +443,7 @@ func TestExtendedThinkingTimeSurvivesARestart(t *testing.T) {
 		return interviewAdapter{
 			rollout:  drivingRollout(),
 			sessions: store, events: interview.NewEvents(store), registry: registry,
-			catalogue:      catalog.NewService(registrySource{registry: registry}),
+			catalogue:      catalog.NewService(wiring.NewRegistry(registry)),
 			accommodations: recruiting.NewStore(usagePool),
 		}
 	}
@@ -502,7 +503,7 @@ func TestPushToTalkTurnsOffAutomaticInterruption(t *testing.T) {
 		return interviewAdapter{
 			rollout:  drivingRollout(),
 			sessions: store, events: interview.NewEvents(store), registry: registry,
-			catalogue:      catalog.NewService(registrySource{registry: registry}),
+			catalogue:      catalog.NewService(wiring.NewRegistry(registry)),
 			accommodations: recruiting.NewStore(usagePool),
 		}
 	}
@@ -587,7 +588,7 @@ func TestAPracticeSessionIsGroundedInItsOwnJobDescription(t *testing.T) {
 	adapter := interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 
 	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)
@@ -631,7 +632,7 @@ func TestAScreeningSessionIsNeverGroundedHoweverMuchIsStored(t *testing.T) {
 	adapter := interviewAdapter{
 		rollout:  drivingRollout(),
 		sessions: store, events: interview.NewEvents(store), registry: registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 
 	document, err := adapter.ControllerContext(ctx, session.ID, agentCandidate)

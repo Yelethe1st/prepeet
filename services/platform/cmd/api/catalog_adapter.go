@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -17,31 +17,7 @@ type catalogAdapter struct {
 }
 
 func newCatalogAdapter(registry *content.Store) catalogAdapter {
-	return catalogAdapter{service: catalog.NewService(registrySource{registry: registry})}
-}
-
-// registrySource narrows the content store to what the catalogue reads.
-type registrySource struct {
-	registry *content.Store
-}
-
-func (s registrySource) ResolveBody(ctx context.Context, reference, tenantID string) (json.RawMessage, string, error) {
-	artifact, err := s.registry.Resolve(ctx, reference, tenantID)
-	if err != nil {
-		return nil, "", err
-	}
-	return artifact.Body, artifact.Digest, nil
-}
-
-// BodyByDigest answers exactly what the registry holds at one digest, which
-// is how a session in flight reads the catalogue it was composed against
-// rather than the one published since.
-func (s registrySource) BodyByDigest(ctx context.Context, digest, tenantID string) (json.RawMessage, error) {
-	artifact, err := s.registry.GetByDigest(ctx, digest, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	return artifact.Body, nil
+	return catalogAdapter{service: catalog.NewService(wiring.NewRegistry(registry))}
 }
 
 func (a catalogAdapter) Catalogue(ctx context.Context, tenantID string) (api.CatalogueView, error) {

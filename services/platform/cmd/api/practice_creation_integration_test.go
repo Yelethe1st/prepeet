@@ -9,6 +9,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Yelethe1st/prepeet/services/platform/cmd/wiring"
 	api "github.com/Yelethe1st/prepeet/services/platform/internal/api"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/catalog"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -75,7 +76,7 @@ func practiceStarter() interviewAdapter {
 	return interviewAdapter{
 		sessions:  interview.NewStore(usagePool),
 		registry:  registry,
-		catalogue: catalog.NewService(registrySource{registry: registry}),
+		catalogue: catalog.NewService(wiring.NewRegistry(registry)),
 	}
 }
 

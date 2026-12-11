@@ -42,12 +42,8 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 	if err != nil {
 		return api.BriefView{}, err
 	}
-	var config struct {
-		Role    string `json:"role"`
-		Persona string `json:"persona"`
-		Minutes int    `json:"minutes"`
-	}
-	if err := json.Unmarshal(session.Config, &config); err != nil {
+	config, err := interview.DecodeSettings(session.Config)
+	if err != nil {
 		return api.BriefView{}, fmt.Errorf("decoding the session config: %w", err)
 	}
 

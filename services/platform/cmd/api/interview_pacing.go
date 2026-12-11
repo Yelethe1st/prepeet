@@ -5,7 +5,6 @@ package main
 // by concern (T-08); moved, not changed.
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/interview"
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
@@ -25,10 +24,8 @@ func (a interviewAdapter) personaInterruption(
 	if a.catalogue == nil {
 		return ""
 	}
-	var config struct {
-		Persona string `json:"persona"`
-	}
-	if err := json.Unmarshal(session.Config, &config); err != nil || config.Persona == "" {
+	config, err := interview.DecodeSettings(session.Config)
+	if err != nil || config.Persona == "" {
 		return ""
 	}
 	bundle, err := a.sessions.Bundle(ctx, session.ID, session.Mode, session.CandidateID, session.TenantID)

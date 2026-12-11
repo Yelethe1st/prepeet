@@ -696,10 +696,7 @@ func (c *Completer) measure(ctx context.Context, session Session, origin SealOri
 		return
 	}
 
-	var config struct {
-		Shape string `json:"shape"`
-	}
-	_ = json.Unmarshal(session.Config, &config)
+	config, _ := DecodeSettings(session.Config)
 
 	inputs := LoopInputs{
 		SessionID: session.ID, Mode: session.Mode, Shape: config.Shape,

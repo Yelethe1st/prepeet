@@ -46,10 +46,8 @@ var _ catalog.Source = Registry{}
 // role through the catalogue.
 func CompetenciesFrom(catalogue *catalog.Service) interview.CompetencySource {
 	return func(ctx context.Context, session interview.Session) ([]interview.Competency, error) {
-		var config struct {
-			Role string `json:"role"`
-		}
-		if err := json.Unmarshal(session.Config, &config); err != nil || config.Role == "" {
+		config, err := interview.DecodeSettings(session.Config)
+		if err != nil || config.Role == "" {
 			// A session with no configured role has nothing to look for;
 			// evaluation degrades to zero competencies rather than guessing.
 			return []interview.Competency{}, nil

@@ -561,14 +561,8 @@ func (a interviewAdapter) GetPractice(ctx context.Context, userID, sessionID str
 	}
 
 	var selection api.InterviewSelection
-	var config struct {
-		Discipline string `json:"discipline"`
-		Role       string `json:"role"`
-		Shape      string `json:"shape"`
-		Minutes    int    `json:"minutes"`
-		Persona    string `json:"persona"`
-	}
-	if err := json.Unmarshal(session.Config, &config); err == nil {
+	config, err := interview.DecodeSettings(session.Config)
+	if err == nil {
 		selection = api.InterviewSelection{
 			Discipline: config.Discipline, Role: config.Role,
 			Shape: config.Shape, Minutes: config.Minutes, Persona: config.Persona,
@@ -667,14 +661,7 @@ func (a interviewAdapter) MySessions(ctx context.Context, userID string) ([]api.
 		if session.Mode != "practice" {
 			continue
 		}
-		var config struct {
-			Discipline string `json:"discipline"`
-			Role       string `json:"role"`
-			Shape      string `json:"shape"`
-			Minutes    int    `json:"minutes"`
-			Persona    string `json:"persona"`
-		}
-		_ = json.Unmarshal(session.Config, &config)
+		config, _ := interview.DecodeSettings(session.Config)
 		views = append(views, api.InterviewSession{
 			ID: session.ID, Mode: session.Mode, State: string(session.State),
 			Config: api.InterviewSelection{

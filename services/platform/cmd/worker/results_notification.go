@@ -156,10 +156,8 @@ func quietHoursOf(profile candidate.Profile) notification.QuietHours {
 // knows which one the message is about. Never an outcome: a role title is
 // what they chose, not what anybody concluded.
 func roleOf(session interview.Session) string {
-	var config struct {
-		Role string `json:"role"`
-	}
-	if err := json.Unmarshal(session.Config, &config); err != nil || config.Role == "" {
+	config, err := interview.DecodeSettings(session.Config)
+	if err != nil || config.Role == "" {
 		return "practice"
 	}
 	return config.Role

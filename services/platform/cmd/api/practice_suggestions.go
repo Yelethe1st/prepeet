@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"sort"
 	"time"
 
@@ -179,10 +178,8 @@ func latestRole(sessions []interview.Session) string {
 		return ordered[i].CreatedAt.After(ordered[j].CreatedAt)
 	})
 	for _, session := range ordered {
-		var config struct {
-			Role string `json:"role"`
-		}
-		if json.Unmarshal(session.Config, &config) == nil && config.Role != "" {
+		config, err := interview.DecodeSettings(session.Config)
+		if err == nil && config.Role != "" {
 			return config.Role
 		}
 	}

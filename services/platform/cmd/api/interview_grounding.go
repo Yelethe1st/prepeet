@@ -7,7 +7,6 @@ package main
 // an advert becomes requirement lines is interview's (JobLines).
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/candidate"
@@ -34,11 +33,8 @@ func (a interviewAdapter) groundingFor(
 		return interview.BuildGrounding(inputs)
 	}
 
-	var config struct {
-		JobDescription string `json:"job_description"`
-	}
-	if err := json.Unmarshal(session.Config, &config); err == nil &&
-		strings.TrimSpace(config.JobDescription) != "" {
+	config, err := interview.DecodeSettings(session.Config)
+	if err == nil && strings.TrimSpace(config.JobDescription) != "" {
 		inputs.JobRequirements = interview.JobLines(config.JobDescription)
 	}
 

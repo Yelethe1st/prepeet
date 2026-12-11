@@ -149,10 +149,8 @@ func (a interviewAdapter) roleCompetencies(ctx context.Context, session intervie
 	if catalogueDigest == "" {
 		return nil, api.ErrBriefUnpinned
 	}
-	var config struct {
-		Role string `json:"role"`
-	}
-	if err := json.Unmarshal(session.Config, &config); err != nil {
+	config, err := interview.DecodeSettings(session.Config)
+	if err != nil {
 		return nil, fmt.Errorf("decoding the session config: %w", err)
 	}
 	catalogue, err := a.catalogue.ByDigest(ctx, catalogueDigest, session.TenantID)

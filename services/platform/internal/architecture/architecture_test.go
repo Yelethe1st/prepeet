@@ -176,6 +176,34 @@ func TestNoContextImportsAnother(t *testing.T) {
 	}
 }
 
+// A bounded context does not know how a request arrived.
+//
+// internal/api is the HTTP transport, so it is the one package under internal
+// that may import the HTTP server. A context that does has tied its rules to
+// one way of being called, and the worker, the operator console and a future
+// RPC surface all call the same contexts without an HTTP request in sight.
+// identity did, for nothing more than the request id, which platform/telemetry
+// owns and httpserver only forwards.
+func TestOnlyTheTransportImportsTheHTTPServer(t *testing.T) {
+	t.Parallel()
+
+	const server = modulePath + "/platform/httpserver"
+	transport := modulePath + "/internal/api"
+	for _, p := range packages(t) {
+		if _, isContext := contextOf(p.ImportPath); !isContext || p.ImportPath == transport {
+			continue
+		}
+		for _, imported := range allImports(p) {
+			if imported == server {
+				t.Errorf("%s imports %s\n"+
+					"    Only internal/api is the HTTP transport. Read the request id from\n"+
+					"    platform/telemetry, which owns it, or take what you need as an argument.",
+					p.ImportPath, imported)
+			}
+		}
+	}
+}
+
 // Infrastructure that knows about a bounded context has stopped being
 // infrastructure. It also reopens the boundary above by the back door: two
 // contexts could depend on each other through a platform package that knows

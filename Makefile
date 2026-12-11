@@ -300,16 +300,17 @@ TOOLS_BIN := $(CURDIR)/.tools
 
 # Everything a generator owns. Listed once, because a path that is generated but
 # missing from here is one nobody would notice going stale.
+#
+# The repositories are read from sqlc.yaml rather than listed. They were
+# listed, and seven of the fourteen were missing, so a stale repository in
+# billing, evaluation, operations, privacy, progression, recruiting or
+# tenantadmin passed check-generated. Derived, a new package is guarded the
+# moment sqlc is told to generate it.
+SQLC_OUTPUTS := $(addprefix services/platform/,$(shell sed -n 's/^ *out: *//p' services/platform/sqlc.yaml))
 GENERATED_PATHS := packages/generated \
 	packages/generated/typescript/events.gen.ts \
 	services/platform/platform/authz/catalogue.gen.go \
-	services/platform/internal/candidate/db \
-	services/platform/internal/content/db \
-	services/platform/internal/interview/db \
-	services/platform/internal/identity/db \
-	services/platform/internal/notification/db \
-	services/platform/platform/outbox/db \
-	services/platform/platform/ratelimit/db
+	$(SQLC_OUTPUTS)
 
 .PHONY: tools
 tools: ## Install the pinned code generators into .tools

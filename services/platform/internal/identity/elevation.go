@@ -12,8 +12,8 @@ import (
 	db "github.com/Yelethe1st/prepeet/services/platform/internal/identity/db"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/authz"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/database"
-	"github.com/Yelethe1st/prepeet/services/platform/platform/httpserver"
 	"github.com/Yelethe1st/prepeet/services/platform/platform/id"
+	"github.com/Yelethe1st/prepeet/services/platform/platform/telemetry"
 )
 
 // Time-bound platform elevation. Implements IAM-07.
@@ -213,7 +213,7 @@ func (r *PostgresRepository) AuditElevatedRequest(ctx context.Context, userID, g
 	if err := db.New(tx).InsertElevatedRequestAudit(ctx, db.InsertElevatedRequestAuditParams{
 		ID: id.New().String(), ActorID: userID, GrantID: grantID,
 		Detail:    []byte(`{}`),
-		RequestID: httpserver.RequestIDFrom(ctx),
+		RequestID: telemetry.RequestIDFrom(ctx),
 	}); err != nil {
 		return fmt.Errorf("identity: auditing elevated request: %w", err)
 	}

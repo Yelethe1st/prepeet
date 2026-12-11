@@ -71,26 +71,19 @@ func (p pinnedPlans) PlanFor(ctx context.Context, session interview.Session) (in
 	if err != nil {
 		return interview.Plan{}, err
 	}
-	var pinned struct {
-		PinnedInputs []struct {
-			ArtifactType string `json:"artifact_type"`
-			Digest       string `json:"digest"`
-		} `json:"pinned_inputs"`
-	}
-	if err := json.Unmarshal(bundle, &pinned); err != nil {
+	pinned, err := interview.DecodePins(bundle)
+	if err != nil {
 		return interview.Plan{}, fmt.Errorf("decoding the bundle: %w", err)
 	}
-	for _, pin := range pinned.PinnedInputs {
-		if pin.ArtifactType != "plan" {
-			continue
-		}
-		artifact, err := p.registry.GetByDigest(ctx, pin.Digest, session.TenantID)
-		if err != nil {
-			return interview.Plan{}, fmt.Errorf("resolving the pinned plan: %w", err)
-		}
-		return interview.ParsePlan(artifact.Body)
+	pin, ok := pinned.Find("plan")
+	if !ok {
+		return interview.Plan{}, errors.New("the session pins no plan")
 	}
-	return interview.Plan{}, errors.New("the session pins no plan")
+	artifact, err := p.registry.GetByDigest(ctx, pin.Digest, session.TenantID)
+	if err != nil {
+		return interview.Plan{}, fmt.Errorf("resolving the pinned plan: %w", err)
+	}
+	return interview.ParsePlan(artifact.Body)
 }
 
 // both runs two handlers for one event, in order, and stops at the first

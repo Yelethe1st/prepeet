@@ -136,21 +136,12 @@ func planDigestOf(ctx context.Context, a interviewAdapter, session interview.Ses
 	if err != nil {
 		return ""
 	}
-	var pinned struct {
-		PinnedInputs []struct {
-			ArtifactType string `json:"artifact_type"`
-			Digest       string `json:"digest"`
-		} `json:"pinned_inputs"`
-	}
-	if err := json.Unmarshal(bundle, &pinned); err != nil {
+	pinned, err := interview.DecodePins(bundle)
+	if err != nil {
 		return ""
 	}
-	for _, pin := range pinned.PinnedInputs {
-		if pin.ArtifactType == "plan" {
-			return pin.Digest
-		}
-	}
-	return ""
+	plan, _ := pinned.Find("plan")
+	return plan.Digest
 }
 
 // roleCompetencies reads the session's role out of its pinned catalogue.

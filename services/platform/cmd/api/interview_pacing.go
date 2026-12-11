@@ -35,16 +35,11 @@ func (a interviewAdapter) personaInterruption(
 	if err != nil {
 		return ""
 	}
-	var pinned struct {
-		PinnedInputs []struct {
-			ArtifactType string `json:"artifact_type"`
-			Digest       string `json:"digest"`
-		} `json:"pinned_inputs"`
-	}
-	if err := json.Unmarshal(bundle, &pinned); err != nil {
+	pinned, err := interview.DecodePins(bundle)
+	if err != nil {
 		return ""
 	}
-	for _, pin := range pinned.PinnedInputs {
+	for _, pin := range pinned {
 		if pin.ArtifactType != "catalogue" {
 			continue
 		}

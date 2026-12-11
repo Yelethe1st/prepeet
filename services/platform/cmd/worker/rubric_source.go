@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/Yelethe1st/prepeet/services/platform/internal/content"
@@ -52,19 +51,12 @@ func (r bundleRubricSource) pinned(ctx context.Context, ref evaluation.SessionRe
 		return evaluation.RubricPin{}, fmt.Errorf("reading the session bundle: %w", err)
 	}
 
-	var bundle struct {
-		PinnedInputs []struct {
-			ArtifactType string `json:"artifact_type"`
-			Reference    string `json:"reference"`
-			Version      string `json:"version"`
-			Digest       string `json:"digest"`
-		} `json:"pinned_inputs"`
-	}
-	if err := json.Unmarshal(body, &bundle); err != nil {
+	pins, err := interview.DecodePins(body)
+	if err != nil {
 		return evaluation.RubricPin{}, fmt.Errorf("decoding the bundle: %w", err)
 	}
 
-	for _, pin := range bundle.PinnedInputs {
+	for _, pin := range pins {
 		if pin.ArtifactType != artifactType {
 			continue
 		}

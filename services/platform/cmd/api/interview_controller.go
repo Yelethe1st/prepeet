@@ -55,19 +55,14 @@ func (a interviewAdapter) Brief(ctx context.Context, sessionID, candidateID stri
 	if err != nil {
 		return api.BriefView{}, err
 	}
-	var pinned struct {
-		PinnedInputs []struct {
-			ArtifactType string `json:"artifact_type"`
-			Digest       string `json:"digest"`
-		} `json:"pinned_inputs"`
-	}
-	if err := json.Unmarshal(bundle, &pinned); err != nil {
+	pinned, err := interview.DecodePins(bundle)
+	if err != nil {
 		return api.BriefView{}, fmt.Errorf("decoding the bundle: %w", err)
 	}
 
 	brief := api.BriefView{SessionID: session.ID, Minutes: config.Minutes, RedoOf: redoOfView(session.Config)}
 	var catalogueDigest string
-	for _, pin := range pinned.PinnedInputs {
+	for _, pin := range pinned {
 		switch pin.ArtifactType {
 		case "plan":
 			plan, err := a.registry.GetByDigest(ctx, pin.Digest, session.TenantID)
@@ -485,13 +480,8 @@ func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Sessi
 	if err != nil {
 		return interview.Plan{}, err
 	}
-	var pinned struct {
-		PinnedInputs []struct {
-			ArtifactType string `json:"artifact_type"`
-			Digest       string `json:"digest"`
-		} `json:"pinned_inputs"`
-	}
-	if err := json.Unmarshal(bundle, &pinned); err != nil {
+	pinned, err := interview.DecodePins(bundle)
+	if err != nil {
 		return interview.Plan{}, fmt.Errorf("decoding the bundle: %w", err)
 	}
 
@@ -499,7 +489,7 @@ func (a interviewAdapter) boundPlan(ctx context.Context, session interview.Sessi
 	var found bool
 	var catalogueDigest string
 	var rubricDigest string
-	for _, pin := range pinned.PinnedInputs {
+	for _, pin := range pinned {
 		switch pin.ArtifactType {
 		case "plan":
 			artifact, err := a.registry.GetByDigest(ctx, pin.Digest, session.TenantID)

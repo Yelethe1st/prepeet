@@ -9,6 +9,15 @@ interfaces it needs from elsewhere; a store's sqlc-generated queries sit in a `d
 it, which nothing edits by hand. A context is
 split into further packages only when one part is used without the rest, never to draw layers.
 
+`interview` is the largest, at about 14,000 lines, and is one package on purpose. A study of its
+file graph (2026-12-11) found a core that cannot be separated without cycles: the store, the state
+machine, the plan, proposals, coverage, the runtime and the timeline all reference each other, and
+the metrics and answer interpretation that look separable are called from inside that core. The
+parts that do stand apart (the campaign equivalence report, plan review, practice targeting) are
+used only by `cmd/api`, which uses the rest of the package too, so none is used without the rest.
+Size alone is not a reason to split it; a consumer that needs one of those parts and nothing else
+would be.
+
 `api` is the HTTP transport for all of them, built on the server generated from the OpenAPI contract.
 It declares a port per context and knows none of them.
 

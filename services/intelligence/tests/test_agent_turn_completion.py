@@ -80,6 +80,11 @@ class Wait:
 
 Step = Final | Interim | Press | Wait
 
+# How far the room clock moves per tick while a Wait passes. Small beside
+# every tolerance and floor these tests use, so no reading taken mid-wait is
+# off by enough to change what closes.
+_TICK_MS = 10
+
 
 class ScriptedHearing:
     """A recogniser driven by a script of what happens and when."""
@@ -101,11 +106,29 @@ class ScriptedHearing:
                 assert self.conversation is not None
                 step.act(self.conversation)
             else:
-                self._clock.advance(step.ms)
-                await asyncio.sleep(step.ms / 1_000)
+                await self._pass(step.ms)
         # Leave the room after a moment, so whatever is still open closes as
         # the end of the stream rather than by anything under test.
         await asyncio.sleep(0.05)
+
+    async def _pass(self, ms: int) -> None:
+        """Let time pass, moving the room clock with the wall clock.
+
+        In small ticks rather than all at once. Advanced in one jump, the
+        room clock ran a whole wait ahead of whatever was still queued: a
+        final yielded just before a long wait sat unread while the clock
+        already said a second had passed, and a loop whose wait for a
+        recognition timed out at that moment read the jump as silence and
+        closed an answer whose next words were waiting to be read. It failed
+        about one run in forty under load, which is how CI ran it. Ticking,
+        the clock is never more than one tick ahead of what has been heard.
+        """
+        remaining = ms
+        while remaining > 0:
+            tick = min(remaining, _TICK_MS)
+            self._clock.advance(tick)
+            await asyncio.sleep(tick / 1_000)
+            remaining -= tick
 
 
 def _converse(

@@ -251,9 +251,13 @@ def _converse(
 
 
 ANSWER = "We sharded by tenant"
-# The opening is five words, so the room clock reads 500 when they start;
-# Wait(500) then puts it 400ms past the end of the answer, past the tolerance.
-ONE_ANSWER: list[Step] = [Final(ANSWER, 550, 600), Wait(500)]
+# The opening is five words, so the room clock reads 500 when they start.
+# Without a classifier the loop looks for silence once per tolerance, and
+# the room clock moves with the wall clock, so its first look, at 800, is
+# only 200ms past the end of the answer. The second, at 1_100, is past the
+# tolerance; QUIET_ENOUGH waits long enough for it with room to spare.
+QUIET_ENOUGH = Wait(900)
+ONE_ANSWER: list[Step] = [Final(ANSWER, 550, 600), QUIET_ENOUGH]
 
 
 def _speculation_facts(platform: Platform) -> list[dict[str, object]]:
@@ -326,7 +330,7 @@ class TestNewSpeechThrowsItAway:
             Final("We sharded", 550, 600),
             Wait(20),
             Final("by tenant", 610, 650),
-            Wait(500),
+            QUIET_ENOUGH,
         ]
         _converse(steps, interviewer, platform, cap=2)
 
@@ -348,7 +352,7 @@ class TestNewSpeechThrowsItAway:
             Wait(20),
             Interim(),
             Final("by tenant", 610, 650),
-            Wait(500),
+            QUIET_ENOUGH,
         ]
         _converse(steps, interviewer, platform, cap=1)
 

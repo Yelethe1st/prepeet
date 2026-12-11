@@ -414,7 +414,10 @@ class TestTheLoopClosesEarly:
 
     def test_no_classifier_deployed_is_the_old_loop(self) -> None:
         """No classifier deployed is the old loop."""
-        steps: list[Step] = [Final("the first thing I", 550, 600), Wait(700)]
+        # Long enough for the loop's second look. Without a classifier it
+        # looks once per tolerance, and the first look, at 1_100 on the room
+        # clock, is 500ms after the answer ended: quiet, not yet silence.
+        steps: list[Step] = [Final("the first thing I", 550, 600), Wait(1_300)]
         _, timeline = _loop(steps, None)
 
         assert _candidate(timeline)[0]["completion_kind"] == BY_SILENCE

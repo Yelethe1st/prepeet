@@ -2,7 +2,9 @@ package main
 
 // What a practice interview may be grounded in: the candidate's own facts and
 // the job they are practising for. Split from interview_adapter.go by concern
-// (T-08); moved, not changed.
+// (T-08). What this file keeps is reading and translation: which field of a
+// stored fact says it in words is candidate's (EffectiveFact.Words), and how
+// an advert becomes requirement lines is interview's (JobLines).
 import (
 	"context"
 	"encoding/json"
@@ -37,7 +39,7 @@ func (a interviewAdapter) groundingFor(
 	}
 	if err := json.Unmarshal(session.Config, &config); err == nil &&
 		strings.TrimSpace(config.JobDescription) != "" {
-		inputs.JobRequirements = jobLines(config.JobDescription)
+		inputs.JobRequirements = interview.JobLines(config.JobDescription)
 	}
 
 	inputs.Facts = a.pinnedFacts(ctx, session)
@@ -82,26 +84,6 @@ type candidateFacts interface {
 	EffectiveFacts(ctx context.Context, userID string) ([]candidate.EffectiveFact, error)
 }
 
-// jobLines splits an advert into the sentences a model is shown.
-//
-// Lines rather than a wall of text, and the whole description is not sent: the
-// model is told what the job asks for, not given an advert to read. Bounded by
-// BuildGrounding, so a very long description contributes its opening rather
-// than crowding out the conversation.
-func jobLines(description string) []string {
-	var lines []string
-	for _, line := range strings.Split(description, "\n") {
-		trimmed := strings.TrimSpace(strings.TrimLeft(line, "-*• \t"))
-		// Short lines are headings and page furniture, and a heading offered
-		// as something the job asks for reads as a requirement nobody wrote.
-		if len(trimmed) < 12 {
-			continue
-		}
-		lines = append(lines, trimmed)
-	}
-	return lines
-}
-
 // groundingFacts maps the candidate context's facts onto the interview's.
 //
 // The correction travels with the reading it corrects rather than replacing
@@ -110,7 +92,7 @@ func jobLines(description string) []string {
 func groundingFacts(facts []candidate.EffectiveFact) []interview.GroundingFact {
 	grounded := make([]interview.GroundingFact, 0, len(facts))
 	for _, fact := range facts {
-		value := spokenFact(fact)
+		value := fact.Words()
 		if value == "" {
 			continue
 		}
@@ -122,39 +104,4 @@ func groundingFacts(facts []candidate.EffectiveFact) []interview.GroundingFact {
 		})
 	}
 	return grounded
-}
-
-// factWords names, per kind, the field that says the fact in words.
-//
-// Extraction stores each fact as an object (a role's title, a skill's name, an
-// achievement's text) and a correction must be one too. A date range is left
-// out because a span of years is not a subject to ask about, and unparsed text
-// because it is what the extractor could not read: said aloud as a fact it
-// would be a guess about somebody's life presented as established.
-var factWords = map[string]string{
-	"role":        "title",
-	"skill":       "name",
-	"achievement": "text",
-}
-
-// spokenFact is a fact as the interviewer may say it, or empty when it is not
-// something to raise by name. A plain string is said as it is.
-func spokenFact(fact candidate.EffectiveFact) string {
-	var plain string
-	if err := json.Unmarshal(fact.Value, &plain); err == nil {
-		return strings.TrimSpace(plain)
-	}
-	field, speakable := factWords[fact.Kind]
-	if !speakable {
-		return ""
-	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(fact.Value, &object); err != nil {
-		return ""
-	}
-	var words string
-	if err := json.Unmarshal(object[field], &words); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(words)
 }

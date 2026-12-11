@@ -72,3 +72,55 @@ func TestASessionsOpportunityIsReadFromItsPlanAndItsOwnTimeline(t *testing.T) {
 		t.Fatalf("follow-ups = %d of %d", record.FollowUpsByItem["systems-design"], record.FollowUpLimit)
 	}
 }
+
+func TestAnItemNobodyReachedIsOwedWithItsReasonAndNotOffered(t *testing.T) {
+	listed := interview.CampaignSession{ID: "s-2", CandidateID: "c-2", State: interview.StateReady}
+	record := interview.OpportunityOf(listed, "", runtimePlan(t), []interview.ControlEvent{
+		ledgerFact(t, interview.CoverageEvent{ItemID: "systems-design", Kind: "unreached",
+			Reason: interview.UnreachedTimeExpired}),
+	})
+	if record.Started {
+		t.Fatal("a session that never reached the candidate counted as started")
+	}
+	if len(record.Offered) != 0 || record.Unreached["systems-design"] != interview.UnreachedTimeExpired {
+		t.Fatalf("offered = %v, unreached = %v", record.Offered, record.Unreached)
+	}
+}
+
+func TestAnItemTheCandidateDeclinedWasStillOffered(t *testing.T) {
+	// A decline closes only an item already asked: the candidate had the
+	// opportunity and chose to move on, which is not the same as never
+	// being given it.
+	listed := interview.CampaignSession{ID: "s-3", CandidateID: "c-3", State: interview.StateReviewReady}
+	record := interview.OpportunityOf(listed, "", runtimePlan(t), []interview.ControlEvent{
+		ledgerFact(t, interview.CoverageEvent{ItemID: "systems-design", Kind: "offered", Cursor: 2}),
+		ledgerFact(t, interview.CoverageEvent{ItemID: "systems-design", Kind: "declined"}),
+		ledgerFact(t, interview.CoverageEvent{ItemID: "systems-design", Kind: "declined"}),
+	})
+	if record.Offered["systems-design"] != 1 || record.Unreached["systems-design"] != interview.UnreachedDeclined {
+		t.Fatalf("offered = %v, unreached = %v", record.Offered, record.Unreached)
+	}
+}
+
+func TestACandidateTheClockDeniedAnItemIsReportedAsNotEqual(t *testing.T) {
+	// The case the report exists for: one candidate asked about an item and
+	// another whose interview ran out of time before it. Counting the second
+	// as offered read the campaign as equivalent.
+	plan := runtimePlan(t)
+	asked := interview.OpportunityOf(
+		interview.CampaignSession{ID: "s-asked", CandidateID: "c-1", State: interview.StateReviewReady},
+		"sha256:plan", plan, []interview.ControlEvent{
+			ledgerFact(t, interview.CoverageEvent{ItemID: "systems-design", Kind: "offered", Cursor: 2}),
+		})
+	denied := interview.OpportunityOf(
+		interview.CampaignSession{ID: "s-denied", CandidateID: "c-2", State: interview.StateReviewReady},
+		"sha256:plan", plan, []interview.ControlEvent{
+			ledgerFact(t, interview.CoverageEvent{ItemID: "systems-design", Kind: "unreached",
+				Reason: interview.UnreachedTimeExpired}),
+		})
+
+	report := interview.CompareOpportunity("campaign", []interview.SessionOpportunity{asked, denied})
+	if report.Equivalent {
+		t.Fatalf("a candidate the clock denied an item read as equivalent: %+v", report)
+	}
+}

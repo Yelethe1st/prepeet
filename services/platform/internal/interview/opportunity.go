@@ -34,7 +34,7 @@ func OpportunityOf(listed CampaignSession, planDigest string, plan Plan, events 
 		if item.Required {
 			record.RequiredItems = append(record.RequiredItems, item.ID)
 		}
-		if item.Status != CoverageNotStarted {
+		if receivedOpportunity(item) {
 			record.Offered[item.ID] = 1
 		}
 		if item.UnreachedReason != "" {
@@ -45,6 +45,25 @@ func OpportunityOf(listed CampaignSession, planDigest string, plan Plan, events 
 
 	record.FollowUpLimit, record.FollowUpsByItem = FollowUpsFrom(plan, events)
 	return record
+}
+
+// receivedOpportunity says whether an item's question reached the candidate.
+//
+// Not "anything happened to it". An item closed as unreached when the
+// interview ended was never asked, and counting it as offered made the
+// equivalence report read a candidate the clock denied an item as treated
+// the same as one who was asked it: the one inequality the report exists to
+// find, reported as equivalent. The candidate's own decline is the exception,
+// because a decline closes only an item already asked.
+func receivedOpportunity(item CoverageEntry) bool {
+	switch item.Status {
+	case CoverageNotStarted:
+		return false
+	case CoverageUnreached:
+		return item.UnreachedReason == UnreachedDeclined
+	default:
+		return true
+	}
 }
 
 // HasBegun says whether an interview ever reached the candidate.

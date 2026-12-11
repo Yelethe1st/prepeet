@@ -25,12 +25,6 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
-      "key": "cmd/api.coverageFacts",
-      "metric": "nesting",
-      "value": 4,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
       "key": "cmd/api.decisionAdapter.Record",
       "metric": "params",
       "value": 8,
@@ -94,18 +88,6 @@
       "key": "cmd/api.reviewAdapter.ScreeningReview",
       "metric": "lines",
       "value": 141,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "cmd/api.speechSignals",
-      "metric": "lines",
-      "value": 81,
-      "reason": "existing when the ratchet was adopted (ADR-0027)"
-    },
-    {
-      "key": "cmd/api.speechSignals",
-      "metric": "nesting",
-      "value": 4,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
@@ -361,10 +343,28 @@
       "reason": "existing when the ratchet was adopted (ADR-0027)"
     },
     {
+      "key": "internal/interview.CoverageFacts",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027); moved unchanged from cmd/api, where it decoded interview's own events"
+    },
+    {
       "key": "internal/interview.Project",
       "metric": "lines",
       "value": 76,
       "reason": "existing when the ratchet was adopted (ADR-0027)"
+    },
+    {
+      "key": "internal/interview.SpeechSignalsFrom",
+      "metric": "lines",
+      "value": 81,
+      "reason": "existing when the ratchet was adopted (ADR-0027); moved unchanged from cmd/api, where it decoded interview's own events"
+    },
+    {
+      "key": "internal/interview.SpeechSignalsFrom",
+      "metric": "nesting",
+      "value": 4,
+      "reason": "existing when the ratchet was adopted (ADR-0027); moved unchanged from cmd/api, where it decoded interview's own events"
     },
     {
       "key": "internal/interview.TargetOrder",

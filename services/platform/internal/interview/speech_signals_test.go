@@ -1,4 +1,4 @@
-package main
+package interview_test
 
 import (
 	"encoding/json"
@@ -39,7 +39,7 @@ func candidateBoundary(id, kind string) interview.ControlEvent {
 	return signalEvent(id, "turn.boundary", map[string]any{"speaker": "candidate", "completion_kind": kind})
 }
 
-func explicitPacing() interview.PacingPolicy {
+func flushedExplicitPacing() interview.PacingPolicy {
 	return interview.PacingPolicy{
 		Version: "turn-pacing-1", SilenceToleranceMS: 2_000, MaximumAnswerMS: 180_000,
 		FlushAfterDoneMS: 1_500, TurnMode: interview.TurnModeExplicit,
@@ -47,8 +47,8 @@ func explicitPacing() interview.PacingPolicy {
 }
 
 func assembled(events []interview.ControlEvent) []interview.CandidateTurn {
-	pacing := explicitPacing()
-	return interview.AssembleTurns(speechSignals(events, pacing), pacing)
+	pacing := flushedExplicitPacing()
+	return interview.AssembleTurns(interview.SpeechSignalsFrom(events, pacing), pacing)
 }
 
 func TestAFinalLandingAfterTheCandidatesDoneFinishesThatAnswer(t *testing.T) {

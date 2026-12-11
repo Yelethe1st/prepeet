@@ -1,4 +1,4 @@
-package main
+package interview_test
 
 import (
 	"testing"
@@ -24,7 +24,7 @@ func TestABoundaryFoldsToTheSignalTheAgentSaw(t *testing.T) {
 		"legacy agent":  {"", interview.SignalDoneAnswering, 10_000},
 	}
 	for name, c := range cases {
-		folded := boundarySignals(c.kind, nil, 10_000, pacing)
+		folded := interview.BoundarySignals(c.kind, nil, 10_000, pacing)
 		got := folded[len(folded)-1]
 		if len(folded) != 1 || got.Kind != c.want || got.AtMS != c.at {
 			t.Fatalf("%s: %+v, want one %s at %d", name, folded, c.want, c.at)
@@ -46,7 +46,7 @@ func TestASemanticBoundaryFoldsToTheReadingAndTheFloor(t *testing.T) {
 		{Kind: interview.SignalFinalSegment, SegmentID: "s2", Text: "two", EndMS: 10_000},
 	}
 
-	folded := boundarySignals("semantic_close", before, 10_000, pacing)
+	folded := interview.BoundarySignals("semantic_close", before, 10_000, pacing)
 
 	want := []interview.SpeechSignal{
 		{Kind: interview.SignalEndOfTurnEstimate, SegmentID: "s2", Confidence: 1},
@@ -72,7 +72,7 @@ func TestAnAnswerClosedEarlyStaysTwoAnswersInTheRecord(t *testing.T) {
 		candidateBoundary("e4", "silence_timeout"),
 	}
 
-	turns := interview.AssembleTurns(speechSignals(events, pacing), pacing)
+	turns := interview.AssembleTurns(interview.SpeechSignalsFrom(events, pacing), pacing)
 
 	if len(turns) != 2 || turns[0].CompletionKind != interview.CompletedBySemantic {
 		t.Fatalf("turns = %+v, want the early close kept as its own answer", turns)

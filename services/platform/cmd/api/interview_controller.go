@@ -220,11 +220,11 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 		})
 	}
 
-	ledger := coverageFrom(plan, events)
+	ledger := interview.CoverageFrom(plan, events)
 	since, closedTurn := a.advanceEvidence(ctx, session, events, proposal)
 	outcome := a.drill.apply(session.ID, proposal, interview.Validation{
 		Inputs: runtime, State: state, Mode: session.Mode, Timing: timing,
-		RecentQuestions: questionsAsked(events), CandidateSegments: candidateSegmentIDs(events),
+		RecentQuestions: interview.QuestionsAsked(events), CandidateSegments: interview.CandidateSegmentIDs(events),
 		Coverage: ledger, Since: since, ClosedTurnText: closedTurn,
 	}.Validate(proposal))
 
@@ -290,7 +290,7 @@ func (a interviewAdapter) SubmitProposal(ctx context.Context, sessionID, candida
 	// the candidate had a chance they did not get. And an opportunity is held
 	// as proposed until the question is heard (see deliverCoverage), because
 	// authorized is not the same as asked either.
-	if facts := coverageFacts(outcome.Normalized, ledger, candidateSegmentIDs(events)); len(facts) > 0 {
+	if facts := interview.CoverageFacts(outcome.Normalized, ledger, interview.CandidateSegmentIDs(events)); len(facts) > 0 {
 		a.recordCoverage(ctx, session, awaitingDelivery(facts, directive.ID))
 	}
 	// Acceptance is not delivery. The fold records the obligation only from
@@ -456,10 +456,10 @@ func (a interviewAdapter) ControllerContext(ctx context.Context, sessionID, cand
 		Pending:   pending,
 		Grounding: a.groundingFor(ctx, session),
 		Runtime:   runtime, State: state, Mode: session.Mode,
-		Coverage: coverageFrom(plan, events), Timing: timing,
-		RecentQuestions: questionsAsked(events),
-		Turns:           interview.AssembleTurns(speechSignals(events, pacing), pacing),
-		Interviewer:     interviewerSaid(events),
+		Coverage: interview.CoverageFrom(plan, events), Timing: timing,
+		RecentQuestions: interview.QuestionsAsked(events),
+		Turns:           interview.AssembleTurns(interview.SpeechSignalsFrom(events, pacing), pacing),
+		Interviewer:     interview.InterviewerSaid(events),
 		Pacing:          pacing,
 		BargeIn:         bargeIn,
 	})
@@ -697,7 +697,7 @@ func (a interviewAdapter) advanceEvidence(ctx context.Context, session interview
 		return nil, ""
 	}
 	pacing, _, _ := a.interactionPolicies(ctx, session)
-	turns := interview.AssembleTurns(speechSignals(events, pacing), pacing)
+	turns := interview.AssembleTurns(interview.SpeechSignalsFrom(events, pacing), pacing)
 	if len(turns) == 0 {
 		return since, ""
 	}

@@ -894,12 +894,19 @@ class Conversation:
                 try:
                     heard = await asyncio.wait_for(queue.get(), wait)
                 except TimeoutError:
-                    if held is not None:
-                        yield held
-                        held = None
-                    else:
-                        yield None
-                    continue
+                    # Quiet only if nothing is waiting. A loop that stalled
+                    # can find the timer and the next words due together,
+                    # and the timer is handled first: reporting quiet then
+                    # would close an answer the candidate had already
+                    # carried on with. What was heard is read instead.
+                    if queue.empty():
+                        if held is not None:
+                            yield held
+                            held = None
+                        else:
+                            yield None
+                        continue
+                    heard = queue.get_nowait()
                 if heard is _STREAM_ENDED:
                     if held is not None:
                         yield held

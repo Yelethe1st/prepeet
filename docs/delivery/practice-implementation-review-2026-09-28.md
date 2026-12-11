@@ -204,7 +204,7 @@ real validator through `packages/contracts/interaction/recognized-segments.json`
 [test_agent_turn_completion.py](../../services/intelligence/tests/test_agent_turn_completion.py),
 [test_recognized_segments.py](../../services/intelligence/tests/test_recognized_segments.py),
 [transcript_recognized_test.go](../../services/platform/internal/interview/transcript_recognized_test.go),
-[speech_signals_test.go](../../services/platform/cmd/api/speech_signals_test.go). Not yet done: these
+[speech_signals_test.go](../../services/platform/internal/interview/speech_signals_test.go). Not yet done: these
 paths exercised against a live Deepgram stream, and disconnect during an answer and barge-in were not
 re-tested beyond the existing suites. One gap found and left: under explicit mode, the interviewer
 speaking does not close an answer the server's fold has open when no ending was recorded, because it

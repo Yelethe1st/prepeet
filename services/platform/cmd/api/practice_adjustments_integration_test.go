@@ -62,15 +62,15 @@ func TestPracticeChoicesReachTheInterviewersPacing(t *testing.T) {
 			t.Fatalf("projecting: %v", err)
 		}
 		pacing, _ := document["pacing"].(map[string]any)
-		if pacing["accommodation_factor"] != extraTimeFactor {
-			t.Fatalf("pacing factor = %v, want %v from extra time", pacing["accommodation_factor"], extraTimeFactor)
+		if pacing["accommodation_factor"] != interview.ExtraTimeFactor {
+			t.Fatalf("pacing factor = %v, want %v from extra time", pacing["accommodation_factor"], interview.ExtraTimeFactor)
 		}
 		bargeIn, _ := document["barge_in"].(map[string]any)
 		if bargeIn["mode"] != string(interview.BargeInDisabled) || bargeIn["from_accommodation"] != true {
 			t.Fatalf("barge_in = %v, want automatic interruption off for push-to-talk", bargeIn)
 		}
 		speech, _ := document["speech"].(map[string]any)
-		if speech["rate"] != captionsRate || speech["from_accommodation"] != true {
+		if speech["rate"] != interview.CaptionsRate || speech["from_accommodation"] != true {
 			t.Fatalf("speech = %v, want the captions rate", speech)
 		}
 	}

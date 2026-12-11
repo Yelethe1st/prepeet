@@ -11,17 +11,6 @@ import (
 	"github.com/Yelethe1st/prepeet/services/platform/internal/recruiting"
 )
 
-// extraTimeFactor widens the silence tolerance for somebody granted extra
-// thinking time.
-//
-// Doubling rather than a small increment. The point of extra time is that the
-// pause which reads as "finished" for most people reads as "still thinking"
-// for this person, and a ten per cent adjustment would not change which side
-// of the threshold they fall on. It changes the clock and never the scoring:
-// response latency is excluded from evaluation for every candidate, so there
-// is nothing here for extra time to distort.
-const extraTimeFactor = 2.0
-
 // personaInterruption answers the pinned persona's interruption mode, or empty.
 //
 // Empty for everything that cannot be resolved - no catalogue pinned, a
@@ -67,170 +56,61 @@ func (a interviewAdapter) personaInterruption(
 			if persona.ID != config.Persona {
 				continue
 			}
-			switch interview.BargeInMode(persona.Interruption) {
-			case interview.BargeInStop:
-				return interview.BargeInStop
-			case interview.BargeInDuck:
-				return interview.BargeInDuck
-			default:
-				// Including "disabled". Switching automatic interruption off
-				// is an accessibility decision about one candidate, not a
-				// style a persona may adopt for everybody who picks it.
-				return ""
-			}
+			return interview.PersonaBargeIn(persona.Interruption)
 		}
 	}
 	return ""
 }
 
-// adjustmentsFor is what this session runs with, from whichever record
+// accommodationsFor is what this session runs with, from whichever record
 // answers for its mode.
 //
 // Screening reads the accommodations a recruiter granted and the start
 // command applied. Practice reads the choices the candidate made on the
 // prepare screen (PRO-01), recorded on the session before it started. Both
-// arrive in the same vocabulary so one mapping turns them into pacing: a
-// practice candidate who asks for extra time gets exactly the clock a
-// screening candidate granted it gets, and no second interpretation of
-// "extra time" can drift from the first.
+// arrive as interview.Accommodations, so one set of rules turns them into
+// pacing (interview.InteractionPolicies).
 //
 // A record that cannot be read leaves the session unadjusted rather than
 // failing it, which is the same reading the screening path always had.
-func (a interviewAdapter) adjustmentsFor(ctx context.Context, session interview.Session) []recruiting.Adjustment {
+func (a interviewAdapter) accommodationsFor(ctx context.Context, session interview.Session) interview.Accommodations {
 	if session.Mode == "practice" {
-		var chosen []recruiting.Adjustment
-		if session.Adjustments.Captions {
-			chosen = append(chosen, recruiting.AdjustmentCaptions)
+		return interview.Accommodations{
+			Captions:   session.Adjustments.Captions,
+			PushToTalk: session.Adjustments.PushToTalk,
+			ExtraTime:  session.Adjustments.ExtraTime,
 		}
-		if session.Adjustments.PushToTalk {
-			chosen = append(chosen, recruiting.AdjustmentPushToTalk)
-		}
-		if session.Adjustments.ExtraTime {
-			chosen = append(chosen, recruiting.AdjustmentExtraTime)
-		}
-		return chosen
 	}
+	var granted interview.Accommodations
 	if a.accommodations == nil || session.TenantID == "" {
-		return nil
+		return granted
 	}
 	applied, err := a.accommodations.AccommodationsForSession(ctx, session.TenantID, session.ID)
 	if err != nil {
-		return nil
+		return granted
 	}
-	adjustments := make([]recruiting.Adjustment, 0, len(applied))
 	for _, each := range applied {
-		adjustments = append(adjustments, each.Adjustment)
+		switch each.Adjustment {
+		case recruiting.AdjustmentExtraTime:
+			granted.ExtraTime = true
+		case recruiting.AdjustmentCaptions:
+			granted.Captions = true
+		case recruiting.AdjustmentPushToTalk:
+			granted.PushToTalk = true
+		case recruiting.AdjustmentAlternativePath:
+			granted.AlternativePath = true
+		}
 	}
-	return adjustments
+	return granted
 }
 
-// The unadjusted pacing every session starts from (T-16), before a persona's
-// patience or an accommodation scales it. Named so the numbers are found in
-// one place rather than read out of a struct literal.
-const (
-	// defaultSilenceToleranceMS is how long the interviewer waits through a
-	// silence before taking an answer as finished. Extra time and captions
-	// scale it; push-to-talk and an explicit turn mode end answers without it.
-	defaultSilenceToleranceMS = 2_000
-	// defaultMaximumAnswerMS is the longest one answer may run.
-	defaultMaximumAnswerMS = 180_000
-	// defaultFlushAfterDoneMS is how long the interviewer waits after the
-	// candidate says they are done, so the last words are transcribed before
-	// the turn is assembled.
-	defaultFlushAfterDoneMS = 1_500
-)
-
-// captionsRate is how much slower the interviewer speaks for somebody reading
-// captions alongside. Slow enough that the caption line and the voice arrive
-// together, fast enough that it is still a person talking.
-const captionsRate = 0.85
-
-// captionsFactor widens the silence tolerance for the same candidate: reading
-// a caption and then answering takes longer than hearing and answering.
-const captionsFactor = 1.5
-
-// interactionPolicies resolves everything an accommodation changes about how
-// the interview listens and speaks: pacing, interruption and voice.
-//
-// Read from the fulfilled accommodation on every projection rather than held
-// anywhere, which is what makes criterion 19 true by construction: a
-// reconnecting browser and a restarted agent both compute the same policy
-// from the same durable row, and there is no in-memory copy to lose.
-//
-// Four adjustments, each mapped to what it changes and nothing else. Extra
-// time widens the silence tolerance. Push-to-talk switches automatic
-// interruption off, because every audio threshold over that microphone is now
-// measuring something the candidate did not offer as speech. Captions slow
-// the voice and widen the tolerance, because the candidate is reading and
-// then answering. The alternative path puts the turn in explicit mode, so a
-// pause is a pause and only the candidate ends an answer - the accommodation
-// for somebody who thinks in silences or speaks through a device, and a mode
-// rather than a longer tolerance because no tolerance is long enough for
-// every pause.
+// interactionPolicies is how this session listens and speaks: its
+// accommodations and its pinned persona, read here, decided by
+// interview.InteractionPolicies.
 func (a interviewAdapter) interactionPolicies(
 	ctx context.Context, session interview.Session,
 ) (interview.PacingPolicy, interview.BargeInPolicy, interview.SpeechPolicy) {
-	pacing := interview.PacingPolicy{
-		Version:              interview.PacingPolicyVersion,
-		SilenceToleranceMS:   defaultSilenceToleranceMS,
-		MaximumAnswerMS:      defaultMaximumAnswerMS,
-		FlushAfterDoneMS:     defaultFlushAfterDoneMS,
-		AccommodationFactor:  1,
-		PersonaPatienceScale: 1,
-	}
-	// The unaccommodated default, which lives in the domain rather than here:
-	// the agent's mirror of the decision is proven against a table generated
-	// from the same function, and a threshold that moved in this file alone
-	// would leave the two enforcing different rules.
-	bargeIn := interview.DefaultBargeInPolicy()
-
-	// The persona's own interruption behaviour, where the pinned catalogue
-	// gives one. Personas differ in how hard they interrupt and the catalogue
-	// says so in prose - "Interrupts less politely than Ama" - which is not
-	// something to infer from: a copy edit would change what a candidate
-	// hears, and nobody editing that sentence would expect to.
-	//
-	// Read before the accommodations below, so an accommodation still
-	// overrides a persona rather than the other way round. A persona is an
-	// interview style; an accommodation is somebody's access to the
-	// interview, and style never wins that argument.
-	if mode := a.personaInterruption(ctx, session); mode != "" {
-		bargeIn.Mode = mode
-	}
-
-	speech := interview.DefaultSpeechPolicy()
-	for _, adjustment := range a.adjustmentsFor(ctx, session) {
-		switch adjustment {
-		case recruiting.AdjustmentExtraTime:
-			pacing.AccommodationFactor = extraTimeFactor
-		case recruiting.AdjustmentCaptions:
-			speech = interview.SpeechPolicy{
-				Version: interview.SpeechPolicyVersion, Rate: captionsRate, FromAccommodation: true,
-			}
-			if pacing.AccommodationFactor < captionsFactor {
-				pacing.AccommodationFactor = captionsFactor
-			}
-		case recruiting.AdjustmentAlternativePath:
-			pacing.TurnMode = interview.TurnModeExplicit
-			// Nothing over the open microphone may interrupt somebody whose
-			// answer is ended only by them; the deliberate press still does.
-			bargeIn.Mode = interview.BargeInDisabled
-			bargeIn.FromAccommodation = true
-		case recruiting.AdjustmentPushToTalk:
-			// Push-to-talk replaces the open microphone with a control the
-			// candidate holds, so every audio threshold over that microphone
-			// is now measuring something they did not offer as speech.
-			// Automatic interruption goes off with it.
-			//
-			// The deliberate press still interrupts: DecideBargeIn ranks it
-			// above a disabled mode, because switching off the automatic kind
-			// must not leave this candidate with no way to stop the
-			// interviewer at all.
-			bargeIn.Mode = interview.BargeInDisabled
-			bargeIn.FromAccommodation = true
-		}
-	}
-	return pacing, bargeIn, speech
+	return interview.InteractionPolicies(a.accommodationsFor(ctx, session), a.personaInterruption(ctx, session))
 }
 
 // questionsAsked lists the interviewer's own words from the event stream, so

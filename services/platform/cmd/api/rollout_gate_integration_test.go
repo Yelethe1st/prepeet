@@ -821,12 +821,12 @@ func TestCaptionsSlowTheVoiceAndWidenTheSilenceAndSurviveARestart(t *testing.T) 
 	}
 	for _, document := range seen {
 		speech, _ := document["speech"].(map[string]any)
-		if speech["rate"] != captionsRate || speech["from_accommodation"] != true {
+		if speech["rate"] != interview.CaptionsRate || speech["from_accommodation"] != true {
 			t.Fatalf("speech = %v, want the captions rate from the accommodation", speech)
 		}
 		pacing, _ := document["pacing"].(map[string]any)
-		if pacing["accommodation_factor"] != captionsFactor {
-			t.Fatalf("pacing factor = %v, want %v", pacing["accommodation_factor"], captionsFactor)
+		if pacing["accommodation_factor"] != interview.CaptionsFactor {
+			t.Fatalf("pacing factor = %v, want %v", pacing["accommodation_factor"], interview.CaptionsFactor)
 		}
 	}
 }

@@ -54,7 +54,8 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 					// where the reply's time went as well as how long it took.
 					Payload: json.RawMessage(`{"speaker":"interviewer","latency_ms":1200,"model_version":"anthropic:claude",
 						"closed_by":"silence","timings":{"model_ms":1200,"context_ms":25,"end_to_first_audio_ms":3400},
-						"prompt_cache":{"read_tokens":1800,"write_tokens":0}}`),
+						"prompt_cache":{"read_tokens":1800,"write_tokens":0},
+						"speculation":{"started":2,"discarded":1,"hit":true}}`),
 					OccurredAt: time.Now(),
 				},
 			}); err != nil {
@@ -93,6 +94,11 @@ func TestSealingMeasuresTheLoop(t *testing.T) {
 		}
 		if got := metrics.SemanticClose; got == nil || got.Closed != 1 {
 			t.Fatalf("the semantic close did not survive the round trip: %+v", got)
+		}
+		// ICT-19: two questions started during the pause, one thrown away
+		// and one admitted, read back as written rather than recomputed.
+		if got := metrics.Speculation; got == nil || got.Started != 2 || got.Discards != 1 || got.Hits != 1 {
+			t.Fatalf("the speculation did not survive the round trip: %+v", got)
 		}
 	})
 }

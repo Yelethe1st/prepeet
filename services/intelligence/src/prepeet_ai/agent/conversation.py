@@ -1128,14 +1128,24 @@ class Conversation:
     def _quiet_wait_s(self) -> float:
         """How long to wait for a recognition before reporting quiet.
 
-        With a classifier, until the moment silence could next close the
-        open answer, which a confident reading brings forward to the floor.
-        Without one, or with nothing open, the tolerance as it always was.
+        Until the moment silence could next close the open answer: the last
+        speech plus the tolerance, or the floor after a confident reading.
+        Waiting a fixed tolerance from whenever the loop began waiting
+        counted the recogniser's lateness as silence, and a wait that ended
+        just short of the deadline cost a whole second tolerance, so answers
+        closed anywhere from one to two tolerances after the candidate
+        stopped.
+
+        Never longer than the tolerance, because the deadline is on the
+        recogniser's timestamps and the wait on the room clock; where they
+        disagree, waiting for the deadline could leave a candidate in silence
+        longer than the loop ever did. With nothing that silence could close,
+        the tolerance, as it always was.
         """
-        if self._end_of_turn is None or self._turns.open_answer is None:
+        if not self._turns.awaits_silence:
             return self._quiet_after_s
         remaining = self._turns.quiet_deadline_ms - self._clock.now_ms()
-        return max(remaining, _QUIET_POLL_MS) / 1_000
+        return min(max(remaining, _QUIET_POLL_MS) / 1_000, self._quiet_after_s)
 
     def _read_answer(self) -> None:
         """Ask the classifier about the open answer as it now stands.

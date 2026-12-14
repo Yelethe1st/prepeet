@@ -342,6 +342,16 @@ class TurnAssembler:
         return tuple(self._turn.segment_ids)
 
     @property
+    def awaits_silence(self) -> bool:
+        """Whether silence could close an answer, so its deadline is worth waiting for.
+
+        False with nothing open, in explicit mode, and while the connection is
+        lost: in each the deadline passes and nothing closes, and a loop timing
+        its wait by it would wake every poll interval for nothing.
+        """
+        return self._open and not self._suspended and self._policy.closes_on_silence
+
+    @property
     def quiet_deadline_ms(self) -> int:
         """When, on the room clock, silence could next close the open answer.
 

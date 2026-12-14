@@ -34,6 +34,10 @@ from test_agent import (
     boundaries_of,
 )
 
+# How far the opening question moves the room clock before the candidate
+# speaks: FakeTTS spends 100ms a word on "Tell me about a project."
+OPENING_MS = 500
+
 # Short enough for a test to wait out on the wall clock; the platform's own
 # number is in the projection and in turn-assembly.json.
 FLUSH_MS = 200
@@ -306,14 +310,19 @@ class TestSpeechNotYetRecognisedIsNotSilence:
         talking: list[Step] = []
         for _ in range(8):
             talking += [Wait(100), Interim()]
+        # Speech is stamped on the room clock, which the opening question has
+        # already moved. Stamped from zero, the first final read as arriving
+        # 500ms after its words, longer than the tolerance, and a loop that
+        # counts silence from the words rightly closed the answer there.
+        heard_from = OPENING_MS
         interviewer, timeline = _converse(
             [
                 Wait(500),
-                Final("we rebuilt the pipeline", 0, 500),
+                Final("we rebuilt the pipeline", heard_from, heard_from + 500),
                 *talking,
                 # They stop; the final for that sentence is still in flight.
                 Wait(200),
-                Final("because the old one dropped events", 520, 1_300),
+                Final("because the old one dropped events", heard_from + 520, heard_from + 1_300),
                 # Quiet for real now, past the tolerance.
                 Wait(400),
                 Wait(400),

@@ -37,6 +37,15 @@ func TestTheBoundsRefuseWhatTheyName(t *testing.T) {
 			Profile{DefaultDurationMinutes: 9}, ErrDurationOutOfRange},
 		"a ninety-one minute default": {
 			Profile{DefaultDurationMinutes: 91}, ErrDurationOutOfRange},
+		"quiet hours starting before midnight": {
+			Profile{QuietHours: QuietHours{Set: true, StartMinute: -1, EndMinute: 420}}, ErrQuietHoursInvalid},
+		"quiet hours ending at minute 1440": {
+			Profile{QuietHours: QuietHours{Set: true, StartMinute: 1320, EndMinute: 1440}}, ErrQuietHoursInvalid},
+		// A zone this process cannot load would quietly mean UTC, and the
+		// window would wake somebody at an hour the screen never showed.
+		"a zone nobody keeps": {
+			Profile{QuietHours: QuietHours{Set: true, StartMinute: 1320, EndMinute: 420, Zone: "Mars/Olympus_Mons"}},
+			ErrTimeZoneUnknown},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -55,6 +64,7 @@ func TestTheEdgesOfEveryBoundAreInside(t *testing.T) {
 		TargetRoles:            []string{strings.Repeat("r", 80)},
 		DefaultPressure:        "high",
 		DefaultDurationMinutes: 90,
+		QuietHours:             QuietHours{Set: true, StartMinute: 0, EndMinute: 1439, Zone: "Africa/Lagos"},
 	}
 	if err := validate(edge); err != nil {
 		t.Fatalf("a profile exactly on every bound was refused: %v", err)
@@ -78,5 +88,15 @@ func TestNormaliseTidiesWithoutInterpreting(t *testing.T) {
 	}
 	if tidied.Seniority != "senior" || tidied.CareerContext != "ten years in payments" {
 		t.Fatalf("trimming missed: %q %q", tidied.Seniority, tidied.CareerContext)
+	}
+}
+
+func TestUnsetQuietHoursAreNotChecked(t *testing.T) {
+	t.Parallel()
+	// A candidate who switched quiet hours off may leave whatever the form
+	// last held in the minutes; those are not a window, so not refused.
+	off := Profile{QuietHours: QuietHours{Set: false, StartMinute: -5, EndMinute: 9999}}
+	if err := validate(off); err != nil {
+		t.Fatalf("minutes of switched-off quiet hours were refused: %v", err)
 	}
 }
